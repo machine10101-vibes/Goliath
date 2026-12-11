@@ -26,6 +26,15 @@ const modelAdapter = {
       images: false,
       attachments: false,
       unsupported: 'Uses the chat model loaded in PocketPal. This does not tap the phone, open apps, or read the screen.'
+    },
+    goliath: {
+      label: 'Goliath on this phone',
+      stream: true,
+      system: true,
+      tools: false,
+      images: false,
+      attachments: false,
+      unsupported: 'Uses the GGUF loaded in the Goliath app. This does not tap the phone, open apps, or read the screen.'
     }
   },
   roles: new Set(['system', 'user', 'assistant']),

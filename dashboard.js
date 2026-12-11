@@ -320,12 +320,14 @@ function setRunning(running) {
 
 function setExecutionModel(model) {
   localModel = model;
+  const onDevice = model?.device?.app === 'Goliath';
   const phone = model?.device?.kind === 'android';
-  byId('session-mode').textContent = phone ? 'Phone model mode' : model ? 'Local model mode' : 'Simulation mode';
-  byId('execution-mode').textContent = phone ? 'Phone model' : model ? 'Local model' : 'Simulation';
-  byId('command-target').textContent = phone
-    ? 'PocketPal · ' + model.id
-    : model ? 'Local model · ' + model.id : 'Simulation';
+  byId('session-mode').textContent = onDevice ? 'On-device model' : phone ? 'Phone model mode' : model ? 'Local model mode' : 'Simulation mode';
+  byId('execution-mode').textContent = onDevice ? 'On-device model' : phone ? 'Phone model' : model ? 'Local model' : 'Simulation';
+  byId('command-target').textContent = onDevice
+    ? 'Goliath · ' + model.id
+    : phone ? 'PocketPal · ' + model.id
+      : model ? 'Local model · ' + model.id : 'Simulation';
   const manage = byId('command-manage');
   manage.hash = phone ? '#devices' : '#models';
   manage.dataset.view = phone ? 'devices' : 'models';
