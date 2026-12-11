@@ -533,6 +533,7 @@ function setupChat(hooks) {
     try {
       const text = await generateLocalReply(run.model, request, run.controller.signal, (partial) => {
         if (!firstAt) firstAt = performance.now();
+        hooks.onReplyText?.(partial, partial.length - assistant.content.length);
         assistant.content = partial;
         run.touch?.();
         queuePaint();
