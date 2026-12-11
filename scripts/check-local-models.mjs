@@ -107,6 +107,6 @@ const appTargets = context.thisDeviceTargets();
 assert(appTargets[0].key === 'goliath', 'Inside the Goliath app, the on-device engine should be probed first.');
 assert(!appTargets.some((target) => target.key === 'pocketpal'), 'The Goliath app should not also probe PocketPal on the same port.');
 assert(context.findSteps()[0].includes('GGUF'), 'The in-app steps should point at a GGUF download.');
-assert(context.findSteps()[1].includes('Find models'), 'The in-app steps should end on Find models.');
+assert(context.findSteps()[1].includes('command'), 'The in-app steps should send the command to the loaded model.');
 
 console.log('Local model checks passed.');

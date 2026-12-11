@@ -186,7 +186,7 @@ function explainUnreachable(target, serverUp) {
     return target.label + ' is running but blocked this page. Enable CORS for ' + origin + '.';
   }
   if (target.key === 'goliath') {
-    return 'No answer from the Goliath engine at 127.0.0.1:8080. Download a model in the bar above, then tap Find again.';
+    return 'No answer from the Goliath engine at 127.0.0.1:8080. Download a model, then run the command again after it loads.';
   }
   if (target.key === 'pocketpal') {
     return 'No answer from PocketPal at 127.0.0.1:8080. Load a chat model, enable Local API server and Allow web apps, and keep PocketPal in front.';
@@ -278,7 +278,7 @@ function findSteps() {
   if (inGoliathApp()) {
     return [
       'Choose Download Qwen 3.5 4B, or choose a GGUF file already on this phone.',
-      'When the command display says the model is ready, tap Find models on this device.'
+      'When loading finishes, type a command. That model answers it.'
     ];
   }
   return [
@@ -606,6 +606,35 @@ function setupLocalModels(onConnectionChange) {
     });
   }
 
+  async function connectIfReady() {
+    if (active) return active;
+    if (pending) return null;
+    const request = new AbortController();
+    const timer = setTimeout(() => request.abort(), 4000);
+    pending = request;
+    try {
+      const result = await discoverThisDevice('', request.signal);
+      if (pending !== request) return active || null;
+      if (result.choices.length === 1) {
+        fillChoices(result.choices);
+        connect(result.choices[0]);
+        showSteps(false);
+        report('Using ' + result.choices[0].label + '.');
+        return active;
+      }
+      if (result.choices.length > 1) {
+        fillChoices(result.choices);
+        report('Select a model and choose Use model.');
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+      if (pending === request) pending = undefined;
+    }
+  }
+
   findButton.addEventListener('click', (event) => {
     event.preventDefault();
     scanThisDevice();
@@ -680,6 +709,7 @@ function setupLocalModels(onConnectionChange) {
     connect,
     disconnect,
     connectFromSelect,
+    connectIfReady,
     scanThisDevice,
     setChoices(choices, message, error = false) {
       fillChoices(choices);

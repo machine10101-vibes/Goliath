@@ -97,42 +97,15 @@ function setExecutionModel(model) {
   byId('command-manage').textContent = model ? 'Change model' : 'Set up model';
   const drawer = byId('model-setup-panel');
   if (drawer && goliathAppShell && !model) drawer.open = true;
-  promptInput.placeholder = model ? 'Ask your local model…' : 'Give Goliath a command…';
+  promptInput.placeholder = model ? 'Ask ' + model.id + '…' : 'Ask the model…';
   chat.showCapabilities(model);
   if (!model && activeRun?.model) {
     finishRun(activeRun, 'stopped');
   } else if (!activeRun) {
     setFeedback('idle', model
-      ? 'Run sends this command to ' + model.id + '.'
-      : 'Type a command, or set up a model on this device.');
+      ? 'Commands go to ' + model.id + '.'
+      : 'Download a model first. Commands go to that model.');
   }
-}
-
-function readinessReply() {
-  const parts = [];
-  if (localModel) {
-    const where = localModel.device?.app === 'Goliath' ? ' on this phone' : '';
-    parts.push(localModel.id + ' is loaded' + where + ' and available for a prompt.');
-  } else if (goliathAppShell) {
-    parts.push('The command screen is available. No model is loaded yet, so this answer is from the app. Open Set up model, download one or choose a GGUF file, then tap Find models on this device when loading finishes.');
-  } else {
-    parts.push('The command screen is available. No local model is connected, so this answer is from Goliath. Open Set up model and tap Find models on this device.');
-  }
-  const update = byId('app-update');
-  if (update && !update.hidden) parts.push('An app update is ready. Tap Download update.');
-  return parts.join(' ');
-}
-
-function resultFor(command) {
-  if (/\b(?:ready|available|online|status|alive)\b/i.test(command)) return readinessReply();
-  if (/\b(?:mcp|connectors?|github|workspace)\b/i.test(command)) return 'Simulation complete. Ask for the task in this command box. A separate connector page is not part of this screen.';
-  if (/\b(?:devices?|phones?|desktops?|mobile|pocketpal|android)\b/i.test(command)) {
-    if (localModel?.device) {
-      return localModel.id + ' is connected. Run a prompt to use it. This does not control the phone’s screen or apps.';
-    }
-    return 'Simulation complete. Open Set up model to use a model on this device, or a model on another phone.';
-  }
-  return 'Simulation complete. The reply is on this screen.';
 }
 
 function beginRun(command) {
@@ -174,28 +147,26 @@ form.addEventListener('submit', async (event) => {
   if (activeRun) return;
   const command = promptInput.value.trim();
   if (!command) {
-    setFeedback('error', 'Enter a command or prompt.');
+    setFeedback('error', 'Enter a command.');
     promptInput.focus();
     return;
   }
   if (!localModel) {
-    const run = {
-      command,
-      model: null,
-      label: command,
-      controller: null
-    };
-    activeRun = run;
-    record('Queued · ' + run.label, 'queued');
-    setRunning(true);
-    setFeedback('running', 'Running simulation…');
-    const reply = resultFor(command);
-    promptInput.value = '';
-    run.timeout = setTimeout(() => {
-      chat.recordExchange(command, reply);
-      finishRun(run, 'complete', reply);
-    }, 400);
-    return;
+    const ticket = ++connectTicket;
+    openModelSetup();
+    setFeedback('running', 'Connecting to the model on this device…');
+    try {
+      await connectForCommand(ticket);
+    } catch (error) {
+      if (ticket !== connectTicket) return;
+      setFeedback('error', error.message);
+      return;
+    }
+    if (ticket !== connectTicket) return;
+    if (!localModel) {
+      setFeedback('error', 'Download a model first. After it loads, your command goes to that model.');
+      return;
+    }
   }
   const run = beginRun(command);
   if (!run) return;
@@ -212,9 +183,7 @@ function finishRun(run, result, detailText) {
   chat.renderThread();
   if (result === 'stopped') {
     run.controller?.abort();
-    setFeedback('stopped', run.model
-      ? (detailText?.trim() ? 'Model request stopped. Partial reply kept.' : 'Model request canceled.')
-      : 'Simulation stopped.');
+    setFeedback('stopped', detailText?.trim() ? 'Model request stopped. Partial reply kept.' : 'Model request canceled.');
     record('Stopped · ' + run.label, 'stopped');
     return;
   }
@@ -225,21 +194,60 @@ function finishRun(run, result, detailText) {
     record('Failed · ' + run.label, 'error');
     return;
   }
-  const reply = (detailText && detailText.trim()) || (run.model ? '' : resultFor(run.command));
+  const reply = (detailText && detailText.trim()) || '';
   completed += 1;
   persist();
   setFeedback('complete', reply || 'The command finished without any text.');
   record('Completed · ' + run.label, 'complete');
   window.goliathDisplay?.showReply(reply || 'The command finished without any text.');
 }
-stopButton.addEventListener('click', () => finishRun(activeRun, 'stopped'));
-form.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && activeRun) {
-    event.preventDefault();
-    finishRun(activeRun, 'stopped');
-  }
+stopButton.addEventListener('click', () => {
+  connectTicket += 1;
+  if (activeRun) finishRun(activeRun, 'stopped');
 });
-setupDevices(setupLocalModels(setExecutionModel));
+form.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  connectTicket += 1;
+  if (!activeRun) return;
+  event.preventDefault();
+  finishRun(activeRun, 'stopped');
+});
+const models = setupLocalModels(setExecutionModel);
+setupDevices(models);
+let connectTicket = 0;
+
+function enginePhase() {
+  return window.goliathDisplay?.phase?.() || 'idle';
+}
+
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function connectForCommand(ticket) {
+  if (localModel) return localModel;
+  await models.connectIfReady();
+  if (ticket !== connectTicket || localModel) return localModel;
+  const phase = enginePhase();
+  if (phase !== 'download' && phase !== 'loading' && phase !== 'ready') return null;
+  const deadline = Date.now() + 180000;
+  while (Date.now() < deadline && ticket === connectTicket) {
+    setFeedback('running', 'Waiting for the model to finish loading…');
+    await wait(1500);
+    if (ticket !== connectTicket) return null;
+    if (enginePhase() === 'error') throw new Error('The model did not start. Download it again from Set up model.');
+    if (enginePhase() === 'ready') {
+      await models.connectIfReady();
+      if (localModel) return localModel;
+    }
+  }
+  return localModel;
+}
+
+window.goliathConnectModel = () => {
+  if (!localModel) models.connectIfReady();
+};
+if (goliathAppShell) setTimeout(() => { if (!localModel) models.connectIfReady(); }, 1200);
 
 function enableVoiceControl() {
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -281,12 +289,12 @@ function enableVoiceControl() {
       report('Everything is on this screen. Say the command you want to run.');
       return;
     }
-    if (/^(?:stop|cancel)(?: (?:the )?(?:simulation|request|generation))?$/.test(intent)) {
+    if (/^(?:stop|cancel)(?: (?:the )?(?:request|generation|model))?$/.test(intent)) {
       if (activeRun) {
-        const message = activeRun.model ? 'Canceled the model request.' : 'Stopped the simulation.';
         finishRun(activeRun, 'stopped');
-        report(message);
+        report('Canceled the model request.');
       } else {
+        connectTicket += 1;
         report('No request is running.');
       }
       return;
@@ -298,7 +306,7 @@ function enableVoiceControl() {
       return;
     }
     const draft = run ? run[1] : words;
-    const useDraft = run && (!draft || /^(?:the )?(?:command|simulation)$/i.test(draft));
+    const useDraft = run && (!draft || /^(?:the )?command$/i.test(draft));
     if (!useDraft) {
       promptInput.value = draft.slice(0, promptInput.maxLength);
       if (draft.length > promptInput.maxLength) {
