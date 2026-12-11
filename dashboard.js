@@ -24,7 +24,7 @@ const views = {
   },
   devices: {
     title: 'Devices',
-    description: 'Pair an Android phone running PocketPal to use its loaded local model. Desktop companion control is still unpaired.'
+    description: 'Find models on this device. On a phone that is PocketPal; on a computer that is Ollama or LM Studio. Desktop companion control is still unpaired.'
   },
   activity: { title: 'Activity', description: 'The latest events in this session. They stay in this browser after reload.' },
   plan: { title: 'Build plan', description: 'Phase 01 scope for the first working slice. Check a task on the checklist only after its acceptance condition passes.' }
@@ -37,6 +37,7 @@ const stored = readRecords();
 const activity = stored.activity;
 const preview = byId('activity-preview');
 let currentView;
+let modelHub;
 let completed = stored.completed;
 byId('task-count').textContent = String(completed);
 
@@ -129,6 +130,7 @@ function renderView(moveFocus = false) {
     title.focus({ preventScroll: true });
     title.scrollIntoView({ block: 'nearest' });
   }
+  if (models || devices) modelHub?.scanThisDeviceIfNeeded();
 }
 
 document.querySelector('.top').addEventListener('click', handleNavigation);
@@ -454,7 +456,8 @@ form.addEventListener('keydown', (event) => {
     finishRun(activeRun, 'stopped');
   }
 });
-setupDevices(setupLocalModels(setExecutionModel));
+modelHub = setupLocalModels(setExecutionModel);
+setupDevices(modelHub);
 
 function enableVoiceControl() {
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;

@@ -202,6 +202,7 @@ canvas:focus-visible { outline-offset: -4px; }
 #command-target { overflow-wrap: anywhere; min-width: 0; }
 .command-target a { flex-shrink: 0; color: var(--cyan); }
 .model-panel > p:first-child { max-width: 60ch; }
+#discover-models, #discover-device-models { margin: 4px 0 12px; }
 #model-form, .model-selection { display: grid; gap: 12px; }
 .model-panel label { display: grid; gap: 5px; color: var(--ink); font-size: 13px; }
 .model-panel input, .model-panel select {

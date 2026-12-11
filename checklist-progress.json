@@ -1,7 +1,7 @@
 {
   "format": "ai-command-center-checklist",
   "version": 1,
-  "exportedAt": "2026-12-11T10:00:00.000Z",
+  "exportedAt": "2026-12-11T10:15:00.000Z",
   "tasks": {
     "01.01": {
       "status": "Verified",
@@ -77,7 +77,7 @@
     },
     "11.07": {
       "status": "In progress",
-      "note": "OpenAI-compatible path includes PocketPal on Android (GET /v1/models, streamed chat). Needs owner Chrome + Red Magic/PocketPal LAN pass: Allow web apps, loaded Qwen, stop keeps partial."
+      "note": "Find models on this device probes 127.0.0.1 Ollama/LM Studio/PocketPal. Same-phone PocketPal does not need a Wi-Fi IP. Needs owner Chrome pass on the Red Magic and on the PC."
     },
     "11.08": {
       "status": "In progress",
