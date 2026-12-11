@@ -373,7 +373,7 @@ final class Engine {
             while (System.currentTimeMillis() < deadline) {
                 if (!started.isAlive()) break;
                 if (modelsUp()) {
-                    report("ready", "On-device model is ready. Tap Find models on this device.", 100, 1, 1, loadTitle);
+                    report("ready", "On-device model is ready.", 100, 1, 1, loadTitle);
                     return;
                 }
                 long seconds = (System.currentTimeMillis() - startedAt) / 1000L;

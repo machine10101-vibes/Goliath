@@ -112,7 +112,13 @@
     applyMeter(modelMeter, modelBar, native.phase === 'loading' ? -1 : native.percent, native.phase === 'loading');
   }
 
-  window.goliathDisplay = { push, setModel, commandState, showReply };
+  window.goliathDisplay = {
+    push,
+    setModel,
+    commandState,
+    showReply,
+    phase: () => native.phase
+  };
   window.goliathApplyStatus = (status) => {
     if (!status || typeof status !== 'object') return;
     const previous = native.detail;
@@ -135,6 +141,7 @@
       push(native.detail, state);
     }
     render();
+    if (native.phase === 'ready' && previousPhase !== 'ready') window.goliathConnectModel?.();
   };
   render();
 })();

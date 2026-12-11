@@ -186,7 +186,7 @@ function explainUnreachable(target, serverUp) {
     return target.label + ' is running but blocked this page. Enable CORS for ' + origin + '.';
   }
   if (target.key === 'goliath') {
-    return 'No answer from the Goliath engine at 127.0.0.1:8080. Download a model in the bar above, then tap Find again.';
+    return 'No answer from the Goliath engine at 127.0.0.1:8080. Download a model, then run the command again after it loads.';
   }
   if (target.key === 'pocketpal') {
     return 'No answer from PocketPal at 127.0.0.1:8080. Load a chat model, enable Local API server and Allow web apps, and keep PocketPal in front.';
@@ -275,18 +275,14 @@ async function loopbackPermissionState() {
 }
 
 function findSteps() {
-  const origin = typeof location === 'object' ? location.origin : 'https://machine10101-vibes.github.io';
   if (inGoliathApp()) {
     return [
-      'On this page, choose Download Qwen 3.5 4B. The status line shows the download as it moves.',
-      'Or choose a GGUF file that is already saved on the phone.',
-      'The command display stays on Loading while that file is pulled into memory on the phone. Tap Find models on this device when it says the model is ready.'
+      'Choose Download Qwen 3.5 4B, or choose a GGUF file already on this phone.',
+      'When loading finishes, type a command. That model answers it.'
     ];
   }
   return [
-    'Tap the lock or tune icon in the address bar, open Site settings, and set Loopback network and Local network to Allow.',
-    'On this phone, install the PocketPal release APK from GitHub over the Play Store app. It is the same app, it does not need Plus, and the model you already downloaded stays. Load that model, turn on Local API server (port 8080) and Allow web apps, and leave PocketPal in front.',
-    'On this computer, start Ollama or LM Studio. Quit Ollama first and start it with OLLAMA_ORIGINS=' + origin
+    'Start Ollama or LM Studio on this computer, allow local network access if the browser asks, then tap Find again.'
   ];
 }
 
@@ -296,10 +292,10 @@ function discoveryMessage(result, permission) {
     return 'Found ' + result.choices.length + ' models on this device. Select one and choose Use model.';
   }
   if (permission === 'denied') {
-    return 'Chrome is blocking this page from using models on this device. Do the three steps below, then tap Find again.';
+    return 'The browser is blocking models on this device. Allow local network access, then tap Find again.';
   }
   const detail = result.hits.map((hit) => hit.error).find((error) => error && !/Could not reach the model server/.test(error));
-  return detail || 'Nothing on this device accepted the connection. Do the three steps below, then tap Find again.';
+  return detail || 'Nothing on this device accepted the connection. Tap Find again after the model is running.';
 }
 
 function readPhoneEndpoint(host, port, token) {
@@ -461,7 +457,7 @@ function setupLocalModels(onConnectionChange) {
     selection.hidden = true;
     if (deviceSelection) deviceSelection.hidden = true;
     showScanLog([]);
-    showSteps(true);
+    showSteps(false);
   }
 
   function fillChoices(choices) {
@@ -610,6 +606,35 @@ function setupLocalModels(onConnectionChange) {
     });
   }
 
+  async function connectIfReady() {
+    if (active) return active;
+    if (pending) return null;
+    const request = new AbortController();
+    const timer = setTimeout(() => request.abort(), 4000);
+    pending = request;
+    try {
+      const result = await discoverThisDevice('', request.signal);
+      if (pending !== request) return active || null;
+      if (result.choices.length === 1) {
+        fillChoices(result.choices);
+        connect(result.choices[0]);
+        showSteps(false);
+        report('Using ' + result.choices[0].label + '.');
+        return active;
+      }
+      if (result.choices.length > 1) {
+        fillChoices(result.choices);
+        report('Select a model and choose Use model.');
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+      if (pending === request) pending = undefined;
+    }
+  }
+
   findButton.addEventListener('click', (event) => {
     event.preventDefault();
     scanThisDevice();
@@ -684,6 +709,7 @@ function setupLocalModels(onConnectionChange) {
     connect,
     disconnect,
     connectFromSelect,
+    connectIfReady,
     scanThisDevice,
     setChoices(choices, message, error = false) {
       fillChoices(choices);

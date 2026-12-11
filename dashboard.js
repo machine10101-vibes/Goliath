@@ -1,35 +1,6 @@
 const byId = (id) => document.getElementById(id);
-const clock = byId('clock');
 const clockFormat = new Intl.DateTimeFormat('en-GB', { timeStyle: 'medium', timeZone: 'UTC' });
 const timestamp = (date) => clockFormat.format(date) + ' UTC';
-
-function updateClock() {
-  const now = new Date();
-  clock.dateTime = now.toISOString();
-  clock.textContent = timestamp(now);
-}
-updateClock();
-setInterval(updateClock, 1000);
-
-const views = {
-  overview: { title: 'Mission control' },
-  models: { title: 'Local models' },
-  connectors: {
-    title: 'Connectors',
-    description: 'GitHub repositories for this account.',
-    rows: []
-  },
-  devices: {
-    title: 'Devices',
-    description: 'This phone and this computer.'
-  },
-  activity: { title: 'Activity', description: 'The latest events in this session. They stay in this browser after reload.' },
-  plan: { title: 'Build plan', description: 'Phase 01 scope for the first working slice. Check a task on the checklist only after its acceptance condition passes.' }
-};
-const dashboard = byId('dashboard');
-const detail = byId('detail');
-const githubRepositories = byId('github-repositories');
-const title = byId('view-title');
 const downloadApk = byId('download-apk');
 const goliathAppShell = /GoliathApp/.test(navigator.userAgent);
 if (downloadApk && goliathAppShell) downloadApk.hidden = true;
@@ -68,10 +39,7 @@ async function showAppUpdate() {
 showAppUpdate();
 const stored = readRecords();
 const activity = stored.activity;
-const preview = byId('activity-preview');
-let currentView;
 let completed = stored.completed;
-byId('task-count').textContent = String(completed);
 
 function persist() {
   writeRecords({
@@ -83,235 +51,20 @@ function persist() {
   });
 }
 
-function renderActivity(list, limit) {
-  list.replaceChildren(...activity.slice(0, limit).map((event) => {
-    const row = document.createElement('li');
-    if (event.result) row.dataset.result = event.result;
-    const label = document.createElement('span');
-    label.className = 'activity-title';
-    label.textContent = event.title;
-    const stamp = document.createElement('time');
-    stamp.dateTime = event.time.toISOString();
-    stamp.textContent = timestamp(event.time);
-    row.append(label, stamp);
-    return row;
-  }));
+function openModelSetup() {
+  const drawer = byId('model-setup-panel');
+  if (!drawer) return;
+  drawer.open = true;
+  drawer.scrollIntoView({ block: 'nearest' });
 }
 
-function renderDetail(view, name) {
-  const description = document.createElement('p');
-  description.textContent = view.description;
-  detail.append(description);
-  if (name === 'activity') {
-    const list = document.createElement('ol');
-    list.className = 'activity';
-    detail.append(list);
-    renderActivity(list, 40);
-    return;
-  }
-  if (name === 'plan') {
-    renderPlan(detail);
-    return;
-  }
-  for (const [symbol, title, note, status] of view.rows) {
-    const row = document.createElement('div');
-    row.className = 'entry';
-    const icon = document.createElement('b');
-    icon.className = 'icon';
-    icon.setAttribute('aria-hidden', 'true');
-    icon.textContent = symbol;
-    const content = document.createElement('div');
-    const subtitle = document.createElement('small');
-    subtitle.textContent = note;
-    content.append(title, subtitle);
-    const badge = document.createElement('span');
-    badge.className = 'tag';
-    badge.textContent = status;
-    row.append(icon, content, badge);
-    detail.append(row);
-  }
-}
-
-function renderView(moveFocus = false) {
-  const fragment = location.hash.slice(1);
-  const name = Object.hasOwn(views, fragment) ? fragment : 'overview';
-  if (currentView === name && !moveFocus) return;
-  currentView = name;
-  const view = views[name];
-  const period = document.createElement('span');
-  period.textContent = '.';
-  title.replaceChildren(view.title, period);
-  document.title = name === 'overview' ? 'Goliath — Command Center' : view.title + ' — Goliath';
-  const overview = name === 'overview';
-  dashboard.classList.toggle('workspace', !overview);
-  for (const id of ['core', 'resources', 'telemetry']) byId(id).hidden = !overview;
-  for (const link of document.querySelectorAll('nav [data-view]')) {
-    if (link.dataset.view === name) link.setAttribute('aria-current', 'page');
-    else link.removeAttribute('aria-current');
-  }
-  const models = name === 'models';
-  const devices = name === 'devices';
-  byId('models-panel').hidden = !models;
-  byId('devices-panel').hidden = !devices;
-  detail.hidden = overview || models || devices;
-  if (name !== 'connectors') byId('github-overview').append(githubRepositories);
-  detail.replaceChildren();
-  if (!detail.hidden) renderDetail(view, name);
-  if (name === 'connectors') detail.querySelector('p').after(githubRepositories);
-  if (moveFocus) {
-    title.focus({ preventScroll: true });
-    title.scrollIntoView({ block: 'nearest' });
-  }
-}
-
-document.querySelector('.top').addEventListener('click', handleNavigation);
-dashboard.addEventListener('click', handleNavigation);
-function handleNavigation(event) {
-  const link = event.target.closest('a[href^="#"]');
-  if (!link || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-  event.preventDefault();
-  navigateTo(link.hash);
-}
-
-function navigateTo(hash) {
-  if (location.hash !== hash) {
-    const url = new URL(location.href);
-    url.hash = hash;
-    history.pushState(null, '', url);
-  }
-  renderView(true);
-}
-window.addEventListener('hashchange', () => {
-  if (location.hash !== '#main') renderView();
-});
-renderView();
-renderActivity(preview, 3);
+if (location.hash === '#models' || location.hash === '#devices') openModelSetup();
 
 function record(title, result) {
   activity.unshift({ title, result, time: new Date() });
   activity.length = Math.min(activity.length, 40);
   persist();
-  renderActivity(preview, 3);
   if (window.goliathDisplay) window.goliathDisplay.push(title, result || 'complete');
-  if (currentView === 'activity') renderActivity(detail.querySelector('ol'), 40);
-}
-
-function heading(tag, text) {
-  const node = document.createElement(tag);
-  node.textContent = text;
-  return node;
-}
-
-function renderPlan(root) {
-  const scope = typeof goliathScope === 'object' ? goliathScope : null;
-  if (!scope) {
-    root.append(Object.assign(document.createElement('p'), { textContent: 'Build plan data failed to load.' }));
-    return;
-  }
-  const intro = document.createElement('p');
-  intro.textContent = 'Launch user: ' + scope.launchUser.name + ' — ' + scope.launchUser.role + ' Updated ' + scope.updated + '.';
-  root.append(intro);
-
-  root.append(heading('h3', 'First-demo scripts'));
-  const demos = document.createElement('ol');
-  demos.className = 'plan-list';
-  for (const step of scope.demos) {
-    const item = document.createElement('li');
-    item.textContent = step;
-    demos.append(item);
-  }
-  root.append(demos);
-
-  root.append(heading('h3', 'Target jobs'));
-  for (const job of scope.jobs) {
-    const block = document.createElement('div');
-    block.className = 'plan-block';
-    const title = heading('h4', job.title);
-    const script = document.createElement('p');
-    script.textContent = job.script;
-    const now = document.createElement('p');
-    now.className = 'plan-now';
-    now.textContent = 'Now: ' + job.now + ' (Phase ' + job.phase + ')';
-    block.append(title, script, now);
-    root.append(block);
-  }
-
-  root.append(heading('h3', 'Must / later / not supported'));
-  for (const row of scope.matrix) {
-    const block = document.createElement('div');
-    block.className = 'plan-block';
-    block.append(heading('h4', row.product));
-    for (const [label, text] of [['Must ship', row.must], ['Later', row.later], ['Not supported', row.notSupported]]) {
-      const line = document.createElement('p');
-      const strong = document.createElement('b');
-      strong.textContent = label + ': ';
-      line.append(strong, text);
-      block.append(line);
-    }
-    root.append(block);
-  }
-
-  root.append(heading('h3', 'Action boundaries'));
-  const bounds = document.createElement('dl');
-  bounds.className = 'plan-dl';
-  for (const row of scope.boundaries) {
-    const dt = document.createElement('dt');
-    dt.textContent = row.class;
-    const dd = document.createElement('dd');
-    dd.textContent = row.items;
-    bounds.append(dt, dd);
-  }
-  root.append(bounds);
-
-  root.append(heading('h3', 'Stack and ownership'));
-  const stack = document.createElement('ul');
-  stack.className = 'plan-list';
-  for (const row of scope.stack) {
-    const item = document.createElement('li');
-    item.textContent = row.layer + ' — ' + row.choice + ' Owner: ' + row.owner + '. Fallback: ' + row.fallback;
-    stack.append(item);
-  }
-  root.append(stack);
-
-  root.append(heading('h3', 'Targets'));
-  const targets = document.createElement('ul');
-  targets.className = 'plan-list';
-  for (const row of scope.targets) {
-    const item = document.createElement('li');
-    item.textContent = row.name + ': ' + row.value;
-    targets.append(item);
-  }
-  root.append(targets);
-
-  root.append(heading('h3', 'Data that may leave the workspace'));
-  for (const row of scope.data) {
-    const block = document.createElement('div');
-    block.className = 'plan-block';
-    block.append(heading('h4', row.path));
-    const leaves = document.createElement('p');
-    leaves.textContent = 'Leaves: ' + row.leaves;
-    const retain = document.createElement('p');
-    retain.textContent = 'Retain: ' + row.retain;
-    block.append(leaves, retain);
-    root.append(block);
-  }
-
-  root.append(heading('h3', 'Delivery and rollback'));
-  for (const text of [scope.delivery.environments, scope.delivery.protection, scope.delivery.rollback, scope.delivery.pilot, scope.delivery.incident]) {
-    const line = document.createElement('p');
-    line.textContent = text;
-    root.append(line);
-  }
-
-  const link = document.createElement('a');
-  link.className = 'text-button';
-  link.href = 'checklist.html';
-  link.textContent = 'Open the build checklist';
-  const chevron = document.createElement('span');
-  chevron.setAttribute('aria-hidden', 'true');
-  chevron.textContent = '→';
-  link.append(chevron);
-  root.append(link);
 }
 
 const form = byId('command-form');
@@ -319,22 +72,8 @@ const promptInput = byId('prompt');
 const runButton = byId('run');
 const stopButton = byId('stop');
 const feedback = byId('feedback');
-const quickCommands = [...document.querySelectorAll('[data-prompt]')];
-const simulationExamples = quickCommands.map((button) => [button.textContent, button.dataset.prompt]);
-const localExamples = [
-  ['Draft a checklist', 'Draft a checklist for testing a browser application before release.'],
-  ['Explain a concept', 'Explain how local language models run on a computer.'],
-  ['Brainstorm ideas', 'Brainstorm three ideas for improving a project dashboard.']
-];
 let localModel = null;
 let activeRun = null;
-
-for (const button of quickCommands) {
-  button.addEventListener('click', () => {
-    promptInput.value = button.dataset.prompt;
-    promptInput.focus();
-  });
-}
 
 function setFeedback(state, message) {
   feedback.dataset.state = state;
@@ -347,69 +86,26 @@ function setRunning(running) {
   stopButton.hidden = !running;
   if (transferFocus) (running ? stopButton : runButton).focus({ preventScroll: true });
   byId('core-state').textContent = running ? 'Running' : 'Standby';
-  const processing = activeRun?.model ? 'Streaming from local model' : 'Simulating execution';
-  byId('core-caption').textContent = running ? processing : 'Awaiting command';
   if (window.goliathDisplay) window.goliathDisplay.commandState(running ? (activeRun?.label || 'Command') : '', running);
   document.body.classList.toggle('processing', running);
 }
 
 function setExecutionModel(model) {
   localModel = model;
-  const onDevice = model?.device?.app === 'Goliath';
-  const phone = model?.device?.kind === 'android';
-  byId('execution-mode').textContent = onDevice ? 'On-device model' : phone ? 'Phone model' : model ? 'Local model' : 'Simulation';
   if (window.goliathDisplay) window.goliathDisplay.setModel(model ? model.id : '');
-  byId('command-target').textContent = onDevice
-    ? 'Goliath · ' + model.id
-    : phone ? 'PocketPal · ' + model.id
-      : model ? 'Local model · ' + model.id : 'Simulation';
-  const manage = byId('command-manage');
-  manage.hash = phone ? '#devices' : '#models';
-  manage.dataset.view = phone ? 'devices' : 'models';
-  manage.textContent = phone ? 'Manage devices' : 'Manage models';
-  promptInput.placeholder = model ? 'Ask your local model…' : 'Give Goliath a command…';
-  const examples = model ? localExamples : simulationExamples;
-  quickCommands.forEach((button, index) => {
-    [button.textContent, button.dataset.prompt] = examples[index];
-  });
+  byId('command-target').textContent = model ? model.id : 'No model yet';
+  byId('command-manage').textContent = model ? 'Change model' : 'Set up model';
+  const drawer = byId('model-setup-panel');
+  if (drawer && goliathAppShell && !model) drawer.open = true;
+  promptInput.placeholder = model ? 'Ask ' + model.id + '…' : 'Ask the model…';
   chat.showCapabilities(model);
   if (!model && activeRun?.model) {
     finishRun(activeRun, 'stopped');
   } else if (!activeRun) {
-    setFeedback('idle', phone
-      ? 'Run streams your prompt to the model loaded in PocketPal on the paired phone.'
-      : model
-        ? 'Run streams your prompt to the selected model. Project instructions apply to this thread.'
-        : 'Commands run locally in simulation mode.');
+    setFeedback('idle', model
+      ? 'Commands go to ' + model.id + '.'
+      : 'Download a model first. Commands go to that model.');
   }
-}
-
-function readinessReply() {
-  const parts = [];
-  if (localModel) {
-    const where = localModel.device?.app === 'Goliath' ? ' on this phone' : '';
-    parts.push(localModel.id + ' is loaded' + where + ' and available for a prompt.');
-  } else if (goliathAppShell) {
-    parts.push('The command screen is available. No model is loaded yet, so this answer is from the app. Download a model on the Models tab, wait until loading finishes, then tap Find models on this device.');
-  } else {
-    parts.push('The command screen is available. No local model is connected, so this answer is from the dashboard. Start a local model server, then tap Find models on this device.');
-  }
-  const update = byId('app-update');
-  if (update && !update.hidden) parts.push('An app update is ready. Tap Download update.');
-  return parts.join(' ');
-}
-
-function resultFor(command) {
-  if (/\b(?:ready|available|online|status|alive)\b/i.test(command)) return readinessReply();
-  if (/\b(?:mcp|connectors?)\b/i.test(command)) return 'Simulation complete. GitHub and workspace files are examples. MCP transport is unconfigured.';
-  if (/\b(?:devices?|phones?|desktops?|mobile|pocketpal|android)\b/i.test(command)) {
-    if (localModel?.device) {
-      return 'Phone is paired over Wi-Fi. Run a prompt to use ' + localModel.id + ' in PocketPal. This does not control the phone’s screen or apps.';
-    }
-    return 'Simulation complete. Pair an Android phone on Devices to use PocketPal’s loaded model. Desktop companion control is still unpaired.';
-  }
-  if (/\b(?:github|workspace)\b/i.test(command)) return 'Simulation complete. Open Connectors to browse GitHub repositories and recent commits.';
-  return 'Simulation complete. The command was recorded in Activity.';
 }
 
 function beginRun(command) {
@@ -451,28 +147,26 @@ form.addEventListener('submit', async (event) => {
   if (activeRun) return;
   const command = promptInput.value.trim();
   if (!command) {
-    setFeedback('error', 'Enter a command or prompt.');
+    setFeedback('error', 'Enter a command.');
     promptInput.focus();
     return;
   }
   if (!localModel) {
-    const run = {
-      command,
-      model: null,
-      label: command,
-      controller: null
-    };
-    activeRun = run;
-    record('Queued · ' + run.label, 'queued');
-    setRunning(true);
-    setFeedback('running', 'Running simulation…');
-    const reply = resultFor(command);
-    promptInput.value = '';
-    run.timeout = setTimeout(() => {
-      chat.recordExchange(command, reply);
-      finishRun(run, 'complete', reply);
-    }, 400);
-    return;
+    const ticket = ++connectTicket;
+    openModelSetup();
+    setFeedback('running', 'Connecting to the model on this device…');
+    try {
+      await connectForCommand(ticket);
+    } catch (error) {
+      if (ticket !== connectTicket) return;
+      setFeedback('error', error.message);
+      return;
+    }
+    if (ticket !== connectTicket) return;
+    if (!localModel) {
+      setFeedback('error', 'Download a model first. After it loads, your command goes to that model.');
+      return;
+    }
   }
   const run = beginRun(command);
   if (!run) return;
@@ -489,9 +183,7 @@ function finishRun(run, result, detailText) {
   chat.renderThread();
   if (result === 'stopped') {
     run.controller?.abort();
-    setFeedback('stopped', run.model
-      ? (detailText?.trim() ? 'Model request stopped. Partial reply kept.' : 'Model request canceled.')
-      : 'Simulation stopped.');
+    setFeedback('stopped', detailText?.trim() ? 'Model request stopped. Partial reply kept.' : 'Model request canceled.');
     record('Stopped · ' + run.label, 'stopped');
     return;
   }
@@ -502,21 +194,60 @@ function finishRun(run, result, detailText) {
     record('Failed · ' + run.label, 'error');
     return;
   }
-  const reply = (detailText && detailText.trim()) || (run.model ? '' : resultFor(run.command));
-  byId('task-count').textContent = String(++completed);
+  const reply = (detailText && detailText.trim()) || '';
+  completed += 1;
   persist();
   setFeedback('complete', reply || 'The command finished without any text.');
   record('Completed · ' + run.label, 'complete');
   window.goliathDisplay?.showReply(reply || 'The command finished without any text.');
 }
-stopButton.addEventListener('click', () => finishRun(activeRun, 'stopped'));
-form.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && activeRun) {
-    event.preventDefault();
-    finishRun(activeRun, 'stopped');
-  }
+stopButton.addEventListener('click', () => {
+  connectTicket += 1;
+  if (activeRun) finishRun(activeRun, 'stopped');
 });
-setupDevices(setupLocalModels(setExecutionModel));
+form.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  connectTicket += 1;
+  if (!activeRun) return;
+  event.preventDefault();
+  finishRun(activeRun, 'stopped');
+});
+const models = setupLocalModels(setExecutionModel);
+setupDevices(models);
+let connectTicket = 0;
+
+function enginePhase() {
+  return window.goliathDisplay?.phase?.() || 'idle';
+}
+
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function connectForCommand(ticket) {
+  if (localModel) return localModel;
+  await models.connectIfReady();
+  if (ticket !== connectTicket || localModel) return localModel;
+  const phase = enginePhase();
+  if (phase !== 'download' && phase !== 'loading' && phase !== 'ready') return null;
+  const deadline = Date.now() + 180000;
+  while (Date.now() < deadline && ticket === connectTicket) {
+    setFeedback('running', 'Waiting for the model to finish loading…');
+    await wait(1500);
+    if (ticket !== connectTicket) return null;
+    if (enginePhase() === 'error') throw new Error('The model did not start. Download it again from Set up model.');
+    if (enginePhase() === 'ready') {
+      await models.connectIfReady();
+      if (localModel) return localModel;
+    }
+  }
+  return localModel;
+}
+
+window.goliathConnectModel = () => {
+  if (!localModel) models.connectIfReady();
+};
+if (goliathAppShell) setTimeout(() => { if (!localModel) models.connectIfReady(); }, 1200);
 
 function enableVoiceControl() {
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -549,16 +280,21 @@ function enableVoiceControl() {
         report('Opened the build checklist.');
         return;
       }
-      navigateTo('#' + name);
-      report('Opened ' + views[name].title + '.');
+      if (name === 'models' || name === 'devices') {
+        openModelSetup();
+        report(name === 'devices' ? 'Model setup is open. Use A model on another phone if it is not on this device.' : 'Model setup is open.');
+        return;
+      }
+      promptInput.focus();
+      report('Everything is on this screen. Say the command you want to run.');
       return;
     }
-    if (/^(?:stop|cancel)(?: (?:the )?(?:simulation|request|generation))?$/.test(intent)) {
+    if (/^(?:stop|cancel)(?: (?:the )?(?:request|generation|model))?$/.test(intent)) {
       if (activeRun) {
-        const message = activeRun.model ? 'Canceled the model request.' : 'Stopped the simulation.';
         finishRun(activeRun, 'stopped');
-        report(message);
+        report('Canceled the model request.');
       } else {
+        connectTicket += 1;
         report('No request is running.');
       }
       return;
@@ -570,7 +306,7 @@ function enableVoiceControl() {
       return;
     }
     const draft = run ? run[1] : words;
-    const useDraft = run && (!draft || /^(?:the )?(?:command|simulation)$/i.test(draft));
+    const useDraft = run && (!draft || /^(?:the )?command$/i.test(draft));
     if (!useDraft) {
       promptInput.value = draft.slice(0, promptInput.maxLength);
       if (draft.length > promptInput.maxLength) {
