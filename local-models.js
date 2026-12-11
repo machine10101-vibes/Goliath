@@ -9,28 +9,28 @@ const modelProviders = {
         .map((entry) => entry.name ?? entry.model)
         .filter((id) => typeof id === 'string' && !/[:-]cloud(?:$|:)/i.test(id));
     },
-    answer: (data) => data.message?.content
+    answer: (data) => modelAdapter.visibleAnswer(data.message?.content || '')
   },
   openai: {
     url: 'http://127.0.0.1:1234/v1',
     list: '/v1/models',
     chat: '/v1/chat/completions',
     models: (data) => Array.isArray(data.data) ? data.data.map((entry) => entry?.id) : null,
-    answer: (data) => data.choices?.[0]?.message?.content || data.choices?.[0]?.message?.reasoning_content
+    answer: (data) => modelAdapter.visibleAnswer(data.choices?.[0]?.message?.content || '')
   },
   pocketpal: {
     url: 'http://127.0.0.1:8080/v1',
     list: '/v1/models',
     chat: '/v1/chat/completions',
     models: (data) => Array.isArray(data.data) ? data.data.map((entry) => entry?.id) : null,
-    answer: (data) => data.choices?.[0]?.message?.content || data.choices?.[0]?.message?.reasoning_content
+    answer: (data) => modelAdapter.visibleAnswer(data.choices?.[0]?.message?.content || '')
   },
   goliath: {
     url: 'http://127.0.0.1:8080/v1',
     list: '/v1/models',
     chat: '/v1/chat/completions',
     models: (data) => Array.isArray(data.data) ? data.data.map((entry) => entry?.id) : null,
-    answer: (data) => data.choices?.[0]?.message?.content || data.choices?.[0]?.message?.reasoning_content
+    answer: (data) => modelAdapter.visibleAnswer(data.choices?.[0]?.message?.content || '')
   }
 };
 
@@ -346,9 +346,15 @@ async function generateLocalReply(model, messages, signal, onDelta, info) {
   if (!response.body) {
     const data = await response.json();
     const reply = data && model.endpoint.provider.answer(data);
-    if (typeof reply !== 'string' || !reply.trim()) throw new Error('The model returned no text. Choose a chat model and try again.');
-    onDelta?.(reply);
-    return reply;
+    if (typeof reply === 'string' && reply.trim()) {
+      onDelta?.(reply.trim());
+      return reply.trim();
+    }
+    const thought = data?.choices?.[0]?.message?.reasoning_content || data?.message?.thinking;
+    if (typeof thought === 'string' && thought.trim()) {
+      throw new Error('The model thought about this and did not answer. Update the app, then ask again.');
+    }
+    throw new Error('The model returned no text. Choose a chat model and try again.');
   }
 
   const consume = name === 'ollama' ? modelAdapter.consumeOllama : modelAdapter.consumeOpenAI;
@@ -368,13 +374,11 @@ async function generateLocalReply(model, messages, signal, onDelta, info) {
     buffer = parsed.rest;
     if (parsed.error) throw new Error(parsed.error);
     if (parsed.usage && info) info.usage = parsed.usage;
-    if (parsed.reasoning.length) {
-      reasoning += parsed.reasoning.join('');
-      if (!text) onDelta?.('');
-    }
+    if (parsed.reasoning.length) reasoning += parsed.reasoning.join('');
     if (parsed.deltas.length) {
       text += parsed.deltas.join('');
-      onDelta?.(text);
+      const visible = modelAdapter.visibleAnswer(text);
+      if (visible.trim()) onDelta?.(visible);
     }
     if (done) break;
     if (parsed.done) {
@@ -383,22 +387,25 @@ async function generateLocalReply(model, messages, signal, onDelta, info) {
     }
   }
   reader.cancel().catch(() => {});
-  /* A reasoning-only stream still produced an answer of sorts; show it instead of failing. */
-  if (!text.trim() && reasoning.trim()) text = reasoning;
-  if (!text.trim() && buffer.trim()) {
+  const answer = modelAdapter.visibleAnswer(text).trim();
+  if (answer) return answer;
+  if (buffer.trim()) {
     try {
       const data = JSON.parse(buffer);
       const reply = model.endpoint.provider.answer(data);
       if (typeof reply === 'string' && reply.trim()) {
-        onDelta?.(reply);
-        return reply;
+        onDelta?.(reply.trim());
+        return reply.trim();
       }
     } catch {
       /* Stream did not include a complete JSON object. */
     }
   }
-  if (!text.trim()) throw new Error('The model returned no text. Choose a chat model and try again.');
-  return text;
+  /* Thinking is not the reply. Showing it is why a question like "10 + 10" never came back as 20. */
+  if (reasoning.trim()) {
+    throw new Error('The model thought about this and did not answer. Update the app, then ask again.');
+  }
+  throw new Error('The model returned no text. Choose a chat model and try again.');
 }
 
 function renderFindSteps() {

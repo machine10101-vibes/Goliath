@@ -39,6 +39,15 @@ const modelAdapter = {
   },
   roles: new Set(['system', 'user', 'assistant']),
 
+  /* Qwen 3.5 writes a hidden <think> block before the answer. Only the text outside that block is the reply. */
+  visibleAnswer(text) {
+    if (typeof text !== 'string') return '';
+    let out = text.replace(/<think>[\s\S]*?<\/think>/gi, '');
+    const open = out.search(/<think>/i);
+    if (open >= 0) out = out.slice(0, open);
+    return out.replace(/<\/think>/gi, '');
+  },
+
   normalizeMessages(messages) {
     if (!Array.isArray(messages)) throw new Error('Chat messages must be a list.');
     const out = [];
