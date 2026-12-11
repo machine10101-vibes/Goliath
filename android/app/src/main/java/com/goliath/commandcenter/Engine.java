@@ -164,20 +164,40 @@ final class Engine {
     }
 
     void downloadQwen() {
+        downloadModel(QWEN_URL, "qwen3.5-4b-q4.gguf", "Qwen 3.5 4B", 2_783_447_104L);
+    }
+
+    void downloadModel(String url, String file, String title, long bytes) {
         if (busy || modelDownloadId >= 0) {
             publish("A model download is already running.");
             return;
         }
-        File dir = modelsDir();
-        long free = new StatFs(dir.getAbsolutePath()).getAvailableBytes();
-        if (free < 3_200_000_000L) {
-            report("error", "This phone needs about 3052 MB free for Qwen 3.5 4B.", -1, 0, 0, "Qwen 3.5 4B");
+        if (!allowedModelUrl(url)) {
+            publish("That download address is not a Hugging Face model file.");
+            return;
+        }
+        String name = safeGgufName(file);
+        String label = cleanTitle(title);
+        if (name == null) {
+            publish("That model file name is not a GGUF.");
+            return;
+        }
+        File existing = new File(modelsDir(), name);
+        if (bytes > 0 && existing.isFile() && existing.length() + 4096 >= bytes) {
+            useModel(name);
+            return;
+        }
+        long need = (bytes > 0 ? bytes : 1_200_000_000L) + 200_000_000L;
+        long free = new StatFs(modelsDir().getAbsolutePath()).getAvailableBytes();
+        if (free < need) {
+            report("error", "This phone needs about " + (need / 1_000_000L) + " MB free for " + label + ".", -1, 0, 0, label);
             return;
         }
         busy = true;
         failed = false;
         ensureService();
-        enqueue(QWEN_URL, "models/qwen3.5-4b-q4.gguf", "Qwen 3.5 4B", "application/octet-stream", true);
+        prefs.edit().putString("model_download_title", label).putString("model_download_file", name).apply();
+        enqueue(url, "models/" + name, label, "application/octet-stream", true);
     }
 
     void downloadApk(String url) {
@@ -193,8 +213,9 @@ final class Engine {
         work.execute(() -> {
             try {
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
-                report("loading", "Copying the GGUF onto this phone.", -1, 0, 0, "Imported model");
-                File dest = new File(modelsDir(), "imported.gguf");
+                String imported = importName(uri);
+                report("loading", "Copying the GGUF onto this phone.", -1, 0, 0, imported);
+                File dest = new File(modelsDir(), imported);
                 try (InputStream in = app.getContentResolver().openInputStream(uri)) {
                     if (in == null) throw new IOException("The file could not be opened.");
                     byte[] magic = new byte[4];
@@ -210,7 +231,7 @@ final class Engine {
                         while ((read = in.read(buffer)) >= 0) {
                             out.write(buffer, 0, read);
                             done += read;
-                            report("loading", "Copying the GGUF… " + (done / (1024 * 1024)) + " MB", -1, done, 0, "Imported model");
+                            report("loading", "Copying the GGUF… " + (done / (1024 * 1024)) + " MB", -1, done, 0, dest.getName());
                         }
                     }
                 }
@@ -457,6 +478,132 @@ final class Engine {
         return best;
     }
 
+    void useModel(String file) {
+        File dest = modelFile(file);
+        if (dest == null || !dest.isFile() || dest.length() == 0) {
+            publish("That model is not on this phone.");
+            return;
+        }
+        if (modelDownloadId >= 0) {
+            publish("Wait for the download to finish.");
+            return;
+        }
+        prefs.edit().putString("model_path", dest.getAbsolutePath()).apply();
+        cpuFallbackUsed = false;
+        failed = false;
+        work.execute(() -> startProcess(dest, false));
+    }
+
+    void removeModel(String file) {
+        File dest = modelFile(file);
+        if (dest == null || !dest.isFile()) {
+            publish("That model is not on this phone.");
+            return;
+        }
+        if (modelDownloadId >= 0 && downloadFile().equals(dest.getName())) {
+            publish("That model is still downloading.");
+            return;
+        }
+        File active = selectedModel();
+        boolean current = active != null && active.getAbsolutePath().equals(dest.getAbsolutePath());
+        work.execute(() -> {
+            if (current) stopProcess();
+            if (!dest.delete()) {
+                failed = true;
+                publish("Could not remove " + dest.getName() + ".");
+                return;
+            }
+            if (current) prefs.edit().remove("model_path").apply();
+            failed = false;
+            publish("Removed " + dest.getName() + ".");
+        });
+    }
+
+    String listModels() {
+        org.json.JSONArray array = new org.json.JSONArray();
+        try {
+            File active = selectedModel();
+            File[] files = modelsDir().listFiles((dir, name) -> name.endsWith(".gguf"));
+            if (files != null) {
+                java.util.Arrays.sort(files, (left, right) -> left.getName().compareToIgnoreCase(right.getName()));
+                for (File file : files) {
+                    if (!file.isFile() || file.length() == 0) continue;
+                    org.json.JSONObject item = new org.json.JSONObject();
+                    item.put("file", file.getName());
+                    item.put("bytes", file.length());
+                    item.put("active", active != null && active.getAbsolutePath().equals(file.getAbsolutePath()));
+                    array.put(item);
+                }
+            }
+        } catch (org.json.JSONException | IllegalStateException error) {
+            return "[]";
+        }
+        return array.toString();
+    }
+
+    static boolean allowedModelUrl(String url) {
+        if (url == null || url.length() > 400) return false;
+        return url.startsWith("https://huggingface.co/")
+                && url.contains("/resolve/main/")
+                && url.endsWith(".gguf")
+                && !url.contains("..")
+                && !url.contains("?")
+                && !url.contains("#")
+                && !url.contains("\\");
+    }
+
+    static String safeGgufName(String file) {
+        if (file == null) return null;
+        String name = file.replace('\\', '/');
+        int slash = name.lastIndexOf('/');
+        if (slash >= 0) name = name.substring(slash + 1);
+        if (name.contains("..") || !name.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,120}\\.gguf")) return null;
+        return name;
+    }
+
+    private File modelFile(String file) {
+        String name = safeGgufName(file);
+        if (name == null) return null;
+        File dest = new File(modelsDir(), name);
+        try {
+            String dir = modelsDir().getCanonicalPath();
+            String path = dest.getCanonicalPath();
+            if (!path.startsWith(dir + File.separator)) return null;
+        } catch (IOException error) {
+            return null;
+        }
+        return dest;
+    }
+
+    private String downloadTitle() {
+        String title = prefs.getString("model_download_title", "Model");
+        return title == null || title.isEmpty() ? "Model" : title;
+    }
+
+    private String downloadFile() {
+        String safe = safeGgufName(prefs.getString("model_download_file", ""));
+        return safe == null ? "model.gguf" : safe;
+    }
+
+    private static String cleanTitle(String title) {
+        if (title == null) return "Model";
+        String label = title.trim();
+        if (label.isEmpty() || label.length() > 80) return "Model";
+        return label;
+    }
+
+    private String importName(Uri uri) {
+        String display = null;
+        try (Cursor cursor = app.getContentResolver().query(uri, new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) display = cursor.getString(0);
+        } catch (RuntimeException ignored) {
+            display = null;
+        }
+        String safe = safeGgufName(display);
+        if (safe == null) safe = safeGgufName(uri.getLastPathSegment());
+        return safe == null ? "local-model.gguf" : safe;
+    }
+
     private File modelsDir() {
         File external = app.getExternalFilesDir(null);
         File base = external != null ? external : app.getFilesDir();
@@ -588,7 +735,7 @@ final class Engine {
             long done = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
             long total = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
             int pct = total > 0 ? (int) Math.min(100, done * 100 / total) : -1;
-            String title = model ? "Qwen 3.5 4B" : "App update";
+            String title = model ? downloadTitle() : "App update";
             if (state == DownloadManager.STATUS_PENDING
                     || state == DownloadManager.STATUS_RUNNING
                     || state == DownloadManager.STATUS_PAUSED) {
@@ -601,7 +748,7 @@ final class Engine {
             clearDownload(model);
             if (state == DownloadManager.STATUS_SUCCESSFUL) {
                 File file = localFile(cursor, new File(app.getExternalFilesDir(null), model
-                        ? "models/qwen3.5-4b-q4.gguf" : "updates/goliath.apk"));
+                        ? "models/" + downloadFile() : "updates/goliath.apk"));
                 if (model) {
                     busy = false;
                     prefs.edit().putString("model_path", file.getAbsolutePath()).apply();

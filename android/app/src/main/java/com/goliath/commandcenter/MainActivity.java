@@ -175,6 +175,32 @@ public final class MainActivity extends AppCompatActivity implements Engine.List
         }
 
         @android.webkit.JavascriptInterface
+        public void downloadModel(String url, String file, String title, String bytes) {
+            long size = 0;
+            try {
+                if (bytes != null && !bytes.isEmpty()) size = Long.parseLong(bytes);
+            } catch (NumberFormatException ignored) {
+                size = 0;
+            }
+            engine.downloadModel(url, file, title, size);
+        }
+
+        @android.webkit.JavascriptInterface
+        public String listModels() {
+            return engine.listModels();
+        }
+
+        @android.webkit.JavascriptInterface
+        public void useModel(String file) {
+            engine.useModel(file);
+        }
+
+        @android.webkit.JavascriptInterface
+        public void removeModel(String file) {
+            engine.removeModel(file);
+        }
+
+        @android.webkit.JavascriptInterface
         public void chooseModel() {
             runOnUiThread(() -> picker.launch(new String[]{"application/octet-stream", "*/*"}));
         }

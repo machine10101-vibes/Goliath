@@ -291,7 +291,7 @@ async function loopbackPermissionState() {
 function findSteps() {
   if (inGoliathApp()) {
     return [
-      'Choose Download Qwen 3.5 4B, or choose a GGUF file already on this phone.',
+      'Open Settings and download a model, or add a GGUF already on this phone.',
       'When loading finishes, type a command. That model answers it.'
     ];
   }
