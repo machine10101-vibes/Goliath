@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#080d17">
 <meta name="description" content="Run commands with Goliath and a local AI model.">
-<meta name="goliath-latest" content="8">
-<meta name="goliath-latest-name" content="1.4.2">
+<meta name="goliath-latest" content="9">
+<meta name="goliath-latest-name" content="1.4.3">
 <title>Goliath — Command Center</title>
 <script>
 (function () {
@@ -19,14 +19,14 @@
 </script>
 <base href="./">
 <link rel="icon" href="logo.png" type="image/png">
-<link rel="stylesheet" href="style.css?v=20261211r">
+<link rel="stylesheet" href="style.css?v=20261211t">
 <script src="records.js?v=20261211p" defer></script>
 <script src="adapter.js?v=20261211p" defer></script>
 <script src="local-models.js?v=20261211p" defer></script>
 <script src="devices.js?v=20261211p" defer></script>
 <script src="chat.js?v=20261211p" defer></script>
 <script src="command-display.js?v=20261211r" defer></script>
-<script src="dashboard.js?v=20261211s" defer></script>
+<script src="dashboard.js?v=20261211t" defer></script>
 </head>
 <body>
 <a class="skip" href="#prompt">Skip to command box</a>
@@ -35,7 +35,7 @@
     <a class="brand" href="./" aria-label="Goliath command center"><img src="logo.png" width="32" height="32" alt=""><span>GOLIATH<small>COMMAND CENTER</small></span></a>
     <div class="session">
       <button type="button" class="checklist-link" id="open-settings">Settings</button>
-      <a class="checklist-link" id="download-apk" href="goliath.apk?v=8" download="goliath.apk">Download APK</a>
+      <a class="checklist-link" id="download-apk" href="https://github.com/machine10101-vibes/Goliath/releases/download/android/goliath.apk">Download APK</a>
     </div>
   </div>
 </header>
@@ -71,9 +71,6 @@
     <section class="panel command" aria-labelledby="command-title">
       <div class="panel-head command-head">
         <h2 id="command-title"><span aria-hidden="true">›_</span> Command</h2>
-        <button type="button" class="model-chip" id="command-manage" aria-expanded="false" aria-controls="model-setup-panel">
-          <i class="dot" aria-hidden="true"></i><span id="command-target">No model yet</span><span class="chip-action" id="command-manage-label">Set up</span>
-        </button>
       </div>
       <div class="work-mode">
         <div class="mode-switch" role="tablist" aria-label="Where this conversation goes">
@@ -131,20 +128,25 @@
         <div class="thread" id="thread"></div>
       </div>
       <form id="command-form" class="composer">
-        <label class="sr-only" for="prompt">Command or prompt</label>
-        <textarea id="prompt" rows="1" placeholder="Ask the model…" aria-describedby="command-target feedback" required maxlength="4000" autocomplete="off" enterkeyhint="send"></textarea>
-        <button type="button" class="voice-button" id="voice" aria-describedby="voice-status">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
-            <rect x="9" y="3" width="6" height="12" rx="3"/>
-            <path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3m-3 0h6"/>
-          </svg>
-          <span id="voice-label">Voice</span>
+        <button type="button" class="model-chip" id="command-manage" aria-expanded="false" aria-controls="model-setup-panel">
+          <i class="dot" aria-hidden="true"></i><span id="command-target">No model yet</span><span class="chip-action" id="command-manage-label">Set up</span>
         </button>
-        <button type="button" class="voice-button voice-chat" id="voice-chat" aria-pressed="false" aria-describedby="voice-status">
-          <span id="voice-chat-label">Talk</span>
-        </button>
-        <button type="submit" id="run">Run <span aria-hidden="true">↵</span></button>
-        <button type="button" id="stop" hidden>Stop</button>
+        <div class="composer-row">
+          <label class="sr-only" for="prompt">Command or prompt</label>
+          <textarea id="prompt" rows="1" placeholder="" aria-describedby="command-target feedback" required maxlength="4000" autocomplete="off" enterkeyhint="send"></textarea>
+          <button type="button" class="voice-button" id="voice" aria-label="Voice" aria-describedby="voice-status">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+              <rect x="9" y="3" width="6" height="12" rx="3"/>
+              <path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3m-3 0h6"/>
+            </svg>
+            <span id="voice-label">Voice</span>
+          </button>
+          <button type="button" class="voice-button voice-chat" id="voice-chat" aria-pressed="false" aria-label="Talk" aria-describedby="voice-status">
+            <span id="voice-chat-label">Talk</span>
+          </button>
+          <button type="submit" id="run">Run <span aria-hidden="true">↵</span></button>
+          <button type="button" id="stop" hidden>Stop</button>
+        </div>
       </form>
       <div class="console-foot">
         <p id="feedback" role="status">Set up a model to begin. Commands go to that model.</p>

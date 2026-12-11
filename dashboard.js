@@ -11,15 +11,18 @@ function installedAppVersion() {
 }
 
 async function publishedRelease() {
+  let remote = null;
   try {
     const response = await fetch('https://machine10101-vibes.github.io/Goliath/version.json', { cache: 'no-store' });
-    if (response.ok) return await response.json();
+    if (response.ok) remote = await response.json();
   } catch {
     /* The page metadata is the fallback when the site file cannot be read. */
   }
   const code = Number(document.querySelector('meta[name="goliath-latest"]')?.content);
   const name = document.querySelector('meta[name="goliath-latest-name"]')?.content || '';
-  return code > 0 ? { versionCode: code, versionName: name } : null;
+  const page = code > 0 ? { versionCode: code, versionName: name } : null;
+  if (page && (!remote || Number(page.versionCode) > Number(remote.versionCode))) return page;
+  return remote || page;
 }
 
 async function showAppUpdate() {
@@ -31,7 +34,7 @@ async function showAppUpdate() {
   const link = byId('app-update-link');
   const name = release.versionName ? 'Goliath ' + release.versionName : 'A newer Goliath';
   if (label) label.textContent = name + ' is ready.';
-  if (link) link.href = 'https://machine10101-vibes.github.io/Goliath/goliath.apk?v=' + release.versionCode;
+  if (link) link.href = 'https://github.com/machine10101-vibes/Goliath/releases/download/android/goliath.apk';
   banner.hidden = false;
   window.goliathDisplay?.push(name + ' is ready. Download the update.', 'running');
 }
@@ -150,7 +153,7 @@ function setExecutionModel(model) {
   setupChip?.toggleAttribute('data-connected', Boolean(model));
   if (model && changed) setModelSetup(false);
   if (!model && goliathAppShell) openModelSetup();
-  promptInput.placeholder = model ? 'Ask ' + modelLabel(model.id) + '…' : 'Ask the model…';
+  promptInput.placeholder = '';
   chat.showCapabilities(model);
   if (!model && activeRun?.model) {
     activeRun.controller.abort();
@@ -433,6 +436,20 @@ const speaker = (() => {
   byId('voice-steady')?.addEventListener('click', () => choose('steady'));
   byId('voice-bright')?.addEventListener('click', () => choose('bright'));
   byId('voice')?.addEventListener('click', cancel);
+  let warmed = false;
+  function warmWebSpeech() {
+    if (!webSpeak || nativeSpeak) return;
+    try { synth.resume(); } catch { /* Already running. */ }
+    if (warmed) return;
+    warmed = true;
+    const primer = new SpeechSynthesisUtterance(' ');
+    primer.volume = 0;
+    try { synth.speak(primer); } catch { /* The reply still tries when it arrives. */ }
+    setInterval(() => {
+      try { if (synth.speaking) synth.resume(); } catch { /* The engine stopped. */ }
+    }, 4000);
+  }
+  document.addEventListener('pointerdown', warmWebSpeech, { passive: true });
   window.addEventListener('pagehide', cancel);
   if (webSpeak) synth.addEventListener?.('voiceschanged', paintVoice);
   paint();
@@ -1249,7 +1266,7 @@ function setupSettings() {
           params: {
             protocolVersion: '2025-03-26',
             capabilities: {},
-            clientInfo: { name: 'Goliath', version: '1.4.2' }
+            clientInfo: { name: 'Goliath', version: '1.4.3' }
           }
         }),
         credentials: 'omit',
