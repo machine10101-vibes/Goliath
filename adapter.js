@@ -59,8 +59,17 @@ const modelAdapter = {
   mapHttpError(status, detail) {
     const hint = String(detail || '');
     if (status === 429) return 'The model server rate-limited the request. Wait, then retry. This run did not complete.';
-    if (status === 503 || /no_model/i.test(hint)) {
+    if (/context|too (?:long|large|many tokens)|exceed/i.test(hint)) {
+      return 'This thread is longer than the model can read at once. Start a new thread, or shorten the prompt.';
+    }
+    if (/no_model/i.test(hint)) {
       return 'No chat model is loaded. In PocketPal, open Qwen (or another downloaded model), turn off Auto Offload/Load, and keep the app in front.';
+    }
+    if (status === 503) {
+      return 'The model server is not ready (HTTP 503). A model may still be loading, or none is loaded. Wait a moment, then retry.';
+    }
+    if (status === 404) {
+      return 'The model server did not recognize the request (HTTP 404). The model may have been unloaded or renamed. Open model setup and find it again.';
     }
     if (status === 403 && /web_apps_off/i.test(hint)) {
       return 'PocketPal is blocking web pages. Stop the local API server, enable Allow web apps, then start it again.';
@@ -78,6 +87,7 @@ const modelAdapter = {
         result.error = 'This adapter does not run tool calls. Use a chat model without tools.';
       }
       if (typeof data.message?.content === 'string' && data.message.content) result.deltas.push(data.message.content);
+      else if (typeof data.message?.thinking === 'string' && data.message.thinking) result.reasoning.push(data.message.thinking);
       if (data.done) {
         result.done = true;
         if (data.prompt_eval_count != null || data.eval_count != null) {
@@ -94,7 +104,7 @@ const modelAdapter = {
     const text = buffer + chunk;
     const parts = text.split('\n');
     const rest = parts.pop();
-    const result = { rest, deltas: [], done: false, error: null, usage: null };
+    const result = { rest, deltas: [], reasoning: [], done: false, error: null, usage: null };
     for (const part of parts) {
       const line = part.trim();
       if (!line || line.startsWith(':')) continue;
@@ -120,8 +130,10 @@ const modelAdapter = {
         result.error = 'This adapter does not run tool calls. Use a chat model without tools.';
         continue;
       }
-      const deltaText = choice?.delta?.content || choice?.delta?.reasoning_content;
+      const deltaText = choice?.delta?.content;
+      const thinking = choice?.delta?.reasoning_content;
       if (typeof deltaText === 'string' && deltaText) result.deltas.push(deltaText);
+      else if (typeof thinking === 'string' && thinking) result.reasoning.push(thinking);
       if (choice?.finish_reason) result.done = true;
       if (data.usage) {
         result.usage = {
@@ -138,7 +150,7 @@ function consumeJsonLines(buffer, chunk, visit) {
   const text = buffer + chunk;
   const lines = text.split('\n');
   const rest = lines.pop();
-  const result = { rest, deltas: [], done: false, error: null, usage: null };
+  const result = { rest, deltas: [], reasoning: [], done: false, error: null, usage: null };
   for (const line of lines) {
     if (!line.trim()) continue;
     let data;

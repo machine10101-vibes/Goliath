@@ -51,14 +51,25 @@ function persist() {
   });
 }
 
-function openModelSetup() {
-  const drawer = byId('model-setup-panel');
-  if (!drawer) return;
-  drawer.open = true;
-  drawer.scrollIntoView({ block: 'nearest' });
+const setupPanel = byId('model-setup-panel');
+const setupChip = byId('command-manage');
+
+function setModelSetup(open) {
+  if (!setupPanel) return;
+  setupPanel.hidden = !open;
+  setupChip?.setAttribute('aria-expanded', String(open));
+  if (open) byId('console-body')?.scrollTo({ top: 0 });
 }
 
-if (location.hash === '#models' || location.hash === '#devices') openModelSetup();
+function openModelSetup() {
+  setModelSetup(true);
+}
+
+setupChip?.addEventListener('click', () => setModelSetup(setupPanel.hidden));
+byId('model-setup-close')?.addEventListener('click', () => {
+  setModelSetup(false);
+  setupChip?.focus();
+});
 
 function record(title, result) {
   activity.unshift({ title, result, time: new Date() });
@@ -72,39 +83,70 @@ const promptInput = byId('prompt');
 const runButton = byId('run');
 const stopButton = byId('stop');
 const feedback = byId('feedback');
+const stallLimit = 180000;
 let localModel = null;
 let activeRun = null;
+let connecting = false;
+let connectTicket = 0;
 
 function setFeedback(state, message) {
   feedback.dataset.state = state;
   feedback.textContent = message;
 }
 
+function idleHint(model) {
+  return model
+    ? 'Commands go to ' + model.id + '. Enter sends, Shift+Enter adds a line.'
+    : 'Set up a model to begin. Commands go to that model.';
+}
+
+function sizePrompt() {
+  promptInput.style.height = 'auto';
+  promptInput.style.height = Math.min(promptInput.scrollHeight, 168) + 'px';
+}
+
+function fillPrompt(text) {
+  promptInput.value = String(text).slice(0, promptInput.maxLength);
+  sizePrompt();
+  promptInput.focus();
+  promptInput.setSelectionRange(promptInput.value.length, promptInput.value.length);
+}
+
+function showBusy() {
+  const busy = Boolean(activeRun) || connecting;
+  const transferFocus = document.activeElement === (busy ? runButton : stopButton);
+  runButton.hidden = busy;
+  stopButton.hidden = !busy;
+  if (transferFocus) (busy ? stopButton : runButton).focus({ preventScroll: true });
+}
+
 function setRunning(running) {
-  const transferFocus = document.activeElement === (running ? runButton : stopButton);
-  runButton.hidden = running;
-  stopButton.hidden = !running;
-  if (transferFocus) (running ? stopButton : runButton).focus({ preventScroll: true });
+  showBusy();
   byId('core-state').textContent = running ? 'Running' : 'Standby';
   if (window.goliathDisplay) window.goliathDisplay.commandState(running ? (activeRun?.label || 'Command') : '', running);
   document.body.classList.toggle('processing', running);
 }
 
 function setExecutionModel(model) {
+  const changed = (localModel && localModel.id) !== (model && model.id);
   localModel = model;
-  if (window.goliathDisplay) window.goliathDisplay.setModel(model ? model.id : '');
+  if (window.goliathDisplay) {
+    const host = model ? model.endpoint.base.replace(/^https?:\/\//, '').replace(/\/.*$/, '') : '';
+    const link = !model ? '' : model.endpoint.addressSpace !== 'loopback' ? host
+      : (model.source || 'server') + (model.device ? ' on this phone' : ' on this device');
+    window.goliathDisplay.setModel(model ? model.id : '', link);
+  }
   byId('command-target').textContent = model ? model.id : 'No model yet';
-  byId('command-manage').textContent = model ? 'Change model' : 'Set up model';
-  const drawer = byId('model-setup-panel');
-  if (drawer && goliathAppShell && !model) drawer.open = true;
+  byId('command-manage-label').textContent = model ? 'Change' : 'Set up';
+  setupChip?.toggleAttribute('data-connected', Boolean(model));
+  if (model && changed) setModelSetup(false);
+  if (!model && goliathAppShell) openModelSetup();
   promptInput.placeholder = model ? 'Ask ' + model.id + '…' : 'Ask the model…';
   chat.showCapabilities(model);
   if (!model && activeRun?.model) {
-    finishRun(activeRun, 'stopped');
-  } else if (!activeRun) {
-    setFeedback('idle', model
-      ? 'Commands go to ' + model.id + '.'
-      : 'Download a model first. Commands go to that model.');
+    activeRun.controller.abort();
+  } else if (!activeRun && !connecting) {
+    setFeedback('idle', idleHint(model));
   }
 }
 
@@ -114,15 +156,20 @@ function beginRun(command) {
     command,
     model: localModel,
     label: localModel.id,
-    controller: new AbortController()
+    controller: new AbortController(),
+    /* The limit is on silence, not on total length: a long reply on a phone can take minutes. */
+    touch() {
+      clearTimeout(run.timeout);
+      run.timeout = setTimeout(() => {
+        run.controller.abort(new DOMException('The model request timed out.', 'TimeoutError'));
+      }, stallLimit);
+    }
   };
   activeRun = run;
   record('Queued · ' + run.label, 'queued');
   setRunning(true);
   setFeedback('running', 'Waiting for ' + localModel.id + '…');
-  run.timeout = setTimeout(() => {
-    run.controller.abort(new DOMException('The model request timed out.', 'TimeoutError'));
-  }, 180000);
+  run.touch();
   return run;
 }
 
@@ -132,19 +179,24 @@ const chat = setupChat({
   setFeedback,
   isRunning: () => Boolean(activeRun),
   getModel: () => localModel,
-  fillPrompt(text) {
-    promptInput.value = text;
-    promptInput.focus();
-  },
+  fillPrompt,
   beginRun,
-  finish(run, result, text) {
-    finishRun(run, result, text);
-  }
+  finish: finishRun
 });
+
+function stopEverything() {
+  connectTicket += 1;
+  if (connecting) {
+    connecting = false;
+    showBusy();
+    setFeedback('stopped', 'Canceled.');
+  }
+  if (activeRun) activeRun.controller.abort();
+}
 
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
-  if (activeRun) return;
+  if (activeRun || connecting) return;
   const command = promptInput.value.trim();
   if (!command) {
     setFeedback('error', 'Enter a command.');
@@ -153,37 +205,48 @@ form.addEventListener('submit', async (event) => {
   }
   if (!localModel) {
     const ticket = ++connectTicket;
-    openModelSetup();
+    connecting = true;
+    showBusy();
     setFeedback('running', 'Connecting to the model on this device…');
+    let failure = '';
     try {
       await connectForCommand(ticket);
     } catch (error) {
-      if (ticket !== connectTicket) return;
-      setFeedback('error', error.message);
-      return;
+      failure = error.message;
     }
     if (ticket !== connectTicket) return;
+    connecting = false;
+    showBusy();
     if (!localModel) {
-      setFeedback('error', 'Download a model first. After it loads, your command goes to that model.');
+      openModelSetup();
+      setFeedback('error', failure || 'No model is connected yet. Set one up above, then run the command again.');
       return;
     }
   }
   const run = beginRun(command);
   if (!run) return;
   promptInput.value = '';
-  const outcome = await chat.send(run);
-  finishRun(run, outcome.result, outcome.text);
+  sizePrompt();
+  finishRun(run, await chat.send(run));
 });
 
-function finishRun(run, result, detailText) {
+promptInput.addEventListener('input', sizePrompt);
+promptInput.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+  event.preventDefault();
+  form.requestSubmit();
+});
+
+function finishRun(run, outcome) {
   if (!run || activeRun !== run) return;
+  const result = outcome?.result || 'error';
+  const detailText = outcome?.text || '';
   clearTimeout(run.timeout);
   activeRun = null;
   setRunning(false);
-  chat.renderThread();
+  chat.renderThread(true);
   if (result === 'stopped') {
-    run.controller?.abort();
-    setFeedback('stopped', detailText?.trim() ? 'Model request stopped. Partial reply kept.' : 'Model request canceled.');
+    setFeedback('stopped', detailText.trim() ? 'Stopped. The partial reply was kept.' : 'Stopped before the model replied.');
     record('Stopped · ' + run.label, 'stopped');
     return;
   }
@@ -194,27 +257,37 @@ function finishRun(run, result, detailText) {
     record('Failed · ' + run.label, 'error');
     return;
   }
-  const reply = (detailText && detailText.trim()) || '';
   completed += 1;
-  persist();
-  setFeedback('complete', reply || 'The command finished without any text.');
+  const summary = outcome.meta ? 'Reply ready · ' + outcome.meta : 'Reply ready';
+  setFeedback('complete', summary);
   record('Completed · ' + run.label, 'complete');
-  window.goliathDisplay?.showReply(reply || 'The command finished without any text.');
+  window.goliathDisplay?.showReply(summary);
 }
-stopButton.addEventListener('click', () => {
-  connectTicket += 1;
-  if (activeRun) finishRun(activeRun, 'stopped');
+
+stopButton.addEventListener('click', stopEverything);
+document.addEventListener('keydown', (event) => {
+  const target = event.target;
+  const typing = target instanceof HTMLElement && /^(?:INPUT|TEXTAREA|SELECT)$/.test(target.tagName);
+  if (event.key === 'Escape') {
+    if (activeRun || connecting) {
+      event.preventDefault();
+      stopEverything();
+    } else if (chat.cancelEdit()) {
+      event.preventDefault();
+      fillPrompt('');
+      setFeedback('idle', 'Edit canceled. The thread is unchanged.');
+    }
+    return;
+  }
+  if (event.key === '/' && !typing && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    event.preventDefault();
+    promptInput.focus();
+  }
 });
-form.addEventListener('keydown', (event) => {
-  if (event.key !== 'Escape') return;
-  connectTicket += 1;
-  if (!activeRun) return;
-  event.preventDefault();
-  finishRun(activeRun, 'stopped');
-});
+
 const models = setupLocalModels(setExecutionModel);
 setupDevices(models);
-let connectTicket = 0;
+if (location.hash === '#models' || location.hash === '#devices' || (goliathAppShell && !localModel)) openModelSetup();
 
 function enginePhase() {
   return window.goliathDisplay?.phase?.() || 'idle';
@@ -235,7 +308,7 @@ async function connectForCommand(ticket) {
     setFeedback('running', 'Waiting for the model to finish loading…');
     await wait(1500);
     if (ticket !== connectTicket) return null;
-    if (enginePhase() === 'error') throw new Error('The model did not start. Download it again from Set up model.');
+    if (enginePhase() === 'error') throw new Error('The model did not start. Download it again from model setup.');
     if (enginePhase() === 'ready') {
       await models.connectIfReady();
       if (localModel) return localModel;
@@ -285,23 +358,30 @@ function enableVoiceControl() {
         report(name === 'devices' ? 'Model setup is open. Use A model on another phone if it is not on this device.' : 'Model setup is open.');
         return;
       }
+      if (name === 'activity') {
+        report('Recent activity is on the command display.');
+        return;
+      }
       promptInput.focus();
       report('Everything is on this screen. Say the command you want to run.');
       return;
     }
+    if (/^(?:new|start a new|clear) (?:thread|chat|conversation)$/.test(intent)) {
+      report(chat.newThread() ? 'Started a new thread.' : 'Wait for the current reply to finish first.');
+      return;
+    }
     if (/^(?:stop|cancel)(?: (?:the )?(?:request|generation|model))?$/.test(intent)) {
-      if (activeRun) {
-        finishRun(activeRun, 'stopped');
+      if (activeRun || connecting) {
+        stopEverything();
         report('Canceled the model request.');
       } else {
-        connectTicket += 1;
         report('No request is running.');
       }
       return;
     }
 
     const run = /^(?:run|execute)(?:[,:]?\s+(.+))?$/i.exec(words.replace(/[.!?]+$/, ''));
-    if (run && activeRun) {
+    if (run && (activeRun || connecting)) {
       report('A request is already running.');
       return;
     }
@@ -309,6 +389,7 @@ function enableVoiceControl() {
     const useDraft = run && (!draft || /^(?:the )?command$/i.test(draft));
     if (!useDraft) {
       promptInput.value = draft.slice(0, promptInput.maxLength);
+      sizePrompt();
       if (draft.length > promptInput.maxLength) {
         report('The transcript was shortened. Review it before running.');
         return;

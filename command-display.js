@@ -14,6 +14,7 @@
   let native = { phase: 'idle', detail: 'Awaiting command', percent: -1, title: '', done: 0, total: 0 };
   let command = null;
   let modelName = '';
+  let linkName = '';
   let response = '';
   let responseState = 'complete';
 
@@ -46,8 +47,9 @@
     render();
   }
 
-  function setModel(name) {
+  function setModel(name, link) {
     modelName = name || '';
+    linkName = name ? (link || '') : '';
     render();
   }
 
@@ -76,7 +78,7 @@
     const view = deviceBusy
       ? native
       : command
-        ? { phase: 'running', title: command.title, detail: 'Running on this device', percent: -1 }
+        ? { phase: 'running', title: command.title, detail: 'Generating a reply…', percent: -1 }
         : response
           ? { phase: responseState, title: 'Reply', detail: response, percent: -1 }
           : native.phase === 'ready' || native.phase === 'error'
@@ -94,10 +96,11 @@
     detailNode.textContent = view.detail || view.title || 'Awaiting command';
     applyMeter(meter, meterBar, view.percent, view.phase === 'loading');
     if (engineNode) {
-      engineNode.textContent = deviceBusy || native.phase === 'ready' ? native.detail : 'Engine standing by';
+      const engine = { download: 'downloading', update: 'updating', loading: 'loading', ready: 'ready', error: 'needs attention' }[native.phase];
+      engineNode.textContent = engine ? 'Engine · ' + engine : command ? 'Engine · working' : 'Engine · standing by';
     }
     if (modelNode) modelNode.textContent = modelName ? 'Model · ' + modelName : 'Model · none loaded';
-    if (linkNode) linkNode.textContent = native.phase === 'ready' ? 'Link · on this phone' : 'Link · this device';
+    if (linkNode) linkNode.textContent = 'Link · ' + (linkName || (native.phase === 'ready' ? 'on this phone' : 'not connected'));
     const core = document.getElementById('core-state');
     const caption = document.getElementById('core-caption');
     if (core && (deviceBusy || !command)) core.textContent = label.charAt(0) + label.slice(1).toLowerCase();

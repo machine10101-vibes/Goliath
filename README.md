@@ -6,7 +6,7 @@ Live site: [https://machine10101-vibes.github.io/Goliath/](https://machine10101-
 
 ## Android app
 
-The phone app runs the command center and a local llama.cpp server. It does not read models stored inside PocketPal. On the Models tab, choose **Download Qwen 3.5 4B** or a GGUF already saved on the phone. The command display and the status line show download progress, then stay on Loading with the elapsed time while that file is pulled into memory. The engine listens on `127.0.0.1:8080`. Tap **Find models on this device** when the display says the model is ready.
+The phone app runs the command center and a local llama.cpp server. It does not read models stored inside PocketPal. In model setup, choose **Download Qwen 3.5 4B** or a GGUF already saved on the phone. The command display and the status line show download progress, then stay on Loading with the elapsed time while that file is pulled into memory. The engine listens on `127.0.0.1:8080`. Tap **Find models on this device** when the display says the model is ready.
 
 Voice asks for the microphone the first time you tap it, and later taps listen without asking again. The installed app checks `main` and replaces its interface when that commit changes, so page and script updates do not need a new install. When a newer APK is published, the app asks you to download it. Choose **Download update** and Android then asks you to confirm the install. Install that build only. The signing key is in this repository so those updates match the app you already installed.
 
@@ -26,30 +26,27 @@ This is a static dashboard. GitHub Pages serves it from `main` through `.github/
 
 If that URL 404s, enable Pages once: [repository Pages settings](https://github.com/machine10101-vibes/Goliath/settings/pages) → Source **GitHub Actions** → Actions → **Deploy GitHub Pages** → Run workflow. Creating the Pages site needs Administration permission, so it cannot be turned on by the deploy token.
 
-Workspaces use hash routes:
+## Using the command center
 
-- [Overview](https://machine10101-vibes.github.io/Goliath/#overview)
-- [Local models](https://machine10101-vibes.github.io/Goliath/#models)
-- [Connectors](https://machine10101-vibes.github.io/Goliath/#connectors)
-- [Devices](https://machine10101-vibes.github.io/Goliath/#devices)
-- [Activity](https://machine10101-vibes.github.io/Goliath/#activity)
-- [Build plan](https://machine10101-vibes.github.io/Goliath/#plan)
-- [Build checklist](https://machine10101-vibes.github.io/Goliath/checklist.html)
+Everything is on one screen. The command display shows the engine, the active model and recent activity. The console beside it (below it on a phone) holds the conversation.
 
-## Browse GitHub repositories
+- The model chip at the top of the console shows the active model. Tap it to open or close model setup. Setup closes by itself once a model connects.
+- Type in the command box. **Enter** sends and **Shift+Enter** adds a line. Press **/** to jump to the box and **Esc** to stop a reply or cancel an edit.
+- Replies render Markdown: headings, lists, tables, links and code blocks with a **Copy** button. Each reply shows its token count, speed and time when the server reports them.
+- **New**, **Branch** and **Delete** manage threads. **Edit** on one of your prompts loads it back into the box; the later turns are replaced only when you run it. **Regenerate** or **Retry** reruns the last prompt.
+- A request ends only if the model goes silent for three minutes, so long replies on a phone are not cut off. Older turns are left out of the request when a thread outgrows the model's context.
+- Voice understands “Run …”, “Stop”, “New thread” and “Open models”. Anything else is dictated into the command box.
 
-Expand **GitHub repositories** on [Overview](https://machine10101-vibes.github.io/Goliath/#overview) or [Connectors](https://machine10101-vibes.github.io/Goliath/#connectors). The list starts with the most recently pushed public repositories. Open a repository to see its latest default-branch commits.
-
-Under **Account and access**, change the public GitHub username or supply a fine-grained GitHub personal access token for private repositories. Grant read-only Contents access to the repositories you want to view. Goliath sends the token directly to GitHub's REST API and keeps it in memory for the current page. Choose **Return to public view** to disconnect it.
+[Build checklist](https://machine10101-vibes.github.io/Goliath/checklist.html)
 
 ## Connect a local model
 
-Open [Models](https://machine10101-vibes.github.io/Goliath/#models) or [Devices](https://machine10101-vibes.github.io/Goliath/#devices) in the same browser you use for Goliath, then choose **Find models on this device**. Chrome will ask for **loopback / local network** access — allow it. If Find flashes and lists nothing, open site settings for github.io and set Loopback network to Allow, then tap Find again. Goliath probes this machine only:
+Open [model setup](https://machine10101-vibes.github.io/Goliath/#models) in the same browser you use for Goliath, then choose **Find models on this device**. Chrome will ask for **loopback / local network** access — allow it. If Find flashes and lists nothing, open site settings for github.io and set Loopback network to Allow, then tap Find again. Goliath probes this machine only:
 
 - On a phone: PocketPal at `http://127.0.0.1:8080`
 - On a computer: Ollama at `http://127.0.0.1:11434`, LM Studio at `http://127.0.0.1:1234`, then PocketPal if it is running here
 
-Allow local network access if the browser prompts. If one model is found, Goliath selects it. If several are found, pick one and choose **Use model**. Type a prompt and press **Run**, or tap **Voice** and say “Run” followed by your prompt. Use **Other server or API key** only for a non-default port or token.
+Allow local network access if the browser prompts. If one model is found, Goliath selects it. If several are found, pick one and choose **Use model**. Type a prompt and press **Run**, or tap **Voice** and say “Run” followed by your prompt. Use **Another server** only for a non-default port or token.
 
 ### Ollama
 
@@ -81,14 +78,14 @@ The Play Store app hides that port behind PocketPal Plus. Goliath cannot read Po
 
 1. Load the chat model and turn off **Auto Offload/Load**.
 2. Enable **Settings → Local API server** (port **8080**) and **Allow web apps**.
-3. In Goliath, open Devices or Models and choose **Find models on this device**. Allow Chrome’s local network prompt if it appears.
+3. In Goliath, open model setup and choose **Find models on this device**. Allow Chrome’s local network prompt if it appears.
 
-**Allow other devices on the network** is only needed if Goliath is open on a different device than PocketPal. Then use **PocketPal on another phone (Wi-Fi)** and the IPv4 URL PocketPal shows.
+**Allow other devices on the network** is only needed if Goliath is open on a different device than PocketPal. Then use **A model on another phone** and the IPv4 URL PocketPal shows.
 
 Keep PocketPal in front while a prompt is running. Safari and Firefox often block an `https://` page from reaching HTTP on the phone; use Chrome.
 
 [PocketPal local API docs](https://github.com/a-ghorbani/pocketpal-ai/blob/main/docs/local-api-server.md)
 
-Prompts go directly from the browser to the selected server. Replies stream into the current thread. **Stop** keeps any partial text. Optional **Project instructions** are sent as a system message on every run. Use **New thread**, **Branch**, **Edit**, and **Regenerate** to keep history in this browser. Select **Disconnect** to return to simulation mode.
+Prompts go directly from the browser to the selected server. Replies stream into the current thread. **Stop** keeps any partial text. Optional **Project instructions** are sent as a system message on every run. Threads are kept in this browser. Select **Disconnect** in model setup to drop the connection.
 
 Local model replies are text responses. Tool calls, images, and file attachments are rejected. GitHub automation, MCP, local files, and device control require their own integrations.
