@@ -157,6 +157,102 @@ function setExecutionModel(model) {
   }
 }
 
+/* Goliath's voice: reads replies aloud sentence by sentence as they stream, where the browser can speak. */
+const speaker = (() => {
+  const synth = window.speechSynthesis;
+  const supported = Boolean(synth) && typeof window.SpeechSynthesisUtterance === 'function';
+  const toggle = byId('speak-toggle');
+  const label = byId('speak-label');
+  let on = false;
+  let spoken = 0;
+  let queued = 0;
+  try {
+    on = supported && localStorage.getItem('goliath.speak') === '1';
+  } catch {
+    on = false;
+  }
+
+  function plain(text) {
+    return text
+      .replace(/(```|~~~)[\s\S]*?(?:\1|$)/g, ' Code block. ')
+      .replace(/`([^`\n]*)`/g, '$1')
+      .replace(/\[([^\]\n]+)\]\([^)\s]*\)/g, '$1')
+      .replace(/https?:\/\/\S+/g, 'link')
+      .replace(/^[ \t]*(?:[-+*]|#{1,6}|>)[ \t]+/gm, '')
+      .replace(/[*_#|]+/g, ' ');
+  }
+
+  function paint() {
+    if (!toggle) return;
+    toggle.hidden = !supported;
+    toggle.setAttribute('aria-pressed', String(on));
+    if (label) label.textContent = on ? 'Voice on' : 'Voice off';
+  }
+
+  function settle() {
+    queued = Math.max(0, queued - 1);
+    if (!queued) window.goliathDisplay?.speaking(false);
+  }
+
+  function say(text) {
+    if (!/[\p{L}\p{N}]/u.test(text)) return;
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = 'en-US';
+    utterance.onstart = () => window.goliathDisplay?.speaking(true);
+    utterance.onboundary = () => window.goliathDisplay?.pulse(0.35);
+    utterance.onend = settle;
+    utterance.onerror = settle;
+    queued += 1;
+    synth.speak(utterance);
+  }
+
+  function cancel() {
+    if (!supported) return;
+    queued = 0;
+    synth.cancel();
+    window.goliathDisplay?.speaking(false);
+  }
+
+  toggle?.addEventListener('click', () => {
+    on = !on;
+    if (!on) cancel();
+    try {
+      localStorage.setItem('goliath.speak', on ? '1' : '0');
+    } catch {
+      /* The choice still holds for this visit. */
+    }
+    paint();
+    if (on) say('Voice on.');
+  });
+  byId('voice')?.addEventListener('click', cancel);
+  window.addEventListener('pagehide', cancel);
+  paint();
+
+  return {
+    begin() {
+      cancel();
+      spoken = 0;
+    },
+    /* Speaks whatever whole sentences have arrived since the last call; everything left when done. */
+    feed(text, done) {
+      if (!on || !supported) return;
+      /* Cut the raw text at a line or sentence end first, so the cleaned-up prefix never changes later. */
+      let end = text.length;
+      if (!done) {
+        end = 0;
+        const breaks = /(?:(?<!\d)\.|[!?:])(?=\s)|\n/g;
+        let match;
+        while ((match = breaks.exec(text))) end = match.index + 1;
+      }
+      const clean = plain(text.slice(0, end));
+      if (clean.length <= spoken) return;
+      say(clean.slice(spoken));
+      spoken = clean.length;
+    },
+    cancel
+  };
+})();
+
 function beginRun(command) {
   if (activeRun || !localModel) return null;
   const run = {
@@ -173,6 +269,7 @@ function beginRun(command) {
     }
   };
   activeRun = run;
+  speaker.begin();
   record('Queued · ' + run.label, 'queued');
   setRunning(true);
   setFeedback('running', 'Waiting for ' + modelLabel(localModel.id) + '…');
@@ -188,6 +285,14 @@ const chat = setupChat({
   getModel: () => localModel,
   fillPrompt,
   beginRun,
+  onReplyText(text, added) {
+    if (added > 0) window.goliathDisplay?.pulse(Math.min(0.45, 0.14 + added * 0.03));
+    if (activeRun && !activeRun.replying) {
+      activeRun.replying = true;
+      setFeedback('running', activeRun.label + ' is replying…');
+    }
+    speaker.feed(text, false);
+  },
   finish: finishRun
 });
 
@@ -332,6 +437,8 @@ function finishRun(run, outcome) {
   activeRun = null;
   setRunning(false);
   chat.renderThread(true);
+  if (result === 'complete') speaker.feed(detailText, true);
+  else speaker.cancel();
   if (result === 'stopped') {
     setFeedback('stopped', detailText.trim() ? 'Stopped. The partial reply was kept.' : 'Stopped before the model replied.');
     record('Stopped · ' + run.label, 'stopped');

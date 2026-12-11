@@ -21,11 +21,11 @@
 <link rel="icon" href="logo.png" type="image/png">
 <link rel="stylesheet" href="style.css?v=20261211p">
 <script src="records.js?v=20261211p" defer></script>
-<script src="adapter.js?v=20261211o" defer></script>
+<script src="adapter.js?v=20261211p" defer></script>
 <script src="local-models.js?v=20261211p" defer></script>
 <script src="devices.js?v=20261211p" defer></script>
 <script src="chat.js?v=20261211p" defer></script>
-<script src="command-display.js?v=20261211n" defer></script>
+<script src="command-display.js?v=20261211p" defer></script>
 <script src="dashboard.js?v=20261211p" defer></script>
 </head>
 <body>
@@ -45,17 +45,14 @@
     <section class="panel core" id="core" aria-labelledby="core-title">
       <div class="panel-head core-head"><h2 id="core-title"><img src="logo.png" width="18" height="18" alt=""> Command display</h2><span class="tag core-state" id="core-state">Standby</span></div>
       <div class="stage" id="stage">
+        <button type="button" class="speak-toggle" id="speak-toggle" aria-pressed="false" hidden>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="waves" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>
+          <span id="speak-label">Voice off</span>
+        </button>
         <div class="hud" id="command-display">
-          <div class="hud-ring" aria-hidden="true">
-            <i class="ring ring-a"></i>
-            <i class="ring ring-b"></i>
-            <i class="ring ring-c"></i>
-            <div class="hud-core">
-              <b id="hud-phase">STANDBY</b>
-              <strong id="hud-percent"></strong>
-            </div>
-          </div>
+          <div class="hud-ring" aria-hidden="true"><canvas id="orb"></canvas></div>
           <div class="hud-readout">
+            <p class="hud-core"><b id="hud-phase">STANDBY</b><strong id="hud-percent"></strong></p>
             <p class="hud-detail" id="hud-detail">Awaiting command</p>
             <div class="meter" id="hud-meter" hidden><span id="hud-meter-bar"></span></div>
             <div class="hud-stats">
