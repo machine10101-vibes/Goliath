@@ -35,6 +35,7 @@ Everything is on one screen. The command display shows the engine, the active mo
 - Replies render Markdown: headings, lists, tables, links and code blocks with a **Copy** button. Each reply shows its token count, speed and time when the server reports them.
 - **New**, **Branch** and **Delete** manage threads. **Edit** on one of your prompts loads it back into the box; the later turns are replaced only when you run it. **Regenerate** or **Retry** reruns the last prompt.
 - A request ends only if the model goes silent for three minutes, so long replies on a phone are not cut off. Older turns are left out of the request when a thread outgrows the model's context.
+- The orb on the command display is Goliath. It ripples and its rings light up with every word of a reply as it streams, turns faster while the model is thinking, and glows while it listens. Tap the speaker button on the display to have replies read aloud sentence by sentence; code blocks are skipped. Reading aloud uses the browser's speech engine, so it is available in Chrome and other browsers but not yet inside the Android app.
 - Voice understands “Run …”, “Stop”, “New thread” and “Open models”. Anything else is dictated into the command box.
 
 [Build checklist](https://machine10101-vibes.github.io/Goliath/checklist.html)
