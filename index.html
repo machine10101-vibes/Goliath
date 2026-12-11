@@ -19,6 +19,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 <script src="local-models.js" defer></script>
+<script src="github-repositories.js" defer></script>
 <script src="dashboard.js" defer></script>
 <script src="mind.js" defer></script>
 </head>
@@ -131,7 +132,37 @@
     <aside class="stack resources" id="resources" aria-label="Available resources">
       <section class="panel">
         <div class="panel-head"><h2><span aria-hidden="true">⌘</span> Connectors</h2></div>
-        <div class="entry"><b class="icon" aria-hidden="true">⌘</b><div>GitHub<small>Repository tools</small></div><span class="tag">Demo</span></div>
+        <div id="github-overview">
+          <details class="github-repositories" id="github-repositories">
+            <summary class="github-summary">
+              <b class="icon" aria-hidden="true">⌘</b>
+              <span>GitHub repositories<small id="github-summary-note">Recent updates</small></span>
+            </summary>
+            <div class="github-content">
+              <div class="github-toolbar">
+                <span id="github-account"></span>
+                <button type="button" class="github-button" id="github-refresh" disabled>Refresh</button>
+              </div>
+              <p class="github-status" id="github-status" role="status"></p>
+              <div class="github-list" id="github-list"></div>
+              <button type="button" class="github-button" id="github-more" hidden>Show more repositories</button>
+              <details class="github-access" id="github-access">
+                <summary>Account and access</summary>
+                <form id="github-form">
+                  <label>Public GitHub username
+                    <input id="github-owner" value="machine10101-vibes" pattern="[A-Za-z0-9\-]{1,39}" maxlength="39" autocomplete="off" spellcheck="false" required>
+                  </label>
+                  <label>Read-only token (optional)
+                    <input id="github-token" type="password" autocomplete="new-password" aria-describedby="github-token-note" spellcheck="false">
+                  </label>
+                  <p id="github-token-note">To include private repositories, use a fine-grained token with read-only Contents access to the repositories you select. The token stays in this page session.</p>
+                  <button type="submit" class="github-button">Load repositories</button>
+                </form>
+                <button type="button" class="github-button" id="github-disconnect" hidden>Return to public view</button>
+              </details>
+            </div>
+          </details>
+        </div>
         <div class="entry"><b class="icon" aria-hidden="true">◇</b><div>Workspace files<small>Local file tools</small></div><span class="tag">Demo</span></div>
         <div class="entry"><b class="icon" aria-hidden="true">⊞</b><div>MCP servers<small>Transport unconfigured</small></div></div>
         <a class="text-button" href="#connectors" data-view="connectors">View connectors <span aria-hidden="true">→</span></a>
