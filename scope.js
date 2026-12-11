@@ -45,7 +45,7 @@ const goliathScope = {
       id: 'artifact',
       title: 'Produce a shareable artifact',
       script: 'Turn a finished run into versioned Markdown or HTML, preview it isolated from the session, and download it.',
-      now: 'Activity and the last model reply stay in this browser. No export yet.',
+      now: 'Activity, project instructions, and chat threads stay in this browser. No export yet.',
       phase: '03'
     }
   ],
@@ -80,7 +80,7 @@ const goliathScope = {
     { path: 'Command text / model prompt', leaves: 'Local model server on loopback or private LAN only.', retain: 'Last reply in localStorage. Do not send to GitHub Pages logs.' },
     { path: 'GitHub token', leaves: 'api.github.com from the browser.', retain: 'Memory for this page session. Cleared on Return to public view or reload.' },
     { path: 'Voice audio', leaves: 'The browser’s speech service (often a vendor cloud).', retain: 'Transcript only if it becomes a command. Show the privacy notice.' },
-    { path: 'Activity / run events', leaves: 'This origin’s localStorage.', retain: 'Last 40 events. Operator can clear site data.' },
+    { path: 'Activity / run events', leaves: 'This origin’s localStorage.', retain: 'Last 40 events plus chat threads and project instructions. Operator can clear site data.' },
     { path: 'Model weights / files', leaves: 'Never through Goliath.', retain: 'Not retained. No uploads in Core.' }
   ],
   delivery: {

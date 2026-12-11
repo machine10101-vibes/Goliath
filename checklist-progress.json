@@ -1,7 +1,7 @@
 {
   "format": "ai-command-center-checklist",
   "version": 1,
-  "exportedAt": "2026-12-11T09:15:00.000Z",
+  "exportedAt": "2026-12-11T09:30:00.000Z",
   "tasks": {
     "01.01": {
       "status": "Verified",
@@ -37,15 +37,19 @@
     },
     "02.03": {
       "status": "In progress",
-      "note": "Activity, completed-run count, and workspace id persist in localStorage (goliath.records.v1). No server schema or multi-user isolation yet."
+      "note": "Activity, threads, project instructions, and completed-run count persist in localStorage (records v2). No server schema or multi-user isolation yet."
+    },
+    "03.01": {
+      "status": "Verified",
+      "note": "CryptoEnforcer · 2026-12-11 · adapter.js capability registry for Ollama and OpenAI-compatible local chat. Normalizes system/user/assistant text and stream usage. Rejects tool_calls, images, and attachments before execution (scripts/check-adapter.mjs). Usage is not shown as a dashboard metric yet."
     },
     "03.02": {
       "status": "In progress",
-      "note": "Ollama and OpenAI-compatible local chat with stop/timeout. Not a hosted first-model SLA. Simulation remains the default."
+      "note": "Streaming NDJSON/SSE, stop keeps a partial reply, timeout abort, 429 mapped. Needs an owner Ollama/LM Studio pass for first-token and cancel-on-device. Simulation remains the default when disconnected."
     },
     "03.04": {
       "status": "In progress",
-      "note": "Single-thread command box + last reply. No branches, project instructions, or regenerate yet."
+      "note": "Project instructions, thread list, branch copy, edit (truncates later turns), regenerate/retry. Persists in this browser. Layering verified in code; live model history still needs owner device pass."
     },
     "09.02": {
       "status": "In progress",

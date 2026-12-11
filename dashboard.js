@@ -44,6 +44,16 @@ let currentView;
 let completed = stored.completed;
 byId('task-count').textContent = String(completed);
 
+function persist() {
+  writeRecords({
+    activity,
+    completed,
+    projectInstructions: stored.projectInstructions,
+    threads: stored.threads,
+    currentThreadId: stored.currentThreadId
+  });
+}
+
 function renderActivity(list, limit) {
   list.replaceChildren(...activity.slice(0, limit).map((event) => {
     const row = document.createElement('li');
@@ -149,7 +159,7 @@ renderActivity(preview, 3);
 function record(title, result) {
   activity.unshift({ title, result, time: new Date() });
   activity.length = Math.min(activity.length, 40);
-  writeRecords(activity, completed);
+  persist();
   renderActivity(preview, 3);
   if (currentView === 'activity') renderActivity(detail.querySelector('ol'), 40);
 }
@@ -305,7 +315,7 @@ function setRunning(running) {
   stopButton.hidden = !running;
   if (transferFocus) (running ? stopButton : runButton).focus({ preventScroll: true });
   byId('core-state').textContent = running ? 'Processing' : 'Standby';
-  const processing = activeRun?.model ? 'Waiting for local model' : 'Simulating execution';
+  const processing = activeRun?.model ? 'Streaming from local model' : 'Simulating execution';
   byId('core-caption').textContent = running ? processing : 'Awaiting command';
   document.body.classList.toggle('processing', running);
 }
@@ -320,11 +330,12 @@ function setExecutionModel(model) {
   quickCommands.forEach((button, index) => {
     [button.textContent, button.dataset.prompt] = examples[index];
   });
+  chat.showCapabilities(model);
   if (!model && activeRun?.model) {
     finishRun(activeRun, 'stopped');
   } else if (!activeRun) {
     setFeedback('idle', model
-      ? 'Run sends your prompt to the selected model server.'
+      ? 'Run streams your prompt to the selected model. Project instructions apply to this thread.'
       : 'Commands run locally in simulation mode.');
   }
 }
@@ -336,6 +347,40 @@ function resultFor(command) {
   return 'Simulation complete. The command was recorded in Activity.';
 }
 
+function beginRun(command) {
+  if (activeRun || !localModel) return null;
+  const run = {
+    command,
+    model: localModel,
+    label: localModel.id,
+    controller: new AbortController()
+  };
+  activeRun = run;
+  record('Queued · ' + run.label, 'queued');
+  setRunning(true);
+  setFeedback('running', 'Waiting for ' + localModel.id + '…');
+  run.timeout = setTimeout(() => {
+    run.controller.abort(new DOMException('The model request timed out.', 'TimeoutError'));
+  }, 180000);
+  return run;
+}
+
+const chat = setupChat({
+  session: stored,
+  persist,
+  setFeedback,
+  isRunning: () => Boolean(activeRun),
+  getModel: () => localModel,
+  fillPrompt(text) {
+    promptInput.value = text;
+    promptInput.focus();
+  },
+  beginRun,
+  finish(run, result, text) {
+    finishRun(run, result, text);
+  }
+});
+
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (activeRun) return;
@@ -345,34 +390,25 @@ form.addEventListener('submit', async (event) => {
     promptInput.focus();
     return;
   }
-  const model = localModel;
-  const run = {
-    command,
-    model,
-    label: model ? model.id : command,
-    controller: model ? new AbortController() : null
-  };
-  activeRun = run;
-  byId('model-answer').hidden = true;
-  byId('answer-text').textContent = '';
-  record('Queued · ' + run.label, 'queued');
-  setRunning(true);
-
-  if (!model) {
+  if (!localModel) {
+    const run = {
+      command,
+      model: null,
+      label: command,
+      controller: null
+    };
+    activeRun = run;
+    record('Queued · ' + run.label, 'queued');
+    setRunning(true);
     setFeedback('running', 'Running simulation…');
     run.timeout = setTimeout(() => finishRun(run, 'complete'), 1350);
     return;
   }
-  setFeedback('running', 'Waiting for ' + model.id + '…');
-  run.timeout = setTimeout(() => {
-    run.controller.abort(new DOMException('The model request timed out.', 'TimeoutError'));
-  }, 180000);
-  try {
-    const reply = await generateLocalReply(model, command, run.controller.signal);
-    finishRun(run, 'complete', reply);
-  } catch (error) {
-    finishRun(run, 'error', error.message);
-  }
+  const run = beginRun(command);
+  if (!run) return;
+  promptInput.value = '';
+  const outcome = await chat.send(run);
+  finishRun(run, outcome.result, outcome.text);
 });
 
 function finishRun(run, result, detailText) {
@@ -380,9 +416,12 @@ function finishRun(run, result, detailText) {
   clearTimeout(run.timeout);
   activeRun = null;
   setRunning(false);
+  chat.renderThread();
   if (result === 'stopped') {
     run.controller?.abort();
-    setFeedback('stopped', run.model ? 'Model request canceled.' : 'Simulation stopped.');
+    setFeedback('stopped', run.model
+      ? (detailText?.trim() ? 'Model request stopped. Partial reply kept.' : 'Model request canceled.')
+      : 'Simulation stopped.');
     record('Stopped · ' + run.label, 'stopped');
     return;
   }
@@ -392,15 +431,8 @@ function finishRun(run, result, detailText) {
     return;
   }
   byId('task-count').textContent = String(++completed);
-  writeRecords(activity, completed);
-  if (run.model) {
-    byId('answer-source').textContent = 'Response from ' + run.model.id;
-    byId('answer-text').textContent = detailText;
-    byId('model-answer').hidden = false;
-    setFeedback('complete', 'Model response ready.');
-  } else {
-    setFeedback('complete', resultFor(run.command));
-  }
+  persist();
+  setFeedback('complete', run.model ? 'Model response ready. You can edit, regenerate, or branch this thread.' : resultFor(run.command));
   record('Completed · ' + run.label, 'complete');
 }
 stopButton.addEventListener('click', () => finishRun(activeRun, 'stopped'));

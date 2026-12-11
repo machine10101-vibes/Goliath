@@ -223,13 +223,35 @@ canvas:focus-visible { outline-offset: -4px; }
   color: var(--muted); overflow-wrap: anywhere;
 }
 .model-active strong { display: block; color: var(--ink); }
+.model-capabilities { margin: 12px 0 0; color: var(--muted); font-size: 12px; max-width: 60ch; }
+.project-instructions { margin: 0 0 10px; font-size: 12px; }
+.project-instructions summary { cursor: pointer; color: var(--cyan); width: fit-content; }
+.project-instructions textarea {
+  display: block; width: 100%; min-height: 72px; margin-top: 8px; padding: 8px 11px;
+  color: var(--ink); background: #080f1c; border: 1px solid #3a536c; border-radius: 6px; resize: vertical;
+}
+.thread-toolbar {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 0 0 10px;
+}
+.thread-toolbar label { display: grid; gap: 4px; color: var(--muted); font-size: 12px; flex: 1 1 160px; }
+.thread-toolbar select {
+  min-height: 36px; color: var(--ink); background: #080f1c; border: 1px solid #3a536c; border-radius: 6px;
+}
+.thread-toolbar button, .thread-action {
+  min-height: 36px; padding: 5px 10px; color: var(--cyan); background: #102238;
+  border: 1px solid #335975; border-radius: 6px; font-size: 12px;
+}
+.thread { display: grid; gap: 10px; margin-top: 12px; max-height: 360px; overflow: auto; }
+.turn { padding: 10px 12px; border: 1px solid var(--edge); border-radius: 8px; background: #080f1c; }
+.turn-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.turn-head b { font-size: 12px; font-family: var(--mono); color: var(--cyan); }
+.turn[data-role="user"] .turn-head b { color: var(--muted); }
+.turn-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.thread-action { margin-top: 8px; }
 .model-guide { margin-top: 12px; font-size: 12px; }
 .model-guide summary, .model-guide a { color: var(--cyan); }
 .model-guide summary { cursor: pointer; }
 .model-guide p { margin: 7px 0; }
-.model-answer { margin-top: 11px; padding: 12px; background: #080f1c; border: 1px solid var(--edge); border-radius: 6px; }
-.model-answer h3 { margin: 0 0 7px; font: 12px/1.45 var(--mono); color: var(--cyan); overflow-wrap: anywhere; }
-#answer-text { max-height: 360px; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
 .command-head { justify-content: space-between; gap: 8px; }
 .voice-button {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: 0 0 auto;
