@@ -3,7 +3,6 @@ function setupDevices(hub) {
   const hostInput = document.getElementById('device-host');
   const portInput = document.getElementById('device-port');
   const tokenInput = document.getElementById('device-token');
-  const findButton = document.getElementById('discover-device-models');
   const lanFindButton = document.getElementById('discover-lan-device');
   const paired = document.getElementById('device-paired');
   const pairedName = document.getElementById('device-paired-name');
@@ -30,11 +29,6 @@ function setupDevices(hub) {
         : (model ? 'This device' : 'Unavailable');
     }
   }
-
-  findButton.addEventListener('click', (event) => {
-    event.preventDefault();
-    hub.scanThisDevice();
-  });
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -78,16 +72,6 @@ function setupDevices(hub) {
         lanFindButton.disabled = false;
       }
     }
-  });
-
-  document.getElementById('activate-device-model').addEventListener('click', () => {
-    hub.connectFromSelect(document.getElementById('device-model-id'));
-  });
-
-  document.getElementById('disconnect-device').addEventListener('click', () => {
-    hub.disconnect();
-    tokenInput.value = '';
-    findButton.focus();
   });
 
   hub.onChange(renderPaired);

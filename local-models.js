@@ -390,16 +390,16 @@ async function generateLocalReply(model, messages, signal, onDelta) {
 
 function renderFindSteps() {
   if (typeof document === 'undefined' || !inGoliathApp()) return;
+  const guide = document.querySelector('#models-panel details.model-guide');
+  if (guide) guide.hidden = true;
   const steps = findSteps();
-  for (const id of ['model-steps', 'device-steps']) {
-    const list = document.getElementById(id);
-    if (!list) continue;
-    list.replaceChildren();
-    for (const text of steps) {
-      const item = document.createElement('li');
-      item.textContent = text;
-      list.appendChild(item);
-    }
+  const list = document.getElementById('model-steps');
+  if (!list) return;
+  list.replaceChildren();
+  for (const text of steps) {
+    const item = document.createElement('li');
+    item.textContent = text;
+    list.appendChild(item);
   }
 }
 
@@ -446,11 +446,8 @@ function setupLocalModels(onConnectionChange) {
   }
 
   function showSteps(visible) {
-    for (const id of ['model-steps', 'device-steps']) {
-      const list = element(id);
-      if (!list) continue;
-      list.hidden = !visible;
-    }
+    const list = element('model-steps');
+    if (list) list.hidden = !visible;
   }
 
   function resetDiscovery() {

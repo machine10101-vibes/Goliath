@@ -17,15 +17,15 @@
 </script>
 <base href="./">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=20261211e">
+<link rel="stylesheet" href="style.css?v=20261211f">
 <script src="scope.js" defer></script>
 <script src="records.js" defer></script>
 <script src="adapter.js" defer></script>
-<script src="local-models.js?v=20261211e" defer></script>
-<script src="devices.js?v=20261211e" defer></script>
+<script src="local-models.js?v=20261211f" defer></script>
+<script src="devices.js?v=20261211f" defer></script>
 <script src="chat.js" defer></script>
 <script src="github-repositories.js" defer></script>
-<script src="dashboard.js?v=20261211e" defer></script>
+<script src="dashboard.js?v=20261211f" defer></script>
 <script src="mind.js" defer></script>
 </head>
 <body>
@@ -39,9 +39,8 @@
       <a href="#connectors" data-view="connectors">Connectors</a>
       <a href="#devices" data-view="devices">Devices</a>
       <a href="#activity" data-view="activity">Activity</a>
-      <a href="#plan" data-view="plan">Plan</a>
     </nav>
-    <div class="session"><span class="dot" aria-hidden="true"></span> <span id="session-mode">Simulation mode</span><a class="checklist-link" href="goliath.apk?v=1" download="goliath.apk">Download APK</a><a class="checklist-link" href="checklist.html">Checklist</a></div>
+    <div class="session"><a class="checklist-link" id="download-apk" href="goliath.apk?v=2" download="goliath.apk">Download APK</a></div>
   </div>
 </header>
 <main id="main" tabindex="-1">
@@ -68,9 +67,8 @@
     </section>
     <section class="panel detail" id="detail" aria-labelledby="view-title" hidden></section>
     <section class="panel detail model-panel" id="models-panel" aria-labelledby="view-title" hidden>
-      <p>Find looks on this device. If Chrome blocks it, the steps under the button are what to change. You do not type an address.</p>
       <button type="button" id="discover-models">Find models on this device</button>
-      <ol class="model-steps" id="model-steps">
+      <ol class="model-steps" id="model-steps" hidden>
         <li>Tap the lock or tune icon in the address bar, open Site settings, and set <strong>Loopback network</strong> and <strong>Local network</strong> to Allow.</li>
         <li>On this phone, install the <a href="https://github.com/a-ghorbani/pocketpal-ai/releases" target="_blank" rel="noopener noreferrer">PocketPal release APK</a> over the Play Store app. It is the same app, it does not need Plus, and the model you already downloaded stays. Load that model, turn on <strong>Local API server</strong> (port 8080) and <strong>Allow web apps</strong>, and leave PocketPal in front.</li>
         <li>On this computer, start Ollama or LM Studio. Quit Ollama first and start it with <code>OLLAMA_ORIGINS=https://machine10101-vibes.github.io</code>.</li>
@@ -105,27 +103,12 @@
           <button type="submit" id="discover-custom-models">Find that server</button>
         </form>
         <p id="model-setup"></p>
-        <p>Allow local network access if your browser asks.</p>
-        <a href="https://github.com/machine10101-vibes/Goliath#connect-a-local-model">Setup instructions</a>
       </details>
     </section>
     <section class="panel detail model-panel" id="devices-panel" aria-labelledby="view-title" hidden>
-      <p>Find looks on this device. The steps under the button are what to change when Chrome blocks the local model. This does not tap the phone or control other apps.</p>
-      <button type="button" id="discover-device-models">Find models on this device</button>
-      <ol class="model-steps" id="device-steps">
-        <li>Tap the lock or tune icon in the address bar, open Site settings, and set <strong>Loopback network</strong> and <strong>Local network</strong> to Allow.</li>
-        <li>On this phone, install the <a href="https://github.com/a-ghorbani/pocketpal-ai/releases" target="_blank" rel="noopener noreferrer">PocketPal release APK</a> over the Play Store app. It is the same app, it does not need Plus, and the model you already downloaded stays. Load that model, turn on <strong>Local API server</strong> (port 8080) and <strong>Allow web apps</strong>, and leave PocketPal in front.</li>
-        <li>On this computer, start Ollama or LM Studio. Quit Ollama first and start it with <code>OLLAMA_ORIGINS=https://machine10101-vibes.github.io</code>.</li>
-      </ol>
-      <div class="model-selection" id="device-model-selection" hidden>
-        <label>Loaded model <select id="device-model-id"></select></label>
-        <button type="button" id="activate-device-model">Use model</button>
-      </div>
-      <p class="model-status" id="device-status" role="status"></p>
-      <ul class="model-scan-log" id="device-scan-log" hidden></ul>
+      <p>Find a model from Models. The form below is only for a model on a different phone.</p>
       <div class="model-active" id="device-paired" hidden>
         <span>Paired phone <strong id="device-paired-name"></strong></span>
-        <button type="button" id="disconnect-device">Disconnect</button>
       </div>
       <div class="entry" id="devices-desktop-row">
         <b class="icon" aria-hidden="true">▱</b>
@@ -134,24 +117,11 @@
       </div>
       <div class="entry">
         <b class="icon" aria-hidden="true">▯</b>
-        <div>Android / PocketPal<small id="panel-mobile-note">Unpaired</small></div>
+        <div>Android<small id="panel-mobile-note">Unpaired</small></div>
         <span class="tag" id="panel-mobile-tag">Unpaired</span>
       </div>
-      <a class="text-button" href="goliath.apk?v=1" download="goliath.apk">Download Android APK <span aria-hidden="true">→</span></a>
       <details class="model-guide">
-        <summary>PocketPal on this phone</summary>
-        <ol class="setup-steps">
-          <li>Open Goliath in Chrome on the same phone that runs PocketPal.</li>
-          <li>In PocketPal, load <strong>Qwen 3.5 4B</strong> (or another downloaded chat model) and turn off <strong>Auto Offload/Load</strong>.</li>
-          <li>Enable <strong>Settings → Local API server</strong> on port <strong>8080</strong> and <strong>Allow web apps</strong>. You do not need Allow other devices on the network when Goliath is on this phone.</li>
-          <li>Return to Goliath and choose <strong>Find models on this device</strong>. Allow Chrome’s local network prompt if it appears.</li>
-        </ol>
-        <p>The Play Store build hides Local API server behind PocketPal Plus. The release APK on GitHub is the same signed app with that server included, so the Qwen file already on the phone stays put. Keep PocketPal in front while a prompt is running.</p>
-        <a href="https://github.com/a-ghorbani/pocketpal-ai/blob/main/docs/local-api-server.md">PocketPal local API docs</a>
-      </details>
-      <details class="model-guide">
-        <summary>PocketPal on another phone (Wi-Fi)</summary>
-        <p>Only needed when Goliath is open on a different device than PocketPal.</p>
+        <summary>Model on another phone</summary>
         <form id="device-form">
           <label>Phone address
             <input id="device-host" required maxlength="240" autocomplete="off" spellcheck="false" placeholder="192.168.1.42" title="Private IPv4 or the http URL PocketPal shows">
@@ -199,7 +169,7 @@
       <div class="quick" aria-label="Example commands">
         <button type="button" data-prompt="Summarize the GitHub workspace">Summarize workspace</button>
         <button type="button" data-prompt="Check available devices">Check devices</button>
-        <button type="button" data-prompt="Inspect the MCP connector inventory">Inspect MCP tools</button>
+        <button type="button" data-prompt="Summarize what this session can do">Summarize this session</button>
       </div>
       <p id="feedback" role="status">Commands run locally in simulation mode.</p>
       <section class="thread" id="thread" aria-live="polite" hidden></section>
@@ -244,16 +214,11 @@
             </div>
           </details>
         </div>
-        <div class="entry"><b class="icon" aria-hidden="true">◇</b><div>Workspace files<small>Local file tools</small></div><span class="tag">Demo</span></div>
-        <div class="entry"><b class="icon" aria-hidden="true">⊞</b><div>MCP servers<small>Transport unconfigured</small></div></div>
-        <a class="text-button" href="#connectors" data-view="connectors">View connectors <span aria-hidden="true">→</span></a>
       </section>
       <section class="panel">
         <div class="panel-head"><h2><span aria-hidden="true">▣</span> Devices</h2></div>
         <div class="entry"><b class="icon" aria-hidden="true">▱</b><div>Desktop<small>Unpaired</small></div><span class="tag">Unpaired</span></div>
-        <div class="entry"><b class="icon" aria-hidden="true">▯</b><div>Android / PocketPal<small id="overview-mobile-note">Unpaired</small></div><span class="tag" id="overview-mobile-tag">Unpaired</span></div>
-        <a class="text-button" href="goliath.apk?v=1" download="goliath.apk">Download Android APK <span aria-hidden="true">→</span></a>
-        <a class="text-button" href="#devices" data-view="devices">View devices <span aria-hidden="true">→</span></a>
+        <div class="entry"><b class="icon" aria-hidden="true">▯</b><div>Android<small id="overview-mobile-note">Unpaired</small></div><span class="tag" id="overview-mobile-tag">Unpaired</span></div>
       </section>
     </aside>
     <aside class="stack telemetry" id="telemetry" aria-label="Session telemetry">
@@ -268,7 +233,6 @@
       <section class="panel activity-panel">
         <div class="panel-head"><h2><span aria-hidden="true">⌁</span> Recent activity</h2></div>
         <ol class="activity" id="activity-preview"></ol>
-        <a class="text-button" href="#activity" data-view="activity">View activity <span aria-hidden="true">→</span></a>
       </section>
     </aside>
   </div>

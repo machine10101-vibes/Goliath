@@ -1,11 +1,14 @@
 package com.goliath.commandcenter;
 
+import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.StatFs;
 
 import androidx.core.content.ContextCompat;
@@ -15,6 +18,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.RandomAccessFile;
+import java.lang.ref.WeakReference;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayList;
@@ -25,7 +29,9 @@ import java.util.concurrent.Executors;
 
 final class Engine {
     static final String QWEN_URL = "https://huggingface.co/Hob-forge/Qwen3.5-4B-Instruct-GGUF/resolve/main/Qwen3.5-4B-Instruct-Q4_K_M.gguf";
-    static final String SMALL_URL = "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf";
+    private static final String APK_URL = "https://github.com/machine10101-vibes/Goliath/releases/download/android/goliath.apk";
+    private static final String VERSION_URL = "https://github.com/machine10101-vibes/Goliath/releases/download/android/version.json";
+    private static final long UPDATE_INTERVAL_MS = 30L * 60L * 1000L;
 
     interface Listener {
         void onChanged();
@@ -34,14 +40,25 @@ final class Engine {
     private final Context app;
     private final SharedPreferences prefs;
     private final ExecutorService work = Executors.newSingleThreadExecutor();
+    private final ExecutorService updates = Executors.newSingleThreadExecutor();
+    private final Handler handler = new Handler(Looper.getMainLooper());
     private final CopyOnWriteArrayList<Listener> listeners = new CopyOnWriteArrayList<>();
     private final File logFile;
+    private volatile WeakReference<Activity> foreground = new WeakReference<>(null);
+    private final Runnable updateLater = () -> {
+        Activity activity = foreground.get();
+        if (activity != null && !activity.isFinishing()) watchUpdates(activity);
+    };
 
     private Process process;
     private volatile boolean cpuFallbackUsed;
     private volatile boolean failed;
     private volatile boolean busy;
-    private volatile boolean updateReady;
+    private volatile boolean updateCheckRunning;
+    private volatile boolean installOffered;
+    private volatile boolean awaitingInstallPermission;
+    private volatile int promptedVersion;
+    private volatile File pendingApk;
     private volatile String status = "Checking this repository and the on-device model.";
 
     Engine(Context context) {
@@ -67,24 +84,12 @@ final class Engine {
         return failed;
     }
 
-    boolean updateReady() {
-        return updateReady;
-    }
-
     File webDir() {
         return RepoSync.webDir(app);
     }
 
     void bootstrap() {
         work.execute(() -> {
-            try {
-                RepoSync.ensureSeed(app);
-                publish("Interface ready. Checking the repository for changes.");
-                if (RepoSync.sync(app)) publish("Updated the interface from the repository.");
-            } catch (IOException error) {
-                publish("Using the installed interface. " + error.getMessage());
-            }
-            checkUpdate();
             File model = selectedModel();
             if (model == null) {
                 publish("Download Qwen 3.5 4B, or choose a GGUF file. This app runs the model itself.");
@@ -94,12 +99,53 @@ final class Engine {
         });
     }
 
-    void downloadQwen() {
-        download(QWEN_URL, "qwen3.5-4b-q4.gguf", 3_200_000_000L);
+    /** Refreshes the interface from main and installs a newer APK as soon as one is published. */
+    void watchUpdates(Activity activity) {
+        foreground = new WeakReference<>(activity);
+        handler.removeCallbacks(updateLater);
+        handler.postDelayed(updateLater, UPDATE_INTERVAL_MS);
+        if (awaitingInstallPermission && pendingApk != null && pendingApk.isFile()) {
+            if (Build.VERSION.SDK_INT < 26 || activity.getPackageManager().canRequestPackageInstalls()) {
+                offerInstall(activity);
+            }
+            return;
+        }
+        if (updateCheckRunning) return;
+        updateCheckRunning = true;
+        updates.execute(() -> {
+            try {
+                try {
+                    if (RepoSync.sync(app)) publish("Updated the interface from the repository.");
+                } catch (IOException ignored) {
+                    /* Keep the interface already on the phone. */
+                }
+                int remote = remoteVersion();
+                if (remote <= localVersion()) return;
+                if (installOffered && promptedVersion == remote) return;
+                File apk = updateFile();
+                if (!apk.isFile() || apk.length() < 1_000_000L) {
+                    publish("Downloading the app update.");
+                    HttpFiles.download(APK_URL, apk, (done, total) -> {
+                        if (total > 0) publish("Downloading the app update… " + (done * 100 / total) + "%");
+                    });
+                }
+                pendingApk = apk;
+                promptedVersion = remote;
+                Activity current = foreground.get();
+                if (current != null && !current.isFinishing()) {
+                    current.runOnUiThread(() -> offerInstall(current));
+                }
+            } catch (Exception error) {
+                String detail = error.getMessage();
+                publish("Could not download the app update." + (detail == null || detail.isEmpty() ? "" : " " + detail));
+            } finally {
+                updateCheckRunning = false;
+            }
+        });
     }
 
-    void downloadSmall() {
-        download(SMALL_URL, "qwen2.5-0.5b-q4.gguf", 500_000_000L);
+    void downloadQwen() {
+        download(QWEN_URL, "qwen3.5-4b-q4.gguf", 3_200_000_000L);
     }
 
     void importModel(Uri uri) {
@@ -161,25 +207,54 @@ final class Engine {
         });
     }
 
-    void installUpdate(android.app.Activity activity) {
-        work.execute(() -> {
-            try {
-                publish("Downloading the updated app.");
-                File dir = new File(app.getCacheDir(), "updates");
-                if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Could not store the update.");
-                File apk = new File(dir, "goliath.apk");
-                HttpFiles.download(
-                        "https://github.com/machine10101-vibes/Goliath/releases/download/android/goliath.apk",
-                        apk,
-                        (done, total) -> {
-                            if (total > 0) publish("Downloading the app update… " + (done * 100 / total) + "%");
-                        });
-                activity.runOnUiThread(() -> AppInstaller.install(activity, apk));
-                publish("Confirm the Android install prompt to finish the update.");
-            } catch (IOException error) {
-                publish("Could not download the app update. " + error.getMessage());
+    private void offerInstall(Activity activity) {
+        if (activity.isFinishing()) return;
+        File apk = pendingApk;
+        if (apk == null || !apk.isFile()) return;
+        boolean started = AppInstaller.install(activity, apk);
+        awaitingInstallPermission = !started;
+        if (started) {
+            installOffered = true;
+            publish("Confirm the install prompt to update Goliath.");
+        } else {
+            publish("Allow installs for Goliath. The update continues when you come back.");
+        }
+    }
+
+    private File updateFile() throws IOException {
+        File dir = new File(app.getCacheDir(), "updates");
+        if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Could not store the update.");
+        return new File(dir, "goliath.apk");
+    }
+
+    private int remoteVersion() throws IOException {
+        HttpURLConnection conn = HttpFiles.open(VERSION_URL);
+        conn.setUseCaches(false);
+        try {
+            if (conn.getResponseCode() != 200) return -1;
+            String body;
+            try (InputStream in = conn.getInputStream()) {
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                byte[] buffer = new byte[1024];
+                int read;
+                while ((read = in.read(buffer)) >= 0) out.write(buffer, 0, read);
+                body = out.toString("UTF-8");
             }
-        });
+            return new org.json.JSONObject(body).getInt("versionCode");
+        } catch (org.json.JSONException error) {
+            return -1;
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    private long localVersion() {
+        try {
+            PackageInfo info = app.getPackageManager().getPackageInfo(app.getPackageName(), 0);
+            return Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
+        } catch (Exception error) {
+            return Long.MAX_VALUE;
+        }
     }
 
     private void download(String url, String name, long minimumBytes) {
@@ -310,33 +385,6 @@ final class Engine {
             return conn.getResponseCode() == 200;
         } catch (IOException error) {
             return false;
-        } finally {
-            if (conn != null) conn.disconnect();
-        }
-    }
-
-    private void checkUpdate() {
-        HttpURLConnection conn = null;
-        try {
-            conn = HttpFiles.open("https://github.com/machine10101-vibes/Goliath/releases/download/android/version.json");
-            if (conn.getResponseCode() != 200) return;
-            String body;
-            try (InputStream in = conn.getInputStream()) {
-                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-                byte[] buffer = new byte[1024];
-                int read;
-                while ((read = in.read(buffer)) >= 0) out.write(buffer, 0, read);
-                body = out.toString("UTF-8");
-            }
-            int remote = new org.json.JSONObject(body).getInt("versionCode");
-            PackageInfo info = app.getPackageManager().getPackageInfo(app.getPackageName(), 0);
-            long local = Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
-            if (remote > local) {
-                updateReady = true;
-                publish(status + " An app update is ready.");
-            }
-        } catch (Exception ignored) {
-            /* The first release may not exist yet. The interface still updates from main. */
         } finally {
             if (conn != null) conn.disconnect();
         }

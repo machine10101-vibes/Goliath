@@ -24,7 +24,6 @@ public final class MainActivity extends AppCompatActivity implements Engine.List
     private WebView webView;
     private TextView statusView;
     private Button retry;
-    private Button install;
     private boolean pageLoaded;
     private String seenStatus = "";
 
@@ -39,13 +38,10 @@ public final class MainActivity extends AppCompatActivity implements Engine.List
         engine = ((GoliathApp) getApplication()).engine();
         statusView = findViewById(R.id.engine_status);
         retry = findViewById(R.id.retry_engine);
-        install = findViewById(R.id.install_update);
         webView = findViewById(R.id.dashboard);
         findViewById(R.id.download_qwen).setOnClickListener(v -> engine.downloadQwen());
-        findViewById(R.id.download_small).setOnClickListener(v -> engine.downloadSmall());
         findViewById(R.id.choose_gguf).setOnClickListener(v -> picker.launch(new String[]{"application/octet-stream", "*/*"}));
         retry.setOnClickListener(v -> engine.retry());
-        install.setOnClickListener(v -> engine.installUpdate(this));
         if (Build.VERSION.SDK_INT >= 33) {
             ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
         }
@@ -64,6 +60,7 @@ public final class MainActivity extends AppCompatActivity implements Engine.List
     protected void onStart() {
         super.onStart();
         engine.addListener(this);
+        engine.watchUpdates(this);
     }
 
     @Override
@@ -86,7 +83,6 @@ public final class MainActivity extends AppCompatActivity implements Engine.List
     private void render() {
         statusView.setText(engine.statusText());
         retry.setVisibility(engine.failed() ? View.VISIBLE : View.GONE);
-        install.setVisibility(engine.updateReady() ? View.VISIBLE : View.GONE);
         String text = engine.statusText();
         if (pageLoaded && text.startsWith("Updated the interface") && !text.equals(seenStatus)) {
             webView.reload();
