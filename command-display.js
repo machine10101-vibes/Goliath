@@ -14,6 +14,8 @@
   let native = { phase: 'idle', detail: 'Awaiting command', percent: -1, title: '', done: 0, total: 0 };
   let command = null;
   let modelName = '';
+  let response = '';
+  let responseState = 'complete';
 
   function stamp() {
     return new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
@@ -54,6 +56,13 @@
     render();
   }
 
+  function showReply(text, state) {
+    response = String(text || '').trim();
+    responseState = state === 'error' ? 'error' : 'complete';
+    if (response) push(response.length > 180 ? response.slice(0, 177) + '…' : response, responseState);
+    render();
+  }
+
   function applyMeter(node, bar, percent, busy) {
     if (!node || !bar) return;
     const active = busy || (typeof percent === 'number' && percent >= 0);
@@ -68,15 +77,18 @@
       ? native
       : command
         ? { phase: 'running', title: command.title, detail: 'Running on this device', percent: -1 }
-        : native.phase === 'ready' || native.phase === 'error'
-          ? native
-          : { phase: 'idle', title: 'Standby', detail: 'Awaiting command', percent: -1 };
+        : response
+          ? { phase: responseState, title: 'Reply', detail: response, percent: -1 }
+          : native.phase === 'ready' || native.phase === 'error'
+            ? native
+            : { phase: 'idle', title: 'Standby', detail: 'Awaiting command', percent: -1 };
     const label = view.phase === 'download' ? 'DOWNLOAD'
       : view.phase === 'update' ? 'UPDATE'
         : view.phase === 'loading' ? 'LOADING'
           : view.phase === 'running' ? 'RUNNING'
             : view.phase === 'ready' ? 'READY'
-              : view.phase === 'error' ? 'CHECK' : 'STANDBY';
+              : view.phase === 'complete' ? 'COMPLETE'
+                : view.phase === 'error' ? 'CHECK' : 'STANDBY';
     phaseNode.textContent = label;
     percentNode.textContent = typeof view.percent === 'number' && view.percent >= 0 ? view.percent + '%' : '';
     detailNode.textContent = view.detail || view.title || 'Awaiting command';
@@ -100,7 +112,7 @@
     applyMeter(modelMeter, modelBar, native.phase === 'loading' ? -1 : native.percent, native.phase === 'loading');
   }
 
-  window.goliathDisplay = { push, setModel, commandState };
+  window.goliathDisplay = { push, setModel, commandState, showReply };
   window.goliathApplyStatus = (status) => {
     if (!status || typeof status !== 'object') return;
     const previous = native.detail;
