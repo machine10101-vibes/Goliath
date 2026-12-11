@@ -314,7 +314,14 @@ public final class MainActivity extends AppCompatActivity implements Engine.List
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         String agent = settings.getUserAgentString();
-        settings.setUserAgentString(agent + " GoliathApp");
+        long versionCode = 0;
+        try {
+            android.content.pm.PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            versionCode = Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
+        } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {
+            versionCode = 0;
+        }
+        settings.setUserAgentString(agent + " GoliathApp/" + versionCode);
         webView.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> engine.downloadApk(url));
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
