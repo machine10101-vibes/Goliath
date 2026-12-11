@@ -24,6 +24,9 @@ import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.webkit.WebViewAssetLoader;
 
 import org.json.JSONObject;
@@ -33,6 +36,7 @@ import java.util.ArrayList;
 public final class MainActivity extends AppCompatActivity implements Engine.Listener {
     private Engine engine;
     private WebView webView;
+    private View engineBar;
     private TextView statusView;
     private Button retry;
     private boolean pageLoaded;
@@ -55,7 +59,14 @@ public final class MainActivity extends AppCompatActivity implements Engine.List
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+        View root = findViewById(R.id.root);
+        ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
+            Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return WindowInsetsCompat.CONSUMED;
+        });
         engine = ((GoliathApp) getApplication()).engine();
+        engineBar = findViewById(R.id.engine_bar);
         statusView = findViewById(R.id.engine_status);
         retry = findViewById(R.id.retry_engine);
         webView = findViewById(R.id.dashboard);
@@ -68,6 +79,7 @@ public final class MainActivity extends AppCompatActivity implements Engine.List
             RepoSync.ensureSeed(this);
         } catch (Exception error) {
             statusView.setText(error.getMessage());
+            engineBar.setVisibility(View.VISIBLE);
         }
         webView.addJavascriptInterface(new Bridge(), "GoliathNative");
         webView.loadUrl("https://appassets.androidplatform.net/www/index.html");
@@ -118,8 +130,10 @@ public final class MainActivity extends AppCompatActivity implements Engine.List
 
     private void render() {
         String text = engine.statusText();
+        boolean trouble = engine.failed();
         statusView.setText(text);
-        retry.setVisibility(engine.failed() ? View.VISIBLE : View.GONE);
+        engineBar.setVisibility(trouble ? View.VISIBLE : View.GONE);
+        retry.setVisibility(trouble ? View.VISIBLE : View.GONE);
         if (pageLoaded && text.startsWith("Updated the interface") && !text.equals(seenStatus)) {
             pageLoaded = false;
             webView.reload();

@@ -8,25 +8,22 @@ import android.app.Service;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
-import android.os.Handler;
 import android.os.IBinder;
-import android.os.Looper;
 
 import androidx.core.app.NotificationCompat;
 
-public final class EngineService extends Service implements Engine.Listener {
+public final class EngineService extends Service {
     static final String ACTION_STOP = "com.goliath.commandcenter.STOP";
     private static final String CHANNEL = "engine";
     private static final int NOTE = 1;
-    private final Handler main = new Handler(Looper.getMainLooper());
 
     @Override
     public void onCreate() {
         super.onCreate();
         NotificationChannel channel = new NotificationChannel(CHANNEL, "On-device model", NotificationManager.IMPORTANCE_LOW);
+        channel.setShowBadge(false);
         getSystemService(NotificationManager.class).createNotificationChannel(channel);
-        startInForeground("Goliath is running the on-device model.");
-        ((GoliathApp) getApplication()).engine().addListener(this);
+        startInForeground();
     }
 
     @Override
@@ -37,20 +34,8 @@ public final class EngineService extends Service implements Engine.Listener {
             stopSelf();
             return START_NOT_STICKY;
         }
-        startInForeground(((GoliathApp) getApplication()).engine().statusText());
+        startInForeground();
         return START_STICKY;
-    }
-
-    @Override
-    public void onChanged() {
-        String text = ((GoliathApp) getApplication()).engine().statusText();
-        main.post(() -> startInForeground(text));
-    }
-
-    @Override
-    public void onDestroy() {
-        ((GoliathApp) getApplication()).engine().removeListener(this);
-        super.onDestroy();
     }
 
     @Override
@@ -58,14 +43,16 @@ public final class EngineService extends Service implements Engine.Listener {
         return null;
     }
 
-    private void startInForeground(String text) {
+    private void startInForeground() {
         Intent stop = new Intent(this, EngineService.class).setAction(ACTION_STOP);
         PendingIntent pending = PendingIntent.getService(this, 2, stop, PendingIntent.FLAG_IMMUTABLE);
         Notification notification = new NotificationCompat.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat)
                 .setContentTitle("Goliath")
-                .setContentText(text)
+                .setContentText("On-device model is running.")
                 .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setSilent(true)
                 .addAction(R.drawable.ic_stat, "Stop", pending)
                 .build();
         if (Build.VERSION.SDK_INT >= 34) {
