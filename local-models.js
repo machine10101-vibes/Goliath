@@ -16,7 +16,14 @@ const modelProviders = {
     list: '/v1/models',
     chat: '/v1/chat/completions',
     models: (data) => Array.isArray(data.data) ? data.data.map((entry) => entry?.id) : null,
-    answer: (data) => data.choices?.[0]?.message?.content
+    answer: (data) => data.choices?.[0]?.message?.content || data.choices?.[0]?.message?.reasoning_content
+  },
+  pocketpal: {
+    url: 'http://192.168.1.1:8080/v1',
+    list: '/v1/models',
+    chat: '/v1/chat/completions',
+    models: (data) => Array.isArray(data.data) ? data.data.map((entry) => entry?.id) : null,
+    answer: (data) => data.choices?.[0]?.message?.content || data.choices?.[0]?.message?.reasoning_content
   }
 };
 
@@ -70,7 +77,7 @@ async function requestLocalModel(endpoint, path, signal, body) {
     if (signal.aborted) throw signal.reason ?? error;
     throw new Error('Could not reach the model server. Check the address, server CORS settings, and local network permission.', { cause: error });
   }
-  if (!response.ok) throw new Error(modelAdapter.mapHttpError(response.status));
+  if (!response.ok) throw new Error(await readModelHttpError(response));
   try {
     return await response.json();
   } catch (error) {
@@ -79,8 +86,53 @@ async function requestLocalModel(endpoint, path, signal, body) {
   }
 }
 
+async function readModelHttpError(response) {
+  let detail = '';
+  try {
+    const data = await response.json();
+    const error = data && data.error;
+    if (typeof error === 'string') detail = error;
+    else if (error && typeof error === 'object') detail = error.code || error.message || '';
+  } catch {
+    /* Status text is enough when the body is not JSON. */
+  }
+  return modelAdapter.mapHttpError(response.status, detail);
+}
+
 function providerName(model) {
-  return model.endpoint.provider === modelProviders.ollama ? 'ollama' : 'openai';
+  if (model.endpoint.provider === modelProviders.ollama) return 'ollama';
+  if (model.endpoint.provider === modelProviders.pocketpal) return 'pocketpal';
+  return 'openai';
+}
+
+function chatRequestBody(model, messages) {
+  const name = providerName(model);
+  const body = { model: model.id, messages, stream: true };
+  if (name !== 'ollama') {
+    body.max_tokens = 2048;
+    body.stream_options = { include_usage: true };
+  }
+  if (name === 'pocketpal') body.chat_template_kwargs = { enable_thinking: false };
+  return body;
+}
+
+function readPhoneEndpoint(host, port, token) {
+  const raw = String(host || '').trim();
+  if (!raw) throw new Error('Enter the phone’s Wi-Fi IPv4 address or the URL shown in PocketPal.');
+  let address;
+  if (/^https?:\/\//i.test(raw)) {
+    address = raw;
+  } else {
+    if (!/^\d{1,3}(?:\.\d{1,3}){3}$/.test(raw)) {
+      throw new Error('Enter a private IPv4 address such as 192.168.1.42, or the full http URL from PocketPal.');
+    }
+    const n = Number(port);
+    if (!Number.isInteger(n) || n < 1024 || n > 65535) {
+      throw new Error('Use the PocketPal local API port (default 8080).');
+    }
+    address = 'http://' + raw + ':' + n + '/v1';
+  }
+  return readModelEndpoint(address, modelProviders.pocketpal, token);
 }
 
 async function generateLocalReply(model, messages, signal, onDelta) {
@@ -94,7 +146,7 @@ async function generateLocalReply(model, messages, signal, onDelta) {
     response = await fetch(model.endpoint.base + model.endpoint.provider.chat, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ model: model.id, messages: normalized, stream: true }),
+      body: JSON.stringify(chatRequestBody(model, normalized)),
       signal,
       mode: 'cors',
       ...(supportsAddressSpaceHints ? { targetAddressSpace: model.endpoint.addressSpace } : {}),
@@ -107,7 +159,7 @@ async function generateLocalReply(model, messages, signal, onDelta) {
     if (signal.aborted) throw signal.reason ?? error;
     throw new Error('Could not reach the model server. Check the address, server CORS settings, and local network permission.', { cause: error });
   }
-  if (!response.ok) throw new Error(modelAdapter.mapHttpError(response.status));
+  if (!response.ok) throw new Error(await readModelHttpError(response));
   if (!response.body) {
     const data = await response.json();
     const reply = data && model.endpoint.provider.answer(data);
@@ -159,6 +211,7 @@ function setupLocalModels(onConnectionChange) {
   const selection = element('model-selection');
   const modelSelect = element('model-id');
   const status = element('model-status');
+  const listeners = [];
   let pending;
   let catalog;
   let active;
@@ -176,12 +229,41 @@ function setupLocalModels(onConnectionChange) {
     selection.hidden = true;
   }
 
+  function showActive(model) {
+    const label = model
+      ? (model.device ? model.device.app + ' · ' + model.id : model.id)
+      : '';
+    element('active-model-name').textContent = label;
+    element('model-active').hidden = !model;
+  }
+
+  function notify() {
+    onConnectionChange(active || null);
+    for (const fn of listeners) fn(active || null);
+  }
+
+  function connect(model) {
+    active = model;
+    showActive(model);
+    notify();
+  }
+
+  function disconnect() {
+    active = undefined;
+    tokenInput.value = '';
+    showActive(null);
+    resetDiscovery();
+    notify();
+  }
+
   function updateSetup() {
-    const ollama = providerInput.value === 'ollama';
-    element('model-token-field').hidden = ollama;
-    element('model-setup').textContent = ollama
+    const name = providerInput.value;
+    element('model-token-field').hidden = name === 'ollama';
+    element('model-setup').textContent = name === 'ollama'
       ? 'Start Ollama with OLLAMA_ORIGINS set to ' + location.origin + ' and download a chat model.'
-      : 'Start your server with CORS enabled. For LM Studio, use the Developer tab or run lms server start --cors. Enter the server’s API token if it requires one.';
+      : name === 'pocketpal'
+        ? 'On the phone, load a chat model in PocketPal, enable Local API server, Allow other devices on the network, and Allow web apps. Use the Wi-Fi URL PocketPal shows.'
+        : 'Start your server with CORS enabled. For LM Studio, use the Developer tab or run lms server start --cors. Enter the server’s API token if it requires one.';
   }
 
   providerInput.addEventListener('change', () => {
@@ -205,7 +287,8 @@ function setupLocalModels(onConnectionChange) {
     let endpoint;
     try {
       const provider = modelProviders[providerInput.value];
-      endpoint = readModelEndpoint(urlInput.value, provider, provider === modelProviders.openai ? tokenInput.value.trim() : '');
+      const token = provider === modelProviders.ollama ? '' : tokenInput.value.trim();
+      endpoint = readModelEndpoint(urlInput.value, provider, token);
     } catch (error) {
       report(error instanceof TypeError ? 'Enter a full local server URL, including http:// or https://.' : error.message, true);
       return;
@@ -243,22 +326,27 @@ function setupLocalModels(onConnectionChange) {
 
   element('activate-model').addEventListener('click', () => {
     if (!catalog || !modelSelect.value) return;
-    active = { endpoint: catalog, id: modelSelect.value };
-    element('active-model-name').textContent = active.id;
-    element('model-active').hidden = false;
+    const device = catalog.provider === modelProviders.pocketpal
+      ? { kind: 'android', app: 'PocketPal' }
+      : null;
+    connect({ endpoint: catalog, id: modelSelect.value, device });
     report('Model selected. Run a prompt from the command interface.');
-    onConnectionChange(active);
   });
 
   element('disconnect-model').addEventListener('click', () => {
-    active = undefined;
-    tokenInput.value = '';
-    element('model-active').hidden = true;
-    resetDiscovery();
+    disconnect();
     report('Disconnected.');
-    onConnectionChange(null);
     findButton.focus();
   });
 
   updateSetup();
+  return {
+    connect,
+    disconnect,
+    getActive: () => active || null,
+    onChange(fn) {
+      listeners.push(fn);
+      fn(active || null);
+    }
+  };
 }

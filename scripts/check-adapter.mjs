@@ -44,7 +44,10 @@ try {
 }
 assert(failed, 'Attachments must be rejected before execution.');
 
+assert(modelAdapter.capabilities.pocketpal.stream && !modelAdapter.capabilities.pocketpal.tools, 'PocketPal must stream text and reject tools.');
 assert(modelAdapter.mapHttpError(429).includes('rate-limited'), '429 should be an explicit rate-limit error.');
+assert(modelAdapter.mapHttpError(503, 'no_model').includes('loaded'), '503 no_model should tell the operator to load a chat model.');
+assert(modelAdapter.mapHttpError(403, 'web_apps_off').includes('Allow web apps'), '403 web_apps_off should name the PocketPal switch.');
 
 const ollama = modelAdapter.consumeOllama('', '{"message":{"content":"Hel"},"done":false}\n{"message":{"content":"lo"},"done":true,"prompt_eval_count":12,"eval_count":4}\n');
 assert(ollama.deltas.join('') === 'Hello' && ollama.done, 'Ollama NDJSON should concatenate deltas.');
@@ -59,5 +62,8 @@ assert(openai.usage?.promptTokens === 8 && openai.usage?.completionTokens === 2,
 
 const openaiTools = modelAdapter.consumeOpenAI('', 'data: {"choices":[{"delta":{"tool_calls":[{"index":0}]}}]}\n');
 assert(openaiTools.error && openaiTools.error.includes('tool calls'), 'OpenAI tool_calls must be rejected.');
+
+const reasoning = modelAdapter.consumeOpenAI('', 'data: {"choices":[{"delta":{"reasoning_content":"plan"}}]}\ndata: [DONE]\n');
+assert(reasoning.deltas.join('') === 'plan', 'OpenAI streams should read reasoning_content when content is empty.');
 
 console.log('Adapter checks passed.');

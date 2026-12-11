@@ -1,7 +1,7 @@
 {
   "format": "ai-command-center-checklist",
   "version": 1,
-  "exportedAt": "2026-12-11T09:30:00.000Z",
+  "exportedAt": "2026-12-11T10:00:00.000Z",
   "tasks": {
     "01.01": {
       "status": "Verified",
@@ -74,6 +74,10 @@
     "11.06": {
       "status": "In progress",
       "note": "Ollama discovery/chat shipped in PR #7. Needs owner PC with Ollama_ORIGINS set."
+    },
+    "11.07": {
+      "status": "In progress",
+      "note": "OpenAI-compatible path includes PocketPal on Android (GET /v1/models, streamed chat). Needs owner Chrome + Red Magic/PocketPal LAN pass: Allow web apps, loaded Qwen, stop keeps partial."
     },
     "11.08": {
       "status": "In progress",

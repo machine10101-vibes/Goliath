@@ -17,6 +17,15 @@ const modelAdapter = {
       images: false,
       attachments: false,
       unsupported: 'Tool calls, images, and file attachments are rejected. Local chat does not run apps or devices.'
+    },
+    pocketpal: {
+      label: 'PocketPal on Android',
+      stream: true,
+      system: true,
+      tools: false,
+      images: false,
+      attachments: false,
+      unsupported: 'Uses the chat model loaded in PocketPal. This does not tap the phone, open apps, or read the screen.'
     }
   },
   roles: new Set(['system', 'user', 'assistant']),
@@ -38,9 +47,18 @@ const modelAdapter = {
     return out;
   },
 
-  mapHttpError(status) {
+  mapHttpError(status, detail) {
+    const hint = String(detail || '');
     if (status === 429) return 'The model server rate-limited the request. Wait, then retry. This run did not complete.';
-    if (status === 401 || status === 403) return 'The model server denied the request. Check its API token and allowed browser origins.';
+    if (status === 503 || /no_model/i.test(hint)) {
+      return 'No chat model is loaded. In PocketPal, open Qwen (or another downloaded model), turn off Auto Offload/Load, and keep the app in front.';
+    }
+    if (status === 403 && /web_apps_off/i.test(hint)) {
+      return 'PocketPal is blocking web pages. Stop the local API server, enable Allow web apps, then start it again.';
+    }
+    if (status === 401 || status === 403) {
+      return 'The model server denied the request. Check the API key, Allow web apps, and the browser’s local network permission.';
+    }
     return 'The model server returned HTTP ' + status + '. Check its server logs.';
   },
 
@@ -93,7 +111,8 @@ const modelAdapter = {
         result.error = 'This adapter does not run tool calls. Use a chat model without tools.';
         continue;
       }
-      if (typeof choice?.delta?.content === 'string' && choice.delta.content) result.deltas.push(choice.delta.content);
+      const deltaText = choice?.delta?.content || choice?.delta?.reasoning_content;
+      if (typeof deltaText === 'string' && deltaText) result.deltas.push(deltaText);
       if (choice?.finish_reason) result.done = true;
       if (data.usage) {
         result.usage = {
