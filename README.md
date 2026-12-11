@@ -10,6 +10,8 @@ The phone app runs the command center and a local llama.cpp server. It does not 
 
 The installed app checks `main` and replaces its interface when that commit changes, so page and script updates do not need a new install. When `android/version.properties` changes, the app downloads `goliath.apk` from the [android release](https://github.com/machine10101-vibes/Goliath/releases/tag/android) and opens the Android installer. Install that build only. The signing key is in this repository so those updates match the app you already installed.
 
+**Download APK** on the dashboard saves that same file from this site (`goliath.apk`). The phone download stays in this tab instead of opening GitHub’s release link in a new tab, which was leaving Chrome on “Downloading” after the bytes finished.
+
 The APK is arm64 (a phone such as the Red Magic 9 Pro). After this change is on `main`, the Android workflow publishes the release. To build it yourself:
 
 ```sh
