@@ -19,21 +19,24 @@
 </script>
 <base href="./">
 <link rel="icon" href="logo.png" type="image/png">
-<link rel="stylesheet" href="style.css?v=20261211p">
+<link rel="stylesheet" href="style.css?v=20261211r">
 <script src="records.js?v=20261211p" defer></script>
 <script src="adapter.js?v=20261211p" defer></script>
 <script src="local-models.js?v=20261211p" defer></script>
 <script src="devices.js?v=20261211p" defer></script>
 <script src="chat.js?v=20261211p" defer></script>
-<script src="command-display.js?v=20261211p" defer></script>
-<script src="dashboard.js?v=20261211p" defer></script>
+<script src="command-display.js?v=20261211r" defer></script>
+<script src="dashboard.js?v=20261211r" defer></script>
 </head>
 <body>
 <a class="skip" href="#prompt">Skip to command box</a>
 <header class="top">
   <div class="top-shell">
     <a class="brand" href="./" aria-label="Goliath command center"><img src="logo.png" width="32" height="32" alt=""><span>GOLIATH<small>COMMAND CENTER</small></span></a>
-    <div class="session"><a class="checklist-link" id="download-apk" href="goliath.apk?v=7" download="goliath.apk">Download APK</a></div>
+    <div class="session">
+      <button type="button" class="checklist-link" id="open-settings">Settings</button>
+      <a class="checklist-link" id="download-apk" href="goliath.apk?v=7" download="goliath.apk">Download APK</a>
+    </div>
   </div>
 </header>
 <main id="main" tabindex="-1">
@@ -122,44 +125,6 @@
               <span>Active model <strong id="active-model-name"></strong></span>
               <button type="button" id="disconnect-model">Disconnect</button>
             </div>
-            <details class="model-guide">
-              <summary>Another server</summary>
-              <form id="model-form">
-                <label>Provider
-                  <select id="model-provider">
-                    <option value="ollama">Ollama</option>
-                    <option value="openai">OpenAI-compatible (LM Studio, llama.cpp)</option>
-                    <option value="pocketpal">PocketPal</option>
-                  </select>
-                </label>
-                <label>Server URL
-                  <input id="model-url" type="url" value="http://127.0.0.1:11434" required maxlength="240" autocomplete="off" spellcheck="false">
-                </label>
-                <label id="model-token-field" hidden>API token (optional)
-                  <input id="model-token" type="password" autocomplete="off" maxlength="4096">
-                </label>
-                <button type="submit" id="discover-custom-models">Find that server</button>
-              </form>
-              <p id="model-setup"></p>
-            </details>
-            <details class="model-guide">
-              <summary>A model on another phone</summary>
-              <div class="model-active" id="device-paired" hidden>
-                <span>Paired phone <strong id="device-paired-name"></strong></span>
-              </div>
-              <form id="device-form">
-                <label>Phone address
-                  <input id="device-host" required maxlength="240" autocomplete="off" spellcheck="false" placeholder="192.168.1.42">
-                </label>
-                <label>Port
-                  <input id="device-port" type="number" value="8080" min="1024" max="65535" step="1">
-                </label>
-                <label>API key (optional)
-                  <input id="device-token" type="password" autocomplete="off" maxlength="4096">
-                </label>
-                <button type="submit" id="discover-lan-device">Find that phone</button>
-              </form>
-            </details>
             <button type="button" class="panel-close" id="model-setup-close">Close setup</button>
           </div>
         </div>
@@ -175,6 +140,9 @@
           </svg>
           <span id="voice-label">Voice</span>
         </button>
+        <button type="button" class="voice-button voice-chat" id="voice-chat" aria-pressed="false" aria-describedby="voice-status">
+          <span id="voice-chat-label">Talk</span>
+        </button>
         <button type="submit" id="run">Run <span aria-hidden="true">↵</span></button>
         <button type="button" id="stop" hidden>Stop</button>
       </form>
@@ -185,6 +153,88 @@
     </section>
   </div>
   <noscript><p>Enable JavaScript to use the command center.</p></noscript>
+  <dialog id="settings" class="settings">
+    <div class="settings-head">
+      <h2>Settings</h2>
+      <button type="button" class="panel-close" id="settings-close">Close</button>
+    </div>
+    <div class="settings-body">
+      <section>
+        <h3>Connectors</h3>
+        <p class="settings-note">The model on this device is <strong id="settings-model">No model yet</strong>.</p>
+        <button type="button" id="settings-model-setup">Set up that model</button>
+        <details class="model-guide" open>
+          <summary>Another server</summary>
+          <form id="model-form">
+            <label>Provider
+              <select id="model-provider">
+                <option value="ollama">Ollama</option>
+                <option value="openai">OpenAI-compatible (LM Studio, llama.cpp)</option>
+                <option value="pocketpal">PocketPal</option>
+              </select>
+            </label>
+            <label>Server URL
+              <input id="model-url" type="url" value="http://127.0.0.1:11434" required maxlength="240" autocomplete="off" spellcheck="false">
+            </label>
+            <label id="model-token-field" hidden>API token (optional)
+              <input id="model-token" type="password" autocomplete="off" maxlength="4096">
+            </label>
+            <button type="submit" id="discover-custom-models">Find that server</button>
+          </form>
+          <p id="model-setup"></p>
+        </details>
+        <details class="model-guide">
+          <summary>A model on another phone</summary>
+          <div class="model-active" id="device-paired" hidden>
+            <span>Paired phone <strong id="device-paired-name"></strong></span>
+          </div>
+          <form id="device-form">
+            <label>Phone address
+              <input id="device-host" required maxlength="240" autocomplete="off" spellcheck="false" placeholder="192.168.1.42">
+            </label>
+            <label>Port
+              <input id="device-port" type="number" value="8080" min="1024" max="65535" step="1">
+            </label>
+            <label>API key (optional)
+              <input id="device-token" type="password" autocomplete="off" maxlength="4096">
+            </label>
+            <button type="submit" id="discover-lan-device">Find that phone</button>
+          </form>
+        </details>
+      </section>
+      <section>
+        <h3>MCP servers</h3>
+        <p class="settings-note">Add a server by its address. Check asks it to answer. The address and token stay on this device.</p>
+        <ul class="mcp-list" id="mcp-list"></ul>
+        <form id="mcp-form">
+          <label>Name
+            <input id="mcp-name" maxlength="80" autocomplete="off" placeholder="Files">
+          </label>
+          <label>Server URL
+            <input id="mcp-url" type="url" required maxlength="300" autocomplete="off" spellcheck="false" placeholder="https://example.com/mcp">
+          </label>
+          <label>Token (optional)
+            <input id="mcp-token" type="password" maxlength="4096" autocomplete="off">
+          </label>
+          <button type="submit">Add server</button>
+        </form>
+        <p class="settings-note" id="mcp-status" role="status"></p>
+      </section>
+      <section>
+        <h3>Customization</h3>
+        <div id="voice-options">
+          <p class="settings-note" id="voice-choice-label">Goliath’s voice</p>
+          <div class="voice-choice" role="radiogroup" aria-labelledby="voice-choice-label">
+            <button type="button" id="voice-steady" role="radio" aria-checked="true">Steady</button>
+            <button type="button" id="voice-bright" role="radio" aria-checked="false">Bright</button>
+          </div>
+          <p class="settings-note">Steady is lower and slower. Bright is lighter and quicker.</p>
+        </div>
+        <button type="button" id="settings-speak" aria-pressed="false"><span id="settings-speak-label">Speak replies · off</span></button>
+        <p class="settings-note">Talk, beside the command box, stays on. Goliath listens, answers in the voice above, then listens again.</p>
+      </section>
+    </div>
+  </dialog>
 </main>
 </body>
 </html>
