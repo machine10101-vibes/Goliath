@@ -27,13 +27,22 @@ const modelProviders = {
   }
 };
 
-const supportsAddressSpaceHints = (() => {
+async function fetchLocal(url, options) {
   try {
-    return new Request(location.href, { targetAddressSpace: 'loopback' }).targetAddressSpace === 'loopback';
-  } catch {
-    return false;
+    return await fetch(url, options);
+  } catch (error) {
+    if (!options.targetAddressSpace) throw error;
+    const fallback = {};
+    for (const key in options) {
+      if (key !== 'targetAddressSpace') fallback[key] = options[key];
+    }
+    try {
+      return await fetch(url, fallback);
+    } catch {
+      throw error;
+    }
   }
-})();
+}
 
 function readModelEndpoint(address, provider, token) {
   const url = new URL(address);
@@ -61,18 +70,19 @@ async function requestLocalModel(endpoint, path, signal, body) {
   if (body) headers['Content-Type'] = 'application/json';
   let response;
   try {
-    response = await fetch(endpoint.base + path, {
+    const options = {
       method: body ? 'POST' : 'GET',
       headers,
       body: body ? JSON.stringify(body) : undefined,
       signal,
       mode: 'cors',
-      ...(supportsAddressSpaceHints ? { targetAddressSpace: endpoint.addressSpace } : {}),
       credentials: 'omit',
       redirect: 'error',
       referrerPolicy: 'no-referrer',
       cache: 'no-store'
-    });
+    };
+    options.targetAddressSpace = endpoint.addressSpace;
+    response = await fetchLocal(endpoint.base + path, options);
   } catch (error) {
     if (signal.aborted) throw signal.reason ?? error;
     throw new Error('Could not reach the model server. Check the address, server CORS settings, and local network permission.', { cause: error });
@@ -164,22 +174,47 @@ async function probeThisDeviceTarget(target, token, signal) {
   }
 }
 
-async function discoverThisDevice(token, signal) {
-  const hits = await Promise.all(thisDeviceTargets().map((target) => probeThisDeviceTarget(target, token, signal)));
+async function discoverThisDevice(token, signal, onHit) {
+  const hits = [];
+  for (const target of thisDeviceTargets()) {
+    if (signal.aborted) break;
+    const hit = await probeThisDeviceTarget(target, token, signal);
+    hits.push(hit);
+    onHit?.(hit, hits);
+  }
   const choices = hits.flatMap((hit) => hit.ids.map((id) => modelChoice(hit, id)));
   return { hits, choices };
 }
 
-function discoveryMessage(result) {
+function hitLine(hit) {
+  const host = hit.endpoint.base.replace(/^https?:\/\//, '');
+  if (hit.ids.length) return hit.label + ' on ' + host + ' — ' + hit.ids.join(', ');
+  return hit.label + ' on ' + host + ' — ' + (hit.error || 'no answer');
+}
+
+async function loopbackPermissionState() {
+  if (typeof navigator !== 'object' || !navigator.permissions?.query) return 'unknown';
+  try {
+    const status = await navigator.permissions.query({ name: 'loopback-network' });
+    return status.state;
+  } catch {
+    return 'unknown';
+  }
+}
+
+function discoveryMessage(result, permission) {
   if (result.choices.length === 1) return 'Found ' + result.choices[0].label + ' on this device.';
   if (result.choices.length > 1) {
     return 'Found ' + result.choices.length + ' models on this device. Select one and choose Use model.';
+  }
+  if (permission === 'denied') {
+    return 'Chrome blocked loopback access for this site, so Find cannot see PocketPal, Ollama, or LM Studio. Open site settings, allow Loopback network, then tap Find models on this device again.';
   }
   const useful = result.hits.map((hit) => hit.error).find((error) =>
     error && /Allow web apps|loaded|API key|local network|no chat models/i.test(error)
   );
   return useful
-    || 'Nothing answered on this device. On a phone, load a model in PocketPal and enable Local API plus Allow web apps. On a computer, start Ollama or LM Studio.';
+    || 'Nothing answered on this device. Allow Chrome’s loopback / local network prompt if it appears. On a phone, load a model in PocketPal and enable Local API plus Allow web apps. On a computer, start Ollama or LM Studio.';
 }
 
 function readPhoneEndpoint(host, port, token) {
@@ -209,18 +244,19 @@ async function generateLocalReply(model, messages, signal, onDelta) {
   headers['Content-Type'] = 'application/json';
   let response;
   try {
-    response = await fetch(model.endpoint.base + model.endpoint.provider.chat, {
+    const options = {
       method: 'POST',
       headers,
       body: JSON.stringify(chatRequestBody(model, normalized)),
       signal,
       mode: 'cors',
-      ...(supportsAddressSpaceHints ? { targetAddressSpace: model.endpoint.addressSpace } : {}),
       credentials: 'omit',
       redirect: 'error',
       referrerPolicy: 'no-referrer',
       cache: 'no-store'
-    });
+    };
+    options.targetAddressSpace = model.endpoint.addressSpace;
+    response = await fetchLocal(model.endpoint.base + model.endpoint.provider.chat, options);
   } catch (error) {
     if (signal.aborted) throw signal.reason ?? error;
     throw new Error('Could not reach the model server. Check the address, server CORS settings, and local network permission.', { cause: error });
@@ -284,7 +320,6 @@ function setupLocalModels(onConnectionChange) {
   const listeners = [];
   let pending;
   let catalog = [];
-  let scannedThisDevice = false;
   let active;
 
   function report(message, error = false) {
@@ -296,6 +331,19 @@ function setupLocalModels(onConnectionChange) {
     }
   }
 
+  function showScanLog(lines) {
+    for (const id of ['model-scan-log', 'device-scan-log']) {
+      const log = element(id);
+      if (!log) continue;
+      log.replaceChildren(...lines.map((text) => {
+        const item = document.createElement('li');
+        item.textContent = text;
+        return item;
+      }));
+      log.hidden = !lines.length;
+    }
+  }
+
   function resetDiscovery() {
     pending?.abort();
     pending = undefined;
@@ -304,6 +352,7 @@ function setupLocalModels(onConnectionChange) {
     catalog = [];
     selection.hidden = true;
     if (deviceSelection) deviceSelection.hidden = true;
+    showScanLog([]);
   }
 
   function fillChoices(choices) {
@@ -334,18 +383,25 @@ function setupLocalModels(onConnectionChange) {
   }
 
   async function scanThisDevice() {
-    pending?.abort();
+    if (pending) return;
     const request = new AbortController();
     pending = request;
     findButton.disabled = true;
     if (deviceFindButton) deviceFindButton.disabled = true;
-    report('Looking for models on this device…');
-    const timer = setTimeout(() => request.abort(new DOMException('Model discovery timed out.', 'TimeoutError')), 8000);
+    showScanLog(thisDeviceTargets().map((target) => 'Checking ' + target.label + '…'));
+    report('Looking for models on this device. Allow loopback / local network access if Chrome asks.');
+    const timer = setTimeout(() => request.abort(new DOMException('Model discovery timed out.', 'TimeoutError')), 60000);
     try {
-      const result = await discoverThisDevice('', request.signal);
+      const result = await discoverThisDevice('', request.signal, (_hit, hits) => {
+        const lines = hits.map(hitLine);
+        const rest = thisDeviceTargets().slice(hits.length).map((target) => 'Checking ' + target.label + '…');
+        showScanLog(lines.concat(rest));
+      });
       if (pending !== request) return;
       fillChoices(result.choices);
-      report(discoveryMessage(result), !result.choices.length);
+      showScanLog(result.hits.map(hitLine));
+      const permission = result.choices.length ? 'granted' : await loopbackPermissionState();
+      report(discoveryMessage(result, permission), !result.choices.length);
       if (result.choices.length === 1) connect(result.choices[0]);
     } catch (error) {
       if (pending === request) report(error.message, true);
@@ -357,13 +413,6 @@ function setupLocalModels(onConnectionChange) {
         if (deviceFindButton) deviceFindButton.disabled = false;
       }
     }
-  }
-
-  function scanThisDeviceIfNeeded() {
-    const view = location.hash.slice(1);
-    if (scannedThisDevice || (view !== 'models' && view !== 'devices')) return;
-    scannedThisDevice = true;
-    scanThisDevice();
   }
 
   function showActive(model) {
@@ -419,7 +468,10 @@ function setupLocalModels(onConnectionChange) {
     });
   }
 
-  findButton.addEventListener('click', () => scanThisDevice());
+  findButton.addEventListener('click', (event) => {
+    event.preventDefault();
+    scanThisDevice();
+  });
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -477,14 +529,11 @@ function setupLocalModels(onConnectionChange) {
   });
 
   updateSetup();
-  window.addEventListener('hashchange', scanThisDeviceIfNeeded);
-  scanThisDeviceIfNeeded();
   return {
     connect,
     disconnect,
     connectFromSelect,
     scanThisDevice,
-    scanThisDeviceIfNeeded,
     setChoices(choices, message, error = false) {
       fillChoices(choices);
       report(message, error);

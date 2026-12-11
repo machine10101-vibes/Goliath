@@ -37,7 +37,6 @@ const stored = readRecords();
 const activity = stored.activity;
 const preview = byId('activity-preview');
 let currentView;
-let modelHub;
 let completed = stored.completed;
 byId('task-count').textContent = String(completed);
 
@@ -130,7 +129,6 @@ function renderView(moveFocus = false) {
     title.focus({ preventScroll: true });
     title.scrollIntoView({ block: 'nearest' });
   }
-  if (models || devices) modelHub?.scanThisDeviceIfNeeded();
 }
 
 document.querySelector('.top').addEventListener('click', handleNavigation);
@@ -456,8 +454,7 @@ form.addEventListener('keydown', (event) => {
     finishRun(activeRun, 'stopped');
   }
 });
-modelHub = setupLocalModels(setExecutionModel);
-setupDevices(modelHub);
+setupDevices(setupLocalModels(setExecutionModel));
 
 function enableVoiceControl() {
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;

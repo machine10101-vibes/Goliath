@@ -31,7 +31,10 @@ function setupDevices(hub) {
     }
   }
 
-  findButton.addEventListener('click', () => hub.scanThisDevice());
+  findButton.addEventListener('click', (event) => {
+    event.preventDefault();
+    hub.scanThisDevice();
+  });
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();

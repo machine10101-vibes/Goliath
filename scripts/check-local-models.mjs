@@ -6,8 +6,12 @@ const context = {
   navigator: { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Chrome)' },
   location: { href: 'https://machine10101-vibes.github.io/Goliath/', origin: 'https://machine10101-vibes.github.io' },
   Request: class {
-    constructor() {
-      this.targetAddressSpace = 'loopback';
+    constructor(url, options = {}) {
+      this.url = url;
+      this.targetAddressSpace = options.targetAddressSpace || 'loopback';
+    }
+    toString() {
+      return String(this.url);
     }
   },
   modelAdapter: { mapHttpError: () => '' },
@@ -59,7 +63,7 @@ context.navigator.userAgent = 'Mozilla/5.0 (Linux; Android 14; NX769J)';
 assert(context.thisDeviceTargets()[0].key === 'pocketpal', 'On a phone, PocketPal on this device should be probed first.');
 
 context.fetch = async (url) => {
-  const href = String(url);
+  const href = typeof url === 'string' ? url : String(url.url || url);
   if (href.includes(':11434/api/tags')) {
     return { ok: true, status: 200, json: async () => ({ models: [{ name: 'llama3.2' }] }) };
   }
@@ -76,5 +80,8 @@ const found = await context.discoverThisDevice('', { aborted: false });
 assert(found.choices.some((choice) => choice.id === 'llama3.2' && choice.source === 'Ollama'), 'Scan should list Ollama models on this device.');
 assert(found.choices.some((choice) => choice.id === 'qwen3.5:4b' && choice.source === 'PocketPal'), 'Scan should list PocketPal models on this device.');
 assert(context.discoveryMessage(found).includes('2 models'), 'Several hits should ask the operator to choose.');
+
+const empty = { hits: found.hits.map((hit) => ({ ...hit, ids: [], error: 'Could not reach the model server.' })), choices: [] };
+assert(context.discoveryMessage(empty, 'denied').includes('Loopback'), 'A blocked loopback permission should tell the operator to allow it.');
 
 console.log('Local model checks passed.');
