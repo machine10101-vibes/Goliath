@@ -162,7 +162,11 @@ function setExecutionModel(model) {
 /* Goliath's voice: two of its own, Steady and Bright. Replies are read aloud as sentences arrive. */
 const speaker = (() => {
   const synth = window.speechSynthesis;
-  const supported = Boolean(synth) && typeof window.SpeechSynthesisUtterance === 'function';
+  const nativeSpeak = /GoliathApp/.test(navigator.userAgent || '')
+    && window.GoliathNative
+    && typeof window.GoliathNative.speak === 'function';
+  const webSpeak = Boolean(synth) && typeof window.SpeechSynthesisUtterance === 'function';
+  const supported = nativeSpeak || webSpeak;
   const profiles = {
     steady: { label: 'Steady', pitch: 0.72, rate: 0.86, sample: 'This is Steady, Goliath’s lower voice.', hint: /male|daniel|david|alex|fred|rishi|arthur|aaron|gordon|bruce|guy|ryan/i },
     bright: { label: 'Bright', pitch: 1.28, rate: 1.08, sample: 'This is Bright, Goliath’s lighter voice.', hint: /female|samantha|victoria|karen|moira|zira|fiona|tessa|serena|nicky|susan|allison/i }
@@ -177,8 +181,15 @@ const speaker = (() => {
   let hold = false;
   let epoch = 0;
   let quiet = null;
+  let gap = false;
+  let pumping = false;
+  let gapTimer = 0;
+  let speechId = 0;
+  const queue = [];
+  const kept = new Set();
   try {
-    on = supported && localStorage.getItem('goliath.speak') === '1';
+    const speakPref = localStorage.getItem('goliath.speak');
+    on = supported && speakPref !== '0';
     const stored = localStorage.getItem('goliath.voice');
     if (stored && profiles[stored]) current = stored;
   } catch {
@@ -200,6 +211,7 @@ const speaker = (() => {
   }
 
   function systemVoice(profile) {
+    if (!webSpeak) return null;
     const voices = synth.getVoices().filter((voice) => /^en(-|$)/i.test(voice.lang || ''));
     const hinted = voices.find((voice) => profile.hint.test(voice.name));
     if (hinted) return hinted;
@@ -241,18 +253,51 @@ const speaker = (() => {
     if (quiet) quiet();
   }
 
-  function settle(token) {
-    if (token !== epoch) return;
-    queued = Math.max(0, queued - 1);
-    if (!queued && !hold) notifyQuiet();
-    else if (!queued) window.goliathDisplay?.speaking(false);
+  function piecesOf(text) {
+    const parts = [];
+    let rest = String(text || '').replace(/\s+/g, ' ').trim();
+    while (rest.length > 220) {
+      let cut = rest.lastIndexOf(' ', 220);
+      if (cut < 40) cut = 220;
+      parts.push(rest.slice(0, cut));
+      rest = rest.slice(cut).trim();
+    }
+    if (rest) parts.push(rest);
+    return parts;
   }
 
-  function say(text) {
-    if (!supported || !/[\p{L}\p{N}]/u.test(text)) return false;
+  function finishPiece(job) {
+    if (job.done) return;
+    job.done = true;
+    clearTimeout(job.watch);
+    if (queue[0] === job) queue.shift();
+    pumping = false;
+    if (job.token === epoch) {
+      queued = Math.max(0, queued - 1);
+      if (!queued && !hold) notifyQuiet();
+      else if (!queued) window.goliathDisplay?.speaking(false);
+    }
+    pump();
+  }
+
+  function speakNow(job) {
+    if (job.token !== epoch || queue[0] !== job) {
+      pumping = false;
+      pump();
+      return;
+    }
     const profile = profiles[current] || profiles.steady;
-    const utterance = new SpeechSynthesisUtterance(text);
-    const token = epoch;
+    job.watch = setTimeout(() => finishPiece(job), 8000 + job.text.length * 45);
+    if (nativeSpeak) {
+      try {
+        window.GoliathNative.speak(job.text, String(profile.pitch), String(profile.rate), 'true', job.id);
+      } catch {
+        finishPiece(job);
+      }
+      return;
+    }
+    const utterance = new SpeechSynthesisUtterance(job.text);
+    kept.add(utterance);
     utterance.lang = 'en-US';
     utterance.pitch = profile.pitch;
     utterance.rate = profile.rate;
@@ -262,12 +307,64 @@ const speaker = (() => {
     } catch {
       /* Pitch and rate still make Steady and Bright different. */
     }
+    const done = () => {
+      kept.delete(utterance);
+      finishPiece(job);
+    };
     utterance.onstart = () => window.goliathDisplay?.speaking(true);
     utterance.onboundary = () => window.goliathDisplay?.pulse(0.35);
-    utterance.onend = () => settle(token);
-    utterance.onerror = () => settle(token);
-    queued += 1;
-    synth.speak(utterance);
+    utterance.onend = done;
+    utterance.onerror = done;
+    try {
+      if (synth.paused) synth.resume();
+      synth.speak(utterance);
+    } catch {
+      kept.delete(utterance);
+      finishPiece(job);
+    }
+  }
+
+  function pump() {
+    if (pumping || !queue.length) return;
+    const job = queue[0];
+    if (job.token !== epoch) {
+      queue.shift();
+      pump();
+      return;
+    }
+    pumping = true;
+    if (gap) {
+      gap = false;
+      clearTimeout(gapTimer);
+      gapTimer = setTimeout(() => speakNow(job), 90);
+      return;
+    }
+    speakNow(job);
+  }
+
+  window.goliathSpeechStart = (id) => {
+    const job = queue[0];
+    if (!job || job.id !== String(id)) return;
+    window.goliathDisplay?.speaking(true);
+    window.goliathDisplay?.pulse(0.35);
+  };
+
+  window.goliathSpeechEnd = (id) => {
+    const job = queue[0];
+    if (!job || job.id !== String(id)) return;
+    finishPiece(job);
+  };
+
+  function say(text) {
+    if (!supported || !/[\p{L}\p{N}]/u.test(text)) return false;
+    const token = epoch;
+    const parts = piecesOf(text).filter((part) => /[\p{L}\p{N}]/u.test(part));
+    if (!parts.length) return false;
+    for (const part of parts) {
+      queued += 1;
+      queue.push({ id: 's' + (++speechId), text: part, token, done: false, watch: 0 });
+    }
+    pump();
     return true;
   }
 
@@ -275,7 +372,16 @@ const speaker = (() => {
     if (!supported) return;
     epoch += 1;
     queued = 0;
-    synth.cancel();
+    queue.length = 0;
+    pumping = false;
+    gap = true;
+    clearTimeout(gapTimer);
+    kept.clear();
+    if (nativeSpeak) {
+      try { window.GoliathNative.stopSpeaking(); } catch { /* The page can still show the reply. */ }
+    } else if (webSpeak) {
+      try { synth.cancel(); } catch { /* Already idle. */ }
+    }
     window.goliathDisplay?.speaking(false);
   }
 
@@ -328,7 +434,7 @@ const speaker = (() => {
   byId('voice-bright')?.addEventListener('click', () => choose('bright'));
   byId('voice')?.addEventListener('click', cancel);
   window.addEventListener('pagehide', cancel);
-  if (supported) synth.addEventListener?.('voiceschanged', paintVoice);
+  if (webSpeak) synth.addEventListener?.('voiceschanged', paintVoice);
   paint();
 
   return {
@@ -1143,7 +1249,7 @@ function setupSettings() {
           params: {
             protocolVersion: '2025-03-26',
             capabilities: {},
-            clientInfo: { name: 'Goliath', version: '1.4.1' }
+            clientInfo: { name: 'Goliath', version: '1.4.2' }
           }
         }),
         credentials: 'omit',
