@@ -144,6 +144,8 @@ function setExecutionModel(model) {
     window.goliathDisplay.setModel(model ? modelLabel(model.id) : '', link);
   }
   byId('command-target').textContent = model ? modelLabel(model.id) : 'No model yet';
+  const settingsModel = byId('settings-model');
+  if (settingsModel) settingsModel.textContent = model ? modelLabel(model.id) : 'not connected';
   byId('command-manage-label').textContent = model ? 'Change' : 'Set up';
   setupChip?.toggleAttribute('data-connected', Boolean(model));
   if (model && changed) setModelSetup(false);
@@ -183,10 +185,31 @@ const speaker = (() => {
   }
 
   function paint() {
-    if (!toggle) return;
-    toggle.hidden = !supported;
-    toggle.setAttribute('aria-pressed', String(on));
+    if (toggle) {
+      toggle.hidden = !supported;
+      toggle.setAttribute('aria-pressed', String(on));
+    }
     if (label) label.textContent = on ? 'Voice on' : 'Voice off';
+    const settingsSpeak = byId('settings-speak');
+    const settingsLabel = byId('settings-speak-label');
+    if (settingsSpeak) {
+      settingsSpeak.hidden = !supported;
+      settingsSpeak.setAttribute('aria-pressed', String(on));
+    }
+    if (settingsLabel) settingsLabel.textContent = on ? 'Speak replies · on' : 'Speak replies · off';
+  }
+
+  function toggleSpeak() {
+    if (!supported) return;
+    on = !on;
+    if (!on) cancel();
+    try {
+      localStorage.setItem('goliath.speak', on ? '1' : '0');
+    } catch {
+      /* The choice still holds for this visit. */
+    }
+    paint();
+    if (on) say('Voice on.');
   }
 
   function settle() {
@@ -213,17 +236,8 @@ const speaker = (() => {
     window.goliathDisplay?.speaking(false);
   }
 
-  toggle?.addEventListener('click', () => {
-    on = !on;
-    if (!on) cancel();
-    try {
-      localStorage.setItem('goliath.speak', on ? '1' : '0');
-    } catch {
-      /* The choice still holds for this visit. */
-    }
-    paint();
-    if (on) say('Voice on.');
-  });
+  toggle?.addEventListener('click', toggleSpeak);
+  byId('settings-speak')?.addEventListener('click', toggleSpeak);
   byId('voice')?.addEventListener('click', cancel);
   window.addEventListener('pagehide', cancel);
   paint();
@@ -539,7 +553,7 @@ function enableVoiceControl() {
   function handleSpeech(spoken) {
     const words = spoken.trim().replace(/\s+/g, ' ');
     const intent = words.toLowerCase().replace(/[.!?]+$/, '');
-    const route = /^(?:open|show|go to) (?:the )?(overview|(?:local )?models|connectors|devices|activity|plan|checklist)$/.exec(intent);
+    const route = /^(?:open|show|go to) (?:the )?(overview|(?:local )?models|connectors|devices|settings|activity|plan|checklist)$/.exec(intent);
     if (route) {
       const name = route[1].replace('local ', '');
       if (name === 'checklist') {
@@ -547,9 +561,14 @@ function enableVoiceControl() {
         report('Opened the build checklist.');
         return;
       }
-      if (name === 'models' || name === 'devices') {
+      if (name === 'settings' || name === 'connectors' || name === 'devices') {
+        byId('settings')?.showModal();
+        report(name === 'devices' ? 'Settings is open. A model on another phone is under Connectors.' : 'Settings is open.');
+        return;
+      }
+      if (name === 'models') {
         openModelSetup();
-        report(name === 'devices' ? 'Model setup is open. Use A model on another phone if it is not on this device.' : 'Model setup is open.');
+        report('Model setup is open.');
         return;
       }
       if (name === 'activity') {
@@ -736,3 +755,176 @@ function enableVoiceControl() {
 }
 
 enableVoiceControl();
+setupSettings();
+
+function setupSettings() {
+  const dialog = byId('settings');
+  const list = byId('mcp-list');
+  const form = byId('mcp-form');
+  const status = byId('mcp-status');
+  if (!dialog || !list || !form) return;
+  const storageKey = 'goliath.mcp';
+
+  function readServers() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(storageKey) || '[]');
+      if (!Array.isArray(raw)) return [];
+      return raw.filter((item) => item && typeof item.url === 'string' && typeof item.name === 'string').slice(0, 12);
+    } catch {
+      return [];
+    }
+  }
+
+  function writeServers(servers) {
+    localStorage.setItem(storageKey, JSON.stringify(servers.slice(0, 12).map((item) => ({
+      id: String(item.id || newId()).slice(0, 80),
+      name: String(item.name).slice(0, 80),
+      url: String(item.url).slice(0, 300),
+      token: String(item.token || '').slice(0, 4096),
+      detail: String(item.detail || '').slice(0, 180)
+    }))));
+  }
+
+  function serverUrl(value) {
+    const url = new URL(String(value).trim());
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+      throw new Error('Use an http or https address without a username or password.');
+    }
+    return url.origin + url.pathname.replace(/\/+$/, '') + url.search;
+  }
+
+  function note(message) {
+    if (status) status.textContent = message;
+  }
+
+  function render(servers) {
+    list.replaceChildren();
+    if (!servers.length) {
+      const empty = document.createElement('li');
+      empty.textContent = 'No MCP servers yet.';
+      list.append(empty);
+      return;
+    }
+    for (const server of servers) {
+      const item = document.createElement('li');
+      const title = document.createElement('strong');
+      title.textContent = server.name;
+      const address = document.createElement('span');
+      address.textContent = server.url;
+      const detail = document.createElement('span');
+      detail.textContent = server.detail || 'Not checked yet.';
+      const actions = document.createElement('div');
+      actions.className = 'mcp-actions';
+      const check = document.createElement('button');
+      check.type = 'button';
+      check.textContent = 'Check';
+      check.addEventListener('click', () => checkServer(server.id));
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = 'Remove';
+      remove.addEventListener('click', () => {
+        const next = readServers().filter((item) => item.id !== server.id);
+        writeServers(next);
+        render(next);
+        note('Removed ' + server.name + '.');
+      });
+      actions.append(check, remove);
+      item.append(title, address, detail, actions);
+      list.append(item);
+    }
+  }
+
+  async function probe(server) {
+    const headers = {
+      Accept: 'application/json, text/event-stream',
+      'Content-Type': 'application/json',
+      'MCP-Protocol-Version': '2025-03-26'
+    };
+    if (server.token) headers.Authorization = 'Bearer ' + server.token;
+    let response;
+    try {
+      response = await fetch(server.url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'initialize',
+          params: {
+            protocolVersion: '2025-03-26',
+            capabilities: {},
+            clientInfo: { name: 'Goliath', version: '1.4.1' }
+          }
+        }),
+        credentials: 'omit',
+        redirect: 'error',
+        referrerPolicy: 'no-referrer',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(12000)
+      });
+    } catch {
+      throw new Error('The browser could not reach that server. Check the address and that it allows this page.');
+    }
+    const text = await response.text();
+    if (!response.ok) throw new Error('The server returned HTTP ' + response.status + '.');
+    const payload = text.trim().startsWith('{') ? text : (text.match(/data:\s*(\{[\s\S]*\})/) || [])[1];
+    let data;
+    try {
+      data = JSON.parse(payload || '');
+    } catch {
+      throw new Error('The server answered, but not as an MCP initialize result.');
+    }
+    if (data.error) throw new Error(data.error.message || 'The server refused the connection.');
+    const info = data.result?.serverInfo;
+    const name = info && typeof info.name === 'string' ? info.name : server.name;
+    return 'Connected · ' + name;
+  }
+
+  async function checkServer(id) {
+    const servers = readServers();
+    const server = servers.find((item) => item.id === id);
+    if (!server) return;
+    note('Checking ' + server.name + '…');
+    try {
+      server.detail = await probe(server);
+      note(server.detail + '.');
+    } catch (error) {
+      server.detail = error.message;
+      note(error.message);
+    }
+    writeServers(servers);
+    render(servers);
+  }
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    let url;
+    try {
+      url = serverUrl(byId('mcp-url').value);
+    } catch (error) {
+      note(error.message);
+      return;
+    }
+    const typed = byId('mcp-name').value.trim().slice(0, 80);
+    const name = typed || new URL(url).host;
+    const token = byId('mcp-token').value;
+    const servers = readServers().filter((item) => item.url !== url);
+    const server = { id: newId(), name, url, token, detail: '' };
+    servers.unshift(server);
+    writeServers(servers);
+    form.reset();
+    render(readServers());
+    checkServer(server.id);
+  });
+
+  byId('open-settings')?.addEventListener('click', () => dialog.showModal());
+  byId('settings-close')?.addEventListener('click', () => dialog.close());
+  byId('settings-model-setup')?.addEventListener('click', () => {
+    dialog.close();
+    openModelSetup();
+  });
+  dialog.addEventListener('click', (event) => {
+    if (event.target === dialog) dialog.close();
+  });
+  render(readServers());
+}
