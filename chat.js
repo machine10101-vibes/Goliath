@@ -1,3 +1,50 @@
+/* A repository path is a relative file name with no parent segments. */
+function safeRepoPath(path) {
+  if (typeof path !== 'string') return '';
+  const text = path.replace(/\\/g, '/').trim().replace(/^\/+/, '');
+  if (!text || text.length > 240 || text.split('/').includes('..')) return '';
+  const parts = text.split('/');
+  if (!parts.every((part) => part && part !== '.' && !/[\u0000-\u001f:]/.test(part))) return '';
+  return parts.join('/');
+}
+
+/* Pulls a goliath-edit block out of a reply. The commit stays off until the user confirms it. */
+function splitGitHubEdit(text, target) {
+  const source = String(text || '');
+  const match = /```goliath-edit[^\n]*\n([\s\S]*?)```/i.exec(source)
+    || /```goliath-edit[^\n]*\n([\s\S]*)$/i.exec(source);
+  if (!match) return { text: source, edit: null };
+  const prose = (source.slice(0, match.index) + source.slice(match.index + match[0].length)).replace(/\n{3,}/g, '\n\n').trim();
+  let data;
+  try {
+    data = JSON.parse(match[1].trim());
+  } catch {
+    return { text: prose ? prose + '\n\nThat edit was not valid, so nothing was committed.' : 'That edit was not valid, so nothing was committed.', edit: null };
+  }
+  const files = [];
+  const list = Array.isArray(data.files) ? data.files : [];
+  for (const file of list.slice(0, 6)) {
+    const repoPath = safeRepoPath(file && file.path);
+    const content = file && typeof file.content === 'string' ? file.content : '';
+    if (!repoPath || !content.trim() || content.length > 30000 || content.includes('\0')) continue;
+    if (files.some((item) => item.path === repoPath)) continue;
+    files.push({ path: repoPath, content });
+  }
+  if (!files.length) {
+    return { text: prose ? prose + '\n\nThat edit did not include a file, so nothing was committed.' : 'That edit did not include a file, so nothing was committed.', edit: null };
+  }
+  if (!target || typeof target.repo !== 'string' || typeof target.branch !== 'string' || !target.repo || !target.branch) {
+    return { text: (prose ? prose + '\n\n' : '') + 'Connect GitHub and choose a repository before this can be committed.', edit: null };
+  }
+  const message = typeof data.message === 'string' && data.message.trim()
+    ? data.message.trim().replace(/\s+/g, ' ').slice(0, 120)
+    : 'Update from Goliath';
+  return {
+    text: prose || 'Ready to commit ' + files.length + (files.length === 1 ? ' file.' : ' files.'),
+    edit: { message, repo: target.repo, branch: target.branch, files, status: 'ready', detail: '' }
+  };
+}
+
 /* Replies are rendered from Markdown into DOM nodes. Nothing here assigns HTML strings. */
 function renderInline(parent, text) {
   const pattern = /(`+)([^\n]+?)\1|\*\*([^\n]+?)\*\*|\*([^\s*](?:[^*\n]*?[^\s*])?)\*|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()]*[^\s<>().,;:!?'"])/g;
@@ -309,7 +356,10 @@ function setupChat(hooks) {
     } else if (message.status === 'error') {
       body.textContent = message.content;
     } else {
-      body.replaceChildren(renderMarkdown(message.content));
+      const shown = message.role === 'assistant'
+        ? message.content.replace(/```goliath-edit[\s\S]*$/i, '').trimEnd()
+        : message.content;
+      body.replaceChildren(renderMarkdown(shown));
     }
   }
 
@@ -402,6 +452,7 @@ function setupChat(hooks) {
         }
         if (foot.childElementCount) article.append(foot);
       }
+      if (message.role === 'assistant' && message.edit && !isStreaming) article.append(renderGitHubEdit(message));
       list.append(article);
     });
     if (stick) scrollToEnd();
@@ -519,7 +570,9 @@ function setupChat(hooks) {
         turns.push({ role: message.role, content: message.content });
       }
     }
-    const instructionsText = logging() ? currentProject().instructions.trim() : '';
+    const instructionsText = [logging() ? currentProject().instructions.trim() : '', hooks.githubNote?.() || '']
+      .filter(Boolean)
+      .join('\n\n');
     let used = instructionsText.length;
     const kept = [];
     for (let i = turns.length - 1; i >= 0; i -= 1) {
@@ -529,6 +582,36 @@ function setupChat(hooks) {
     }
     while (kept.length > 1 && kept[0].role === 'assistant') kept.shift();
     return (instructionsText ? [{ role: 'system', content: instructionsText }] : []).concat(kept);
+  }
+
+  function renderGitHubEdit(message) {
+    const edit = message.edit;
+    const card = document.createElement('div');
+    card.className = 'github-edit';
+    const title = document.createElement('p');
+    title.textContent = edit.repo + (edit.branch ? ' · ' + edit.branch : '');
+    const summary = document.createElement('p');
+    summary.textContent = edit.message;
+    const files = document.createElement('ul');
+    for (const file of edit.files) {
+      const item = document.createElement('li');
+      item.textContent = file.path;
+      files.append(item);
+    }
+    card.append(title, summary, files);
+    if (edit.detail) {
+      const detail = document.createElement('p');
+      detail.textContent = edit.detail;
+      card.append(detail);
+    }
+    const commit = document.createElement('button');
+    commit.type = 'button';
+    commit.className = 'thread-action';
+    commit.textContent = edit.status === 'committed' ? 'Committed' : edit.status === 'committing' ? 'Committing…' : 'Commit';
+    commit.disabled = edit.status === 'committed' || edit.status === 'committing' || hooks.isRunning();
+    commit.addEventListener('click', () => hooks.commitGitHub?.(message));
+    card.append(commit);
+    return card;
   }
 
   function describe(startedAt, firstAt, usage) {
@@ -571,11 +654,13 @@ function setupChat(hooks) {
         run.touch?.();
         queuePaint();
       }, info);
-      assistant.content = text;
+      const prepared = splitGitHubEdit(text, hooks.githubTarget?.() || null);
+      assistant.content = prepared.text;
+      if (prepared.edit) assistant.edit = prepared.edit;
       assistant.status = 'complete';
       assistant.meta = describe(startedAt, firstAt, info.usage);
       thread.title = titleFrom(thread.messages);
-      return { result: 'complete', text, meta: assistant.meta };
+      return { result: 'complete', text: prepared.text, meta: assistant.meta };
     } catch (error) {
       const timedOut = error?.name === 'TimeoutError' || run.controller.signal.reason?.name === 'TimeoutError';
       if (run.controller.signal.aborted && !timedOut) {

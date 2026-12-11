@@ -59,6 +59,22 @@ if (loaded.projects[0].name !== 'Saved' || loaded.projects[0].instructions !== '
 }
 if (loaded.projects[0].threads[0].messages[0].content !== 'Hi') throw new Error('v2 messages should move into the project.');
 
+loaded.projects[0].threads[0].messages.push({
+  id: 'm2',
+  role: 'assistant',
+  content: 'Ready to commit 1 file.',
+  status: 'complete',
+  model: 'test',
+  createdAt: new Date().toISOString(),
+  edit: {
+    message: 'Explain the app',
+    repo: 'ada/tools',
+    branch: 'main',
+    files: [{ path: 'README.md', content: '# Tools\n' }, { path: '../secret', content: 'no' }],
+    status: 'ready',
+    detail: ''
+  }
+});
 loaded.projects[0].name = 'Alpha';
 loaded.chatThread = { messages: [{ content: 'what is 10 + 10' }] };
 context.writeRecords(loaded);
@@ -68,5 +84,9 @@ if (JSON.stringify(saved).includes('10 + 10')) throw new Error('Chat text must n
 
 const again = context.readRecords();
 if (again.projects[0].name !== 'Alpha' || again.mode !== 'chat') throw new Error('v3 projects should round-trip and keep chat as the default mode.');
+const kept = again.projects[0].threads[0].messages.find((message) => message.edit);
+if (!kept || kept.edit.files.length !== 1 || kept.edit.files[0].path !== 'README.md') {
+  throw new Error('A repository edit should round-trip, and a parent path should be dropped.');
+}
 
 console.log('Records checks passed.');

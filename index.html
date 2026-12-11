@@ -19,14 +19,14 @@
 </script>
 <base href="./">
 <link rel="icon" href="logo.png" type="image/png">
-<link rel="stylesheet" href="style.css?v=20261211w">
-<script src="records.js?v=20261211p" defer></script>
+<link rel="stylesheet" href="style.css?v=20261211x">
+<script src="records.js?v=20261211x" defer></script>
 <script src="adapter.js?v=20261211p" defer></script>
 <script src="local-models.js?v=20261211v" defer></script>
 <script src="devices.js?v=20261211p" defer></script>
-<script src="chat.js?v=20261211p" defer></script>
+<script src="chat.js?v=20261211x" defer></script>
 <script src="command-display.js?v=20261211r" defer></script>
-<script src="dashboard.js?v=20261211w" defer></script>
+<script src="dashboard.js?v=20261211x" defer></script>
 </head>
 <body>
 <a class="skip" href="#prompt">Skip to command box</a>
@@ -182,8 +182,24 @@
         <button type="button" id="settings-speak" aria-pressed="false"><span id="settings-speak-label">Speak replies · off</span></button>
         <p class="settings-note">Talk, beside the command box, stays on. Goliath listens, answers in the voice above, then listens again.</p>
       </section>
-      <details class="settings-more">
+      <details class="settings-more" id="settings-connections">
         <summary>Connections</summary>
+        <details class="model-guide" id="github-connection">
+          <summary>GitHub</summary>
+          <p class="settings-note">Connect a repository so a command can change its files. Goliath asks before it commits. The token stays on this device.</p>
+          <p class="settings-note" id="github-account">Not connected</p>
+          <form id="github-connect-form">
+            <label>Token
+              <input id="github-token" type="password" autocomplete="off" maxlength="256" spellcheck="false" placeholder="github_pat_…">
+            </label>
+            <button type="submit" id="github-connect">Connect</button>
+          </form>
+          <label id="github-repo-field" hidden>Repository
+            <select id="github-repo"></select>
+          </label>
+          <button type="button" id="github-disconnect" hidden>Disconnect</button>
+          <p class="settings-note" id="github-status" role="status"></p>
+        </details>
         <details class="model-guide">
           <summary>Another server</summary>
           <form id="model-form">

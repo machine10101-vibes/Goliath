@@ -363,6 +363,12 @@ h2 span { margin-right: 6px; color: var(--cyan); font-family: var(--mono); }
   border: 1px solid transparent; border-radius: 7px; font-size: 12px; font-weight: 600;
 }
 .thread-action:hover { color: var(--cyan); border-color: var(--edge-2); background: #102238; }
+.github-edit {
+  margin-top: 8px; padding: 8px 10px; border: 1px solid var(--edge-2); border-radius: 12px; background: #0d1c2e;
+}
+.github-edit p { margin: 0 0 4px; }
+.github-edit ul { margin: 0 0 8px; padding-left: 18px; }
+.github-edit button:disabled { opacity: .6; }
 
 /* Rendered replies */
 .md > :first-child { margin-top: 0; }

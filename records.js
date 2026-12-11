@@ -45,13 +45,32 @@ function readString(value, max) {
   return typeof value === 'string' ? value.slice(0, max) : '';
 }
 
+function readGitHubEdit(edit) {
+  if (!edit || typeof edit !== 'object' || typeof edit.message !== 'string' || !Array.isArray(edit.files)) return null;
+  const files = [];
+  for (const file of edit.files.slice(0, 6)) {
+    if (!file || typeof file.path !== 'string' || typeof file.content !== 'string') continue;
+    if (!file.path || file.path.length > 240 || file.path.split('/').includes('..') || !file.content.trim() || file.content.length > 30000) continue;
+    files.push({ path: file.path.slice(0, 240), content: file.content });
+  }
+  if (!files.length) return null;
+  return {
+    message: edit.message.trim().slice(0, 120) || 'Update from Goliath',
+    repo: typeof edit.repo === 'string' ? edit.repo.slice(0, 200) : '',
+    branch: typeof edit.branch === 'string' ? edit.branch.slice(0, 100) : '',
+    files,
+    status: edit.status === 'committed' ? 'committed' : 'ready',
+    detail: typeof edit.detail === 'string' ? edit.detail.slice(0, 180) : ''
+  };
+}
+
 function readMessages(list) {
   const messages = [];
   if (!Array.isArray(list)) return messages;
   for (const item of list.slice(0, messageLimit)) {
     if (!item || (item.role !== 'user' && item.role !== 'assistant') || typeof item.content !== 'string') continue;
     const time = new Date(item.createdAt);
-    messages.push({
+    const message = {
       id: readString(item.id, 80) || newId(),
       role: item.role,
       content: item.content.slice(0, 8000),
@@ -59,7 +78,10 @@ function readMessages(list) {
       model: readString(item.model, 120) || null,
       meta: readString(item.meta, 80),
       createdAt: Number.isNaN(time.valueOf()) ? new Date().toISOString() : time.toISOString()
-    });
+    };
+    const edit = readGitHubEdit(item.edit);
+    if (edit) message.edit = edit;
+    messages.push(message);
   }
   return messages;
 }
