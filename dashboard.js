@@ -30,15 +30,19 @@ const views = {
       ['▯', 'Mobile', 'No mobile companion connected', 'Unpaired']
     ]
   },
-  activity: { title: 'Activity', description: 'The latest events in this session.' }
+  activity: { title: 'Activity', description: 'The latest events in this session. They stay in this browser after reload.' },
+  plan: { title: 'Build plan', description: 'Phase 01 scope for the first working slice. Check a task on the checklist only after its acceptance condition passes.' }
 };
 const dashboard = byId('dashboard');
 const detail = byId('detail');
 const githubRepositories = byId('github-repositories');
 const title = byId('view-title');
-const activity = [{ title: 'Dashboard ready', time: new Date() }];
+const stored = readRecords();
+const activity = stored.activity;
 const preview = byId('activity-preview');
 let currentView;
+let completed = stored.completed;
+byId('task-count').textContent = String(completed);
 
 function renderActivity(list, limit) {
   list.replaceChildren(...activity.slice(0, limit).map((event) => {
@@ -64,6 +68,10 @@ function renderDetail(view, name) {
     list.className = 'activity';
     detail.append(list);
     renderActivity(list, 40);
+    return;
+  }
+  if (name === 'plan') {
+    renderPlan(detail);
     return;
   }
   for (const [symbol, title, note, status] of view.rows) {
@@ -141,8 +149,127 @@ renderActivity(preview, 3);
 function record(title, result) {
   activity.unshift({ title, result, time: new Date() });
   activity.length = Math.min(activity.length, 40);
+  writeRecords(activity, completed);
   renderActivity(preview, 3);
   if (currentView === 'activity') renderActivity(detail.querySelector('ol'), 40);
+}
+
+function heading(tag, text) {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  return node;
+}
+
+function renderPlan(root) {
+  const scope = typeof goliathScope === 'object' ? goliathScope : null;
+  if (!scope) {
+    root.append(Object.assign(document.createElement('p'), { textContent: 'Build plan data failed to load.' }));
+    return;
+  }
+  const intro = document.createElement('p');
+  intro.textContent = 'Launch user: ' + scope.launchUser.name + ' — ' + scope.launchUser.role + ' Updated ' + scope.updated + '.';
+  root.append(intro);
+
+  root.append(heading('h3', 'First-demo scripts'));
+  const demos = document.createElement('ol');
+  demos.className = 'plan-list';
+  for (const step of scope.demos) {
+    const item = document.createElement('li');
+    item.textContent = step;
+    demos.append(item);
+  }
+  root.append(demos);
+
+  root.append(heading('h3', 'Target jobs'));
+  for (const job of scope.jobs) {
+    const block = document.createElement('div');
+    block.className = 'plan-block';
+    const title = heading('h4', job.title);
+    const script = document.createElement('p');
+    script.textContent = job.script;
+    const now = document.createElement('p');
+    now.className = 'plan-now';
+    now.textContent = 'Now: ' + job.now + ' (Phase ' + job.phase + ')';
+    block.append(title, script, now);
+    root.append(block);
+  }
+
+  root.append(heading('h3', 'Must / later / not supported'));
+  for (const row of scope.matrix) {
+    const block = document.createElement('div');
+    block.className = 'plan-block';
+    block.append(heading('h4', row.product));
+    for (const [label, text] of [['Must ship', row.must], ['Later', row.later], ['Not supported', row.notSupported]]) {
+      const line = document.createElement('p');
+      const strong = document.createElement('b');
+      strong.textContent = label + ': ';
+      line.append(strong, text);
+      block.append(line);
+    }
+    root.append(block);
+  }
+
+  root.append(heading('h3', 'Action boundaries'));
+  const bounds = document.createElement('dl');
+  bounds.className = 'plan-dl';
+  for (const row of scope.boundaries) {
+    const dt = document.createElement('dt');
+    dt.textContent = row.class;
+    const dd = document.createElement('dd');
+    dd.textContent = row.items;
+    bounds.append(dt, dd);
+  }
+  root.append(bounds);
+
+  root.append(heading('h3', 'Stack and ownership'));
+  const stack = document.createElement('ul');
+  stack.className = 'plan-list';
+  for (const row of scope.stack) {
+    const item = document.createElement('li');
+    item.textContent = row.layer + ' — ' + row.choice + ' Owner: ' + row.owner + '. Fallback: ' + row.fallback;
+    stack.append(item);
+  }
+  root.append(stack);
+
+  root.append(heading('h3', 'Targets'));
+  const targets = document.createElement('ul');
+  targets.className = 'plan-list';
+  for (const row of scope.targets) {
+    const item = document.createElement('li');
+    item.textContent = row.name + ': ' + row.value;
+    targets.append(item);
+  }
+  root.append(targets);
+
+  root.append(heading('h3', 'Data that may leave the workspace'));
+  for (const row of scope.data) {
+    const block = document.createElement('div');
+    block.className = 'plan-block';
+    block.append(heading('h4', row.path));
+    const leaves = document.createElement('p');
+    leaves.textContent = 'Leaves: ' + row.leaves;
+    const retain = document.createElement('p');
+    retain.textContent = 'Retain: ' + row.retain;
+    block.append(leaves, retain);
+    root.append(block);
+  }
+
+  root.append(heading('h3', 'Delivery and rollback'));
+  for (const text of [scope.delivery.environments, scope.delivery.protection, scope.delivery.rollback, scope.delivery.pilot, scope.delivery.incident]) {
+    const line = document.createElement('p');
+    line.textContent = text;
+    root.append(line);
+  }
+
+  const link = document.createElement('a');
+  link.className = 'text-button';
+  link.href = 'checklist.html';
+  link.textContent = 'Open the build checklist';
+  const chevron = document.createElement('span');
+  chevron.setAttribute('aria-hidden', 'true');
+  chevron.textContent = '→';
+  link.append(chevron);
+  root.append(link);
 }
 
 const form = byId('command-form');
@@ -159,7 +286,6 @@ const localExamples = [
 ];
 let localModel = null;
 let activeRun = null;
-let completed = 0;
 
 for (const button of quickCommands) {
   button.addEventListener('click', () => {
@@ -266,6 +392,7 @@ function finishRun(run, result, detailText) {
     return;
   }
   byId('task-count').textContent = String(++completed);
+  writeRecords(activity, completed);
   if (run.model) {
     byId('answer-source').textContent = 'Response from ' + run.model.id;
     byId('answer-text').textContent = detailText;
@@ -306,9 +433,14 @@ function enableVoiceControl() {
   function handleSpeech(spoken) {
     const words = spoken.trim().replace(/\s+/g, ' ');
     const intent = words.toLowerCase().replace(/[.!?]+$/, '');
-    const route = /^(?:open|show|go to) (?:the )?(overview|(?:local )?models|connectors|devices|activity)$/.exec(intent);
+    const route = /^(?:open|show|go to) (?:the )?(overview|(?:local )?models|connectors|devices|activity|plan|checklist)$/.exec(intent);
     if (route) {
       const name = route[1].replace('local ', '');
+      if (name === 'checklist') {
+        location.href = new URL('checklist.html', document.baseURI).href;
+        report('Opened the build checklist.');
+        return;
+      }
       navigateTo('#' + name);
       report('Opened ' + views[name].title + '.');
       return;

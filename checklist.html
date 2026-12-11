@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark"><title>Goliath | AI Command Center Build Checklist</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+:root{--bg:#0a101b;--surface:#101926;--panel:#141f2f;--line:#27364b;--ink:#eef4fc;--sub:#a9bad0;--cyan:#79eadf;--purple:#c6b6ff;--amber:#ffd18b;--radius:17px;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:var(--bg);color-scheme:dark}
+*{box-sizing:border-box}body{margin:0}button,input,select,textarea{font:inherit}button,select{cursor:pointer}a{color:var(--cyan);text-underline-offset:3px}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}h1,h2,h3,p{margin:0}button,input,select,textarea{min-width:0}
+.wrap{max-width:1240px;margin:auto;padding:0 26px}.mast{border-bottom:1px solid var(--line);font-size:.8rem;font-weight:800;letter-spacing:.12em}.mast .wrap{min-height:62px;display:flex;align-items:center;justify-content:space-between;gap:15px}.brand{display:flex;align-items:center;gap:10px}.mark{display:grid;place-items:center;width:30px;height:30px;border:1px solid #4fa499;border-radius:8px;color:var(--cyan);font-size:1rem}.edition,.muted{color:var(--sub)}.edition{font-size:.69rem}
+.hero{border-bottom:1px solid var(--line);background:radial-gradient(ellipse at 91% 15%,#243052,transparent 47%),radial-gradient(ellipse at 25% 0%,#113036,transparent 52%),var(--bg);padding:50px 0 29px}.eyebrow{color:var(--cyan);font-size:.74rem;text-transform:uppercase;font-weight:850;letter-spacing:.17em;margin-bottom:12px}.hero h1{font-size:clamp(2.55rem,7.1vw,5.65rem);letter-spacing:-.071em;line-height:.98;max-width:880px}.hero h1 span{color:var(--cyan)}.deck{margin-top:19px;max-width:700px;color:#bdcbe0;font-size:clamp(.98rem,2vw,1.15rem);line-height:1.65}.flow{margin-top:22px;display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:#a9bad0;font-size:.76rem}.flow span{background:#111c2d;border:1px solid #304058;border-radius:6px;padding:5px 9px;color:#d3dff1}.flow .arrow{background:none;border:0;padding:0 2px;color:#7f98b3}
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin-top:27px}.metric{padding:12px 14px;border:1px solid #304056;background:#0d1725d6;border-radius:13px}.metric strong{display:block;font-size:1.45rem;line-height:1.15;letter-spacing:-.04em}.metric span{font-size:.76rem;color:var(--sub)}.metric:first-child strong{color:var(--cyan)}.metric:nth-child(3) strong{color:var(--amber)}
+main.wrap{padding-top:23px;padding-bottom:56px}.frame{display:grid;grid-template-columns:235px minmax(0,1fr);gap:19px}.sidebar{align-self:start;position:sticky;top:14px;display:grid;gap:13px}.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:15px}.sidebar h2{font-size:.8rem;letter-spacing:.07em;text-transform:uppercase;margin-bottom:11px}.nav{display:grid;gap:3px}.nav a{text-decoration:none;color:#dae6f6;font-weight:640;font-size:.79rem;padding:7px 5px;border-radius:7px;display:flex;gap:7px;align-items:start}.nav a:hover{background:var(--panel)}.nav .idx{color:var(--cyan);font-variant-numeric:tabular-nums}.nav small{margin-left:auto;color:var(--sub);font-variant-numeric:tabular-nums}.sidebar p{font-size:.8rem;line-height:1.55;color:var(--sub)}
+.how{margin-bottom:15px;display:grid;gap:9px}.how h2{font-size:1rem}.how p{font-size:.88rem;line-height:1.58;color:var(--sub)}.caps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:2px 0}.caps p{border-left:2px solid #457b80;padding:6px 8px;background:#121e2e}.caps b{color:var(--ink)}.toolbar{display:flex;gap:8px;align-items:end;flex-wrap:wrap;margin-bottom:10px}.control{display:grid;gap:4px;min-width:110px}.control:first-child{flex:1 1 230px}.control label,.note-label{font-weight:700;font-size:.76rem;color:var(--sub)}input[type="search"],select,textarea{border:1px solid #3a4c66;background:#0d1726;color:var(--ink);border-radius:8px;padding:8px 10px;width:100%;min-height:42px}button,.btn{min-height:38px;border:1px solid #3b506b;background:#17263a;color:var(--ink);border-radius:9px;padding:7px 11px;font-size:.8rem;font-weight:750}button:hover,.btn:hover{background:#203754}button.primary{background:#123833;border-color:#477f78;color:#b9fff5}button.primary:hover{background:#205349}.toolbar-tools{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:14px}.small,.meter-caption{font-size:.77rem;color:var(--sub)}#result{margin:0 0 11px}#storeMsg{margin-top:9px}.meter{width:100%;height:7px;accent-color:var(--cyan);color:var(--cyan);border:0;border-radius:100px;overflow:hidden;background:#22324a}.meter::-webkit-progress-bar{background:#22324a}.meter::-webkit-progress-value{background:var(--cyan)}.meter::-moz-progress-bar{background:var(--cyan)}.meter-caption{margin-top:5px}
+.phase{scroll-margin-top:14px;margin:0 0 12px;border:1px solid var(--line);background:var(--surface);border-radius:var(--radius);overflow:hidden}.phase>summary{padding:14px 15px;min-height:58px;display:flex;gap:13px;list-style:none;align-items:center;cursor:pointer}.phase>summary::-webkit-details-marker,.task summary::-webkit-details-marker{display:none}.phase>summary:hover{background:#152032}.phase>summary .chev{margin-left:auto;color:var(--sub);font-size:1.05rem}.phase[open]>summary .chev,.task[open] .down{transform:rotate(180deg)}.phase-title{font-size:1.04rem;font-weight:820;line-height:1.25;display:block}.phase-kicker{font-size:.72rem;color:var(--sub);display:block;margin-top:2px}.step{background:#142f37;border:1px solid #315861;color:var(--cyan);font:750 .78rem ui-monospace,monospace;padding:7px;border-radius:8px}.phase-count{margin-left:auto;white-space:nowrap;color:#b9ccdf;font-size:.73rem}.phase>summary .chev{margin-left:0}.gate{padding:9px 15px;margin:0 0 2px;background:#142237;border-top:1px solid #2b3c55;color:#c5d7ee;font-size:.83rem;line-height:1.45}.gate b{color:var(--cyan)}.task{border-top:1px solid #233246}.task summary{list-style:none;display:flex;align-items:center;gap:6px;min-width:0;cursor:pointer}.task summary:hover{color:#a8fff3}.task .row{display:grid;grid-template-columns:23px minmax(0,1fr) 126px;align-items:center;gap:10px;padding:9px 14px}.task .row>.task-label{grid-column:2}.task-title{font-size:.88rem;font-weight:710;line-height:1.34;overflow-wrap:anywhere}.task-check{width:18px;height:18px;accent-color:var(--cyan);cursor:pointer}.task-check:checked+div .task-title{color:#b5e6de}.tag{display:inline-block;color:#d5e1f1;font-size:.63rem;background:#213249;border-radius:5px;padding:2px 5px;margin-right:5px;white-space:nowrap}.tag[data-tier="Core"]{color:var(--cyan);background:#173630}.tag[data-tier="Parity"]{color:var(--purple);background:#2e2b49}.status{font-size:.72rem;min-height:34px;padding:6px 5px}.task[data-status="Blocked"] .status{color:var(--amber);border-color:#856538}.task .task-body{padding:1px 15px 13px 47px;color:#b7c8dd;font-size:.86rem;line-height:1.56}.task-body textarea{display:block;resize:vertical;min-height:52px;margin-top:4px}.task-body .note-label{display:block;margin-top:9px}.down{color:#a0b3ce;font-size:.7rem;margin-left:3px}.release{border-color:#3b666e;background:linear-gradient(130deg,#102730,#101926 60%)}.release .eyebrow{margin-bottom:0;color:var(--cyan);font-size:.7rem}.tools-end{margin-top:18px}.sources ul{padding-left:20px;margin:9px 0 0;line-height:1.7;color:#b1c2d6;font-size:.85rem}.sources summary{cursor:pointer;font-weight:740}.empty{padding:15px;border:1px dashed var(--line);border-radius:12px;color:var(--sub)}[hidden]{display:none!important}
+@media(max-width:830px){.wrap{padding-left:17px;padding-right:17px}.frame{grid-template-columns:minmax(0,1fr)}.sidebar{position:static}.sidebar .card:nth-child(2){display:none}.nav{grid-template-columns:repeat(2,minmax(0,1fr))}.nav a{padding:7px 4px}.hero{padding-top:34px}.flow{gap:5px}.phase>summary{gap:8px}}
+@media(max-width:485px){.wrap{padding-left:12px;padding-right:12px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.caps{grid-template-columns:1fr}.task .row{grid-template-columns:21px minmax(0,1fr) 98px;gap:5px;padding-left:9px;padding-right:8px}.task .task-body{padding-left:34px}.phase-count{font-size:.67rem}.phase-title{font-size:.96rem}.mast .wrap{min-height:52px}}
+@media print{:root{color-scheme:light;background:white;color:#172238}.mast,.sidebar,.toolbar,.toolbar-tools,#result,#storeMsg,.flow{display:none!important}.hero,.metric,.card,.phase,.gate,.caps p{background:white;border-color:#aeb9c7;color:#172238}.hero h1 span,.eyebrow,.gate b,.caps b,.deck,.how p,.muted,.task .task-body,.phase-count,.phase-kicker,.metric span,.metric strong,.sources ul,.step{color:#172238}.hero{padding:12px 0}.hero h1{font-size:36px}.frame{display:block}.wrap{max-width:none;padding:0}.task{break-inside:avoid}.task .row{padding:4px 10px}.status,textarea{color:#172238;background:white;border-color:#b3bcc7}.phase{border-radius:0}a{color:#172238}}
+</style>
+</head>
+<body>
+<header class="mast"><div class="wrap"><div class="brand"><span class="mark" aria-hidden="true">⌘</span> OPERATOR BUILD PLAN</div><div class="edition"><a href="index.html">Command center</a> · 02 / GOLIATH FRONTEND</div></div></header>
+<section class="hero"><div class="wrap">
+<p class="eyebrow">Product roadmap · Engineering · Launch</p>
+<h1>AI Command <span>Center</span></h1>
+<p class="deck">Build one workspace for Claude-style assistance, Cursor-style coding, Grok-style live research, app connections, and supervised device control.</p>
+<p class="flow" aria-label="Recommended architecture"><span>Web &amp; native clients</span><span class="arrow" aria-hidden="true">→</span><span>Identity &amp; policy</span><span class="arrow" aria-hidden="true">→</span><span>Model / job runtime</span><span class="arrow" aria-hidden="true">→</span><span>Apps &amp; approved devices</span></p>
+<div class="metrics" aria-label="Checklist progress"><div class="metric"><strong id="pct">0%</strong><span>Overall complete</span></div><div class="metric"><strong id="done">0</strong><span>Verified tasks</span></div><div class="metric"><strong id="blocked">0</strong><span>Blocked tasks</span></div><div class="metric"><strong id="core">0</strong><span>Core tasks remaining</span></div></div>
+</div></section>
+<main class="wrap"><div class="frame">
+<aside class="sidebar"><section class="card"><h2>11 build phases</h2><nav id="nav" class="nav" aria-label="Build phases"></nav></section><section class="card"><h2>Overall progress</h2><progress id="meter" class="meter" value="0" max="100" aria-label="Checklist completion"></progress><p id="meterCaption" class="meter-caption"></p></section></aside>
+<div>
+<section class="card how release" aria-labelledby="goliath-current">
+<p class="eyebrow">Goliath · Frontend baseline · Dec 11, 2026</p>
+<h2 id="goliath-current">Start by testing what’s already live</h2>
+<div class="caps">
+<p><b>Dashboard:</b> Neural visualization, responsive workspaces, and command simulation.</p>
+<p><b>Voice:</b> Push-to-talk shortcuts and prompt dictation. Real microphone behavior depends on the browser.</p>
+<p><b>Local models:</b> Text chat with Ollama and OpenAI-compatible servers, including LM Studio.</p>
+<p><b>GitHub:</b> Collapsible repository and recent-commit browsing. Read-only by design.</p>
+</div>
+<p>These are published frontend capabilities, not completed build checks. Real write-enabled app actions, MCP tools, durable runs, and PC/phone control still need wiring and verification.</p>
+<p><a href="#phase-11" id="jump-goliath">Open the Goliath frontend checklist ↓</a> · <a href="https://machine10101-vibes.github.io/Goliath/">Live dashboard</a> · <a href="https://github.com/machine10101-vibes/Goliath/actions/runs/48749769508">Publishing status</a></p>
+</section>
+<section class="card how" aria-labelledby="how"><h2 id="how">Start narrow. Prove the full loop.</h2><p>Start with one model, one repo, one connected app, and one supervised Windows workflow. Build in phase order; Phase 07 and 08 can start after identity and tool policy are in place. <b>Core</b> is the first working slice, <b>Beta</b> makes it ready for real users, and <b>Parity</b> expands the verified coverage.</p>
+<div class="caps"><p><b>Windows &amp; macOS:</b> A signed companion can operate supported apps in a consented session. Protected screens and elevated actions need user handoff.</p><p><b>Android &amp; iOS:</b> Build app integrations and guided flows. Unrestricted PC-style control is not a realistic app-store promise. <a href="#references">Platform docs</a></p></div>
+<p>Check a task only after its acceptance condition passes. Open any task to record an owner, blocker, or test link. This is a build tracker, not a device-control app.</p></section>
+<section aria-label="Checklist controls">
+<div class="toolbar"><div class="control"><label for="search">Search tasks</label><input id="search" type="search" placeholder="Try OAuth, Android, or draft PR"></div><div class="control"><label for="tier">Scope</label><select id="tier"><option value="">All scopes</option><option>Core</option><option>Beta</option><option>Parity</option></select></div><div class="control"><label for="filterStatus">Status</label><select id="filterStatus"><option value="">All statuses</option><option value="Incomplete">Not complete</option><option>Not started</option><option>In progress</option><option>Blocked</option><option>Verified</option></select></div></div>
+<div class="toolbar-tools"><button type="button" class="primary" id="next">Next open task</button><button type="button" id="expand">Expand phases</button><button type="button" id="export">Export backup</button><button type="button" id="import">Import backup</button><button type="button" id="print">Print</button><input id="importFile" type="file" accept=".json,application/json" hidden></div>
+<p class="small" id="result" aria-live="polite"></p>
+</section>
+<div id="empty" class="empty" hidden>No tasks match these filters.</div>
+<div id="phases"></div>
+<noscript><p class="card">Open this HTML file in a browser with JavaScript enabled to use the checklist.</p></noscript>
+<section class="card tools-end"><details class="sources" id="references"><summary>Official references and platform constraints</summary><ul>
+<li>Goliath release evidence: <a href="https://github.com/machine10101-vibes/Goliath/pull/2">Dashboard polish</a> · <a href="https://github.com/machine10101-vibes/Goliath/pull/6">Voice</a> · <a href="https://github.com/machine10101-vibes/Goliath/pull/7">Local models</a> · <a href="https://github.com/machine10101-vibes/Goliath/pull/8">GitHub browsing</a></li>
+<li><a href="https://platform.claude.com/docs/en/agents-and-tools/tool-use/computer-use-tool">Claude: computer use and tool execution</a></li>
+<li><a href="https://cursor.com/blog/agent-best-practices">Cursor: coding agents, context and review</a> · <a href="https://cursor.com/blog/agent-computer-use">Cloud agent workflows</a></li>
+<li><a href="https://docs.x.ai/developers/pricing">xAI: Grok tool availability and pricing</a></li>
+<li><a href="https://modelcontextprotocol.io/specification/">Model Context Protocol specification</a></li>
+<li><a href="https://learn.microsoft.com/en-us/windows/win32/winauto/uiauto-uiautomationoverview">Microsoft: Windows UI Automation</a> · <a href="https://learn.microsoft.com/en-us/dotnet/framework/ui-automation/ui-automation-security-overview">Windows UI security boundaries</a></li>
+<li><a href="https://developer.apple.com/documentation/ScreenCaptureKit">Apple: ScreenCaptureKit</a> · <a href="https://developer.apple.com/documentation/applicationservices/1459186-axisprocesstrustedwithoptions">macOS Accessibility trust</a> · <a href="https://developer.apple.com/documentation/appintents">App Intents</a></li>
+<li><a href="https://developer.android.com/media/grow/media-projection">Android: MediaProjection consent</a> · <a href="https://support.google.com/googleplay/android-developer/answer/10964491?hl=en">Google Play: AccessibilityService restrictions</a></li>
+</ul></details><p id="storeMsg" class="small" role="status"></p></section>
+</div></div></main>
+<script id="taskData" type="application/json">
+[["01", "Define what “done” means", "Scope and decisions", "A user approves the scope, reference workflows, and release thresholds.", [["Core", "Inventory the three reference products", "Make a matrix of Claude-style assistant work, Cursor-style coding, and Grok-style live research. Mark each workflow Must ship, Later, or Not supported; note paid API, data and platform limits."], ["Core", "Pick a launch user and three jobs", "Write three end-to-end scripts a future user can repeat: research with sources, change an owned repo, and produce a shareable artifact."], ["Core", "Set explicit action boundaries", "Define which actions are read-only, reversible, or require confirmation. Include production deploys, sends, public posts, external writes, deletes and costs."], ["Core", "Choose the first stack and ownership", "Pick a web UI, typed backend, relational DB, object storage, job runner and isolated worker. Write one architecture decision per dependency, with an owner and fallback."], ["Core", "Set measurable targets", "Record suggested starting targets: ≥90% on a representative workflow set, zero critical permission leaks, p95 first token ≤3 s for short chat on the reference setup, and a per-run cost cap. Tune and freeze targets before beta."], ["Core", "Map data and decide what not to retain", "For each model, tool, connector and storage path, record what leaves the workspace, retention/deletion policy, consent and whether browser or model access is allowed."], ["Core", "Create a delivery and rollback plan", "Prepare dev/staging/prod, branch protection, release owners, issue triage, rollback triggers and a named pilot group. No production actions for the first demo."]]], ["02", "Build the platform", "Identity, data & infrastructure", "Two isolated users can sign in, work, and recover state after refresh.", [["Core", "Bootstrap app and CI", "Set up type checks, unit tests, migrations, a smoke test and a preview deployment on each PR; promote the same tested artifact."], ["Core", "Build accounts and workspaces", "Support login, session expiry/revocation, roles and workspace switching. User A must not read B’s threads, files, jobs or run traces."], ["Core", "Model the core records", "Persist workspaces, projects, threads, messages, source refs, files, runs, steps, approvals and usage. Exercise migration from empty and previous schema."], ["Core", "Secure file uploads and downloads", "Set size/type limits, scan uploads, store under tenant ownership and gate downloads with short-lived URLs. Block oversize, unsafe and cross-tenant fixtures."], ["Core", "Implement durable run events", "Use ordered IDs and resumable streaming. Reload midway and recover one final answer without duplicate text or tool writes."], ["Core", "Add metrics and secret storage", "Vault keys, redact credentials from traces and attach run IDs to events. Prove an injected test secret never appears in UI, logs, or exports."], ["Core", "Add backups and restore drills", "Restore a known staging workspace into an isolated environment. Validate record counts, artifact links, run history and acceptable RPO/RTO."]]], ["03", "Core assistant and model router", "Claude-style knowledge work", "A streamed, grounded answer and saved artifact survive reload and provider failure.", [["Core", "Build a unified model adapter", "Normalize messages, attachments, tool calls, usage and errors. Create a capability registry and test unsupported features explicitly."], ["Core", "Integrate the first model", "Stream text, show stop/retry and preserve partial answers. Handle timeout, rate limit, abuse refusal and canceled runs without charging twice where preventable."], ["Beta", "Add Anthropic, xAI and optional third-provider routes", "Pick models by job, tool support, permission, latency and price. Fail over only to approved providers without loosening privacy or duplicating tool actions."], ["Core", "Build chat and projects", "Support conversation history, edit/regenerate, branches, project instructions and per-run context. Keep branch history and correctly layer instructions."], ["Core", "Add file and image analysis", "Index readable PDFs/text, parse spreadsheets and accept screenshots; preserve page, row or image sources. Test scanned files, missing pages and unsupported formats."], ["Beta", "Add workspace knowledge and memory", "Use keyword plus optional semantic retrieval, freshness, scoped memory controls and deletion. Test relevance, source attribution and revoked access."], ["Beta", "Add artifacts and exports", "Create editable HTML, Markdown, code and data outputs; preview isolated from user sessions, version revisions and download files. Add richer document exports by demand."], ["Parity", "Add voice and richer media", "Implement microphone permission, transcript and interrupt, and optional image generation/editing with approved APIs. Test files, captions, cost and opt-out."]]], ["04", "Tool runtime & durable agents", "Controlled actions, approvals & automation", "A job can use an authorized tool, stop for consent, resume and survive a worker restart.", [["Core", "Create a typed tool registry", "Describe schemas, scopes, tenant resource IDs, timeouts, risk levels and outputs. Reject malformed inputs and unregistered tools before execution."], ["Core", "Put policy outside the model", "Enforce identity, resource ownership and allowlists on every tool call, independent of prompt text. Test denial when a model asks to override a scope."], ["Core", "Introduce a tool approval screen", "Show tool, destination, exact changes and consequence. Bind approval to the exact action and inputs; invalidate on change or expiry."], ["Core", "Build a bounded agent loop", "Implement plan → act → observe → verify with budget, cancellation, deadlines and step caps. Persist each step and stop when blocked rather than guessing."], ["Beta", "Implement job supervision", "Queue, lease, heartbeat, retry and resume tasks. Use idempotency keys and reconcile uncertain writes before retry; surface dead-letter work."], ["Beta", "Add connector auth and MCP", "Use per-user, least-privilege OAuth and short-lived scoped credentials; trust only vetted servers. Display granted scopes and revoke access in one place."], ["Beta", "Handle untrusted tool content", "Treat documents, pages and tool results as data. Run controlled tests proving embedded instructions cannot launch tools, transfer secrets or change permissions."], ["Parity", "Add schedules, triggers and worker coordination", "Add event verification, dedup, run cutoffs, human pauses and progress updates. Split independent jobs only when useful and restrict each worker’s tools and workspace."]]], ["05", "Coding workspace", "Cursor-style code work", "A disposable owned repo goes from issue to reviewed patch, green tests and draft PR.", [["Core", "Build repo onboarding", "Install Git provider integration with selected repos only. Clone to isolated workers using expiring credentials; never mount the user’s machine by default."], ["Core", "Create code context and search", "Combine structured tree, symbol/definition lookup, text search and optional indexing. Respect ignore rules, generated folders and private boundaries."], ["Core", "Implement scoped editing and diff review", "Read files, apply exact patches, show per-file or per-hunk diff, accept/reject and undo. Never overwrite concurrent changes or uncommitted work silently."], ["Core", "Run builds and tests safely", "Use private ephemeral runners, explicit egress/dependency rules and no ambient production secrets. Return command, exit code, test evidence, and artifacts."], ["Beta", "Support task branches and draft PRs", "Create one branch/worktree per job, guard protected branches and require approval before external writes. Include summary, tests and known gaps in the PR."], ["Beta", "Implement coding review and fix loops", "Review the diff for regressions and defensive security, tie findings to file/line, prioritize changes and rerun targeted checks after edits."], ["Beta", "Add project rules and reusable commands", "Read approved repo instructions and task presets as project context, not a permission grant. Surface conflicts and never run downloaded setup blindly."], ["Parity", "Build editor and CLI surfaces", "Implement inline completions, chat edits, diagnostics, multi-file review, shortcuts and a CLI/IDE extension. Track acceptance, typing latency and undo reliability."], ["Parity", "Add cloud handoff and browser verification", "Resume a background run from mobile/web, capture staging screenshots/tests and hand work back to the editor with reproducible checkout and evidence."]]], ["06", "Live research & bot surfaces", "Grok-style answers with sources", "A fresh research brief cites sources and an added chat surface respects read/write permissions.", [["Core", "Implement sourced web research", "Search, fetch and rank results; cite specific URLs tied to claims. Test freshness, conflicting evidence, no reliable results and safe fetch limits."], ["Beta", "Add live X research via authorized APIs", "Support recent search, date/author filtering, post links and timestamps where your access tier allows. Handle deleted, private and rate-limited content honestly."], ["Beta", "Build a reusable research brief", "Separate facts, inference, uncertainty and next steps. Test that source links open, support the claim and preserve the item’s date."], ["Beta", "Add sandboxed analysis", "Run bounded code against explicitly provided files to return charts and tables. No network or workspace credentials by default; isolate artifacts."], ["Beta", "Add one bot surface first", "Start with a chosen surface (for example Slack or Discord). Verify request signatures; enforce workspace/channel mapping, mention handling and private replies."], ["Parity", "Add additional surfaces and alerting", "Extend to other approved channels, scheduled digests or watchlists with opt-in, quiet hours, deduplication and unsubscribe. Require approval for outbound posting."], ["Parity", "Add supervised browser/computer use", "Use isolated browser sessions on approved sites, with tool scope, per-action review for sensitive changes, visible status, takeover and stop. Do not bypass access gates."]]], ["07", "Connect real apps", "Connector hub & permissions", "Three apps connect independently, perform approved actions, and stop on revocation.", [["Core", "Design the app connection catalog", "Show provider, account, workspace, scopes, read/write coverage, health, last sync and Disconnect. Start with one owned app fixture, GitHub, and one email/calendar or files provider."], ["Core", "Connect accounts through official authorization", "Use provider OAuth, verified callbacks, state and PKCE where applicable, and a server-side token vault. Verify account switching, refresh, revocation and wrong-workspace denial."], ["Core", "Publish a per-app capability sheet", "Classify each action as read, draft, write with approval, or unsupported. Make read actions available before writes. Check platform review, permitted scopes and paid API limits."], ["Core", "Define a small common connector contract", "Normalize entities, pagination, errors and permissions while keeping native fields. Log action IDs, not message bodies; do not fetch records beyond scope."], ["Beta", "Connect first work workflows", "Test: find a document with a source link, draft a message without sending, propose a meeting, and prepare a GitHub draft PR. Verify approvals name the exact destination and payload."], ["Beta", "Add sync and event delivery", "Verify webhook signature/time, reject replays, retry within limits and provide periodic reconciliation. Test provider outage, refresh, lost events and revoked credentials."], ["Beta", "Add custom apps and MCP discovery", "Onboard a vetted internal API or MCP server. Register explicit tools and schemas; quarantine newly appeared permissions until reviewed. Cross-tenant tool calls must fail."], ["Parity", "Expand by supported action, not app count", "Prioritize browser apps, communications, storage, project management and enterprise apps from real requests. Prefer official APIs; fall back to supervised UI only when supported and allowed."]]], ["08", "Operate approved devices", "Windows, macOS, Android & iOS", "A user can pair, supervise, pause, take over and revoke; unsupported actions stop cleanly.", [["Core", "Define a capability grid per OS", "Map files, browser tabs, app launching, visible UI input, screen viewing, voice and background/restricted actions. Mark supported, guided only, or unavailable. Start with supervised Windows control."], ["Core", "Build a consent-first device pairing flow", "Install a signed companion where supported; pair with an expiring one-time code and device identity. Use encrypted sessions, per-device scopes and revocation. No connection without the owner’s consent."], ["Core", "Implement a visible supervision layer", "Show active session, app/window target and device. Include pause, take over, stop and local kill switch. Test that stop cancels pending work and reconnect never silently resumes actions."], ["Core", "Create the observe → act → verify loop", "Use browser DOM or OS accessibility selectors before image coordinates. Re-check window, focus and expected state after each action. Stop on uncertainty, stale view, wrong window or OS lock."], ["Core", "Implement a Windows companion", "Use supported Windows UI Automation for approved apps, scoped file access and permitted input. Test opening an app, editing a scratch document, saving it and handing back control. Leave UAC, unlock and protected prompts to the user."], ["Beta", "Implement a macOS companion", "Use OS-approved Accessibility authorization and app/window-scoped screen capture; sign and notarize the app where applicable. Test denial, approval, revocation, app switching and a complete scratch workflow."], ["Beta", "Build Android guided operation", "Use app intents, deep links, first-party app screens and optional consented screen sharing. Test per-session MediaProjection consent and stop on revocation. Do not use Google Play AccessibilityService for autonomous AI control."], ["Beta", "Build iPhone/iPad guided operation", "Use App Intents, Shortcuts, supported integrations and user handoff. Test a two-app Shortcut using actions each exposes. Do not promise unrestricted background or cross-app tapping."], ["Beta", "Gate sensitive device actions", "Hand off login, passwords, MFA, secure prompts and payments to the user. Confirm exact sends, deletions and external writes. Mask secure fields and avoid retaining screen recordings by default."], ["Beta", "Test loss, drift and remote recovery", "Try disconnect, device lock, permission revocation, resolution/orientation change and focus theft on owned test devices. Verify no double typing, hidden background actions or input into a wrong app."], ["Parity", "Expand device coverage from a test matrix", "Run the same supported flows on physical Windows/macOS devices, Android and iPhone, across two versions when available. Document unsupported apps and OS limits in the product."], ["Beta", "Cover everyday PC workflows", "Test approved browser tabs, a local file rename/move, clipboard handoff, multi-monitor window selection, and a download into a chosen folder. Never inspect unrelated folders or windows."], ["Parity", "Add cross-device handoff", "Start a permitted job from a phone, approve it on the paired PC, and return the result to the phone. Ensure the device and action remain visible, and explicit consent is required when switching control."]]], ["09", "Make the command center usable", "Operator experience", "A new user can launch, steer, inspect and stop a run on phone and desktop.", [["Core", "Build a fast command palette", "Offer searchable actions with active workspace, keyboard navigation, clear selected resources and predictable cancel behavior."], ["Core", "Show the run timeline", "Display plan, steps, source links, tool results and approvals. Distinguish waiting, running, blocked, failed, canceled and verified success."], ["Core", "Make permissions legible", "Show scopes, approved destinations, budget and credentials status without exposing values. Offer revoke, disable connector and stop-run controls."], ["Beta", "Build usage and cost views", "Attribute model and tool usage per workspace and run; define alerts, hard caps and usage export. Verify caps stop continued calls and the user sees why."], ["Beta", "Add accessibility and mobile polish", "Verify keyboard traversal, screen readers, reduced motion, contrast, 390px layouts and mobile approvals. Ensure focus returns after dialogs."], ["Parity", "Add reusable operator workflows", "Save prompt/tool presets, recipes, templates and run comparisons. Test staging vs production guards and avoid silent permissions changes when cloning."]]], ["10", "Prove it before launch", "Security, quality & operations", "Pilot release passes recorded acceptance tests, and rollback is rehearsed.", [["Core", "Freeze a golden test set", "Run fixed research, repo and artifact flows end to end, including refusal, cancellations, rejected approvals, no-result and artifact download."], ["Core", "Test security and privacy boundaries", "Cover permission isolation, malicious documents, unsafe URLs, expired grants, connector revocation, sandbox limits and artifact preview isolation with controlled fixtures."], ["Core", "Test real failure recovery", "Simulate model 429/timeout, worker crash, duplicate webhooks, dropped streams and interrupted approvals. Verify no duplicate mutations and consistent status."], ["Beta", "Run capacity, latency and cost checks", "Use representative staging workloads; record p50/p95 timings, max concurrent runs, worst-case budget and alert thresholds. Verify backpressure and graceful degradation."], ["Beta", "Test data export/deletion and restore", "Prove exports stay tenant-scoped; delete a test account and confirm retention behavior across DB, files, retrieval index and jobs."], ["Beta", "Ship dashboards and on-call runbooks", "Monitor task success, tool failures, provider health, queue age, latency and costs. Drill pause writes, stop jobs and roll back."], ["Beta", "Run an invited pilot", "Get representative users through the core flows on desktop/mobile. Record completion, blockers and evidence; resolve severity-one issues before expansion."], ["Beta", "Release in stages", "Ship internal → invited beta → gradual rollout. Check smoke tests and telemetry at each stage; confirm rollbacks, feature flags and incident contacts."], ["Parity", "Sign off each feature row independently", "Mark verified workflow, partial, or unsupported on the parity matrix. Recheck provider and platform availability; don’t claim parity without repeatable proof."]]], ["11", "Goliath frontend release", "Live dashboard · Voice · Local models · GitHub", "Verify the released features on your devices, then convert simulated or read-only panels into approved real workflows.", [["Core", "Smoke-test the published dashboard", "Open the Goliath Pages URL on desktop and phone. Verify Overview, Models, Connectors, Devices and Activity direct links, reload, and browser Back/Forward. No missing assets under /Goliath/."], ["Core", "Check the high-DPI neural visualization", "Verify the neural core renders and reacts during demo runs. Test pointer and keyboard orbit, pause/reset, reduced motion, and canvas fallback. Confirm command controls stay directly below the visualization on a narrow phone."], ["Core", "Verify typed commands and Activity", "Run, cancel, and review the complete output of a simulated command. Try blank input and HTML-like text. Simulation must be visibly labeled; it must not call a real app, model, or device."], ["Core", "Verify push-to-talk voice shortcuts", "Use a real microphone: say “Open models,” dictate an ordinary draft, say “Run” plus a prompt, then say “Stop.” Confirm a single utterance does not submit twice, canceled or late speech is ignored, and the service privacy notice is visible."], ["Core", "Test permission and no-voice fallbacks", "Deny the microphone, simulate service unavailability, and try an unsupported browser. Check that the error is clear and typing still works. The release’s automated speech tests do not prove real-device recognition."], ["Core", "Verify Ollama discovery and local chat", "On your own PC, run Ollama with the Goliath origin allowed. In Models, use Find models, pick a downloaded chat model, run a typed prompt and check the reply comes from your server. Abort a pending run; Disconnect should return to labeled simulation."], ["Core", "Verify OpenAI-compatible local servers", "Repeat discovery and a text response with LM Studio or another OpenAI-compatible server, including optional token authentication. Test invalid URL/token, CORS or local network denial, and timeout. Confirm tokens are not saved or logged."], ["Beta", "Test phone-to-PC model access", "On a trusted private network, try Goliath on your phone pointing to your model host’s approved private address. The phone’s loopback refers to the phone, not the PC. Test allowed and denied browser access; do not expose the endpoint to the public internet."], ["Core", "Verify the compact GitHub repo dropdown", "In Overview and Connectors, start collapsed, open on demand, then expand one repo to see recent default-branch commits. Verify newest pushes first, links to GitHub, exclusive expansion, refresh, pagination and readable phone layout."], ["Core", "Verify GitHub account and visibility controls", "Check the public username view and rate-limit or empty states. If testing a private repo you own, use a fine-grained read-only token limited to that repo. Verify Return to public view and reload clear private session access. GitHub browsing must not modify repos."], ["Beta", "Unify typed and voice requests through the same policy", "Keep direct voice navigation for harmless UI actions. Before any future voice command writes to an app or controls a device, display the exact action and request confirmation. Exercise Stop for both local inference and a queued action."], ["Beta", "Choose the path from local chat to tool actions", "Keep local models, simulation and hosted models visibly distinct. Route tool-capable models through the typed tool registry, tenant policy and approval gate. Local chat replies alone do not mean cloud apps, MCP, or device actions are connected."], ["Beta", "Wire Connectors to a real first integration", "Keep the GitHub viewer deliberately read-only. Build a separate least-privilege OAuth/MCP-backed connector for one approved workflow; verify scope, revoke, and approval behavior before enabling external writes."], ["Beta", "Wire Devices to the Windows companion", "Replace device demos only when pairing, visible session, scoped input, owner takeover and remote stop are real and tested. Keep Android and iOS guided flows as separate OS-limited tracks."], ["Beta", "Add real run traces to Activity", "Separate simulated events from real chat, connector and device jobs. Show durable progress, outcomes, approvals and redacted errors across reload. Verify the real run can be canceled from either surface."], ["Beta", "Close the release acceptance loop", "Record date, devices, deploy link, screenshots or trace, and owner sign-off. Before beta, demonstrate one voice-to-local-reply run, one read-only GitHub browse, one approved connector action, and one supervised device task."]]]]
+</script>
+<script>
+
+'use strict';
+const $=id=>document.getElementById(id);
+const key='ai-command-center-checklist.v1';
+const statuses=['Not started','In progress','Blocked','Verified'];
+const phases=JSON.parse($('taskData').textContent);
+const items=phases.flatMap(([num,phase,kicker,gate,list])=>list.map(([tier,title,description],idx)=>({id:num+'.'+String(idx+1).padStart(2,'0'),num,phase,tier,title,description})));
+const ids=new Set(items.map(x=>x.id));
+const byPhase=new Map();
+let state=Object.create(null);
+let storageOK=true;
+function sanitize(input) {
+  if(!input||typeof input!=='object'||Array.isArray(input)) throw Error('Invalid progress data.');
+  const obj=Object.create(null);
+  for(const [id,v] of Object.entries(input)) {
+    if(!ids.has(id)) throw Error('This backup contains tasks from a different checklist.');
+    if(!v||typeof v!=='object'||Array.isArray(v)||!statuses.includes(v.status)||typeof v.note!=='string'||v.note.length>3000) throw Error('Invalid task data in backup.');
+    if(v.status!=='Not started'||v.note) obj[id]={status:v.status,note:v.note};
+  }
+  return obj;
+}
+function stateFor(id){return state[id]||{status:'Not started',note:''};}
+function flash(msg){$('storeMsg').textContent=msg;}
+try{
+  const raw=localStorage.getItem(key);
+  if(raw) state=sanitize(JSON.parse(raw));
+  localStorage.setItem(key,JSON.stringify(state));
+}catch{
+  storageOK=false;
+}
+flash(storageOK?'Progress saves in this browser. Export a backup to move it or keep a copy.':'Browser storage is unavailable. Use Export backup to keep your progress.');
+const rank={'Not started':0,'In progress':1,'Blocked':2,'Verified':3};
+function mergeProgress(base, extra){
+  const out={...base};
+  for(const [id,v] of Object.entries(extra)){
+    const cur=out[id];
+    if(!cur||rank[v.status]>rank[cur.status]||(rank[v.status]===rank[cur.status]&&(v.note||'').length>(cur.note||'').length)) out[id]=v;
+  }
+  return out;
+}
+async function loadPublished(){
+  try{
+    const res=await fetch('checklist-progress.json',{cache:'no-store'});
+    if(!res.ok) return;
+    const parsed=await res.json();
+    if(parsed?.format!=='ai-command-center-checklist'||parsed.version!==1) return;
+    state=mergeProgress(sanitize(parsed.tasks), state);
+    save();
+    refresh();
+    flash(storageOK
+      ? 'Published Goliath progress loaded. Extra checks you make stay in this browser until you Export backup.'
+      : 'Published progress loaded for this session.');
+  }catch{ /* Keep local or empty progress if the published file is missing. */ }
+}
+loadPublished();
+function save(){
+  try{localStorage.setItem(key,JSON.stringify(state));storageOK=true;}
+  catch{storageOK=false;flash('Browser storage is unavailable. Export a backup to keep your progress.');}
+}
+function el(tag,cls,text){
+  const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;
+}
+function setTask(id,change){
+  const next={...stateFor(id),...change};
+  if(next.status==='Not started'&&!next.note)delete state[id];else state[id]=next;
+  save();refresh();
+}
+for(const [num,title,kicker,gate] of phases){
+  const nav=el('a');nav.href='#phase-'+num;nav.append(el('span','idx',num),el('span','',title));const navCount=el('small');nav.append(navCount);$('nav').append(nav);
+  const phase=el('details','phase');phase.id='phase-'+num;phase.open=num==='01';
+  const top=el('summary'), info=el('span'), count=el('span','phase-count');
+  info.append(el('span','phase-title',title),el('span','phase-kicker',kicker));
+  top.append(el('span','step',num),info,count,el('span','chev','⌄'));
+  const goal=el('p','gate');goal.append(el('b','','Exit gate: '),document.createTextNode(gate));
+  phase.append(top,goal);$('phases').append(phase);
+  const group={phase,nav,navCount,count,rows:[]};byPhase.set(num,group);
+  nav.addEventListener('click',()=>{if(phase.hidden)clearFilters();phase.open=true;});
+  for(const item of items.filter(o=>o.num===num)){
+    const section=el('section','task');
+    const row=el('div','row'), box=el('input','task-check'), details=el('details','task-label');
+    box.type='checkbox';box.setAttribute('aria-label','Verify '+item.title);
+    const label=el('summary');
+    const labelGroup=el('span'),tag=el('span','tag',item.tier);tag.dataset.tier=item.tier;
+    labelGroup.append(tag,el('span','task-title',item.id+' '+item.title));label.append(labelGroup,el('span','down','⌄'));
+    const detailNote=el('div','task-body');detailNote.append(el('p','',item.description));
+    const nl=el('label','note-label','Owner / blocker / verification evidence'), note=el('textarea');
+    note.id='note-'+item.id;nl.htmlFor=note.id;note.rows=2;note.maxLength=3000;note.placeholder='Example: Sam · staging test passed · link to run';
+    detailNote.append(nl,note);details.append(label);
+    const select=el('select','status');select.setAttribute('aria-label','Status for '+item.title);
+    for(const value of statuses){const opt=el('option','',value);opt.value=value;select.append(opt);}
+    row.append(box,details,select);
+    const bodyId='body-'+item.id;detailNote.id=bodyId;detailNote.hidden=true;
+    label.setAttribute('aria-controls',bodyId);
+    details.addEventListener('toggle',()=>{detailNote.hidden=!details.open;});
+    section.append(row,detailNote);phase.append(section);
+    box.addEventListener('change',()=>setTask(item.id,{status:box.checked?'Verified':'Not started'}));
+    select.addEventListener('change',()=>setTask(item.id,{status:select.value}));
+    note.addEventListener('input',()=>{
+      const next={...stateFor(item.id),note:note.value};
+      if(next.status==='Not started'&&!next.note)delete state[item.id];else state[item.id]=next;
+      save();
+    });
+    group.rows.push({item,section,details,box,select,note,label});
+  }
+}
+$('jump-goliath').addEventListener('click',()=>{
+  const phase=byPhase.get('11').phase;
+  if(phase.hidden)clearFilters();
+  phase.open=true;
+  phase.querySelector('summary').focus({preventScroll:true});
+});
+function words(){return $('search').value.toLowerCase().trim().split(/\s+/).filter(Boolean);}
+function refresh(){
+  const q=words(), tier=$('tier').value, filter=$('filterStatus').value;
+  let allDone=0,allBlocked=0,coreLeft=0,visible=0;
+  for(const group of byPhase.values()){
+    const {phase,rows,navCount,count}=group;
+    let phaseDone=0,shown=0;
+    for(const row of rows){
+      const {item,box,select,note,section}=row,{status,note:value}=stateFor(item.id);
+      const verified=status==='Verified';
+      if(verified){allDone++;phaseDone++;}else if(item.tier==='Core')coreLeft++;
+      if(status==='Blocked')allBlocked++;
+      box.checked=verified;select.value=status;section.dataset.status=status;
+      if(note.value!==value)note.value=value;
+      const hay=[item.id,item.title,item.description,item.phase,item.tier,value].join(' ').toLowerCase();
+      const match=(!tier||tier===item.tier)&&(!filter||(filter==='Incomplete'?!verified:status===filter))&&q.every(t=>hay.includes(t));
+      section.hidden=!match;if(match)shown++;
+    }
+    visible+=shown;phase.hidden=!shown;
+    if((q.length||tier||filter)&&shown)phase.open=true;
+    count.textContent=phaseDone+' / '+rows.length+' verified';
+    navCount.textContent=phaseDone+'/'+rows.length;
+  }
+  const pct=Math.round(allDone/items.length*100);
+  $('pct').textContent=pct+'%';$('done').textContent=allDone;$('blocked').textContent=allBlocked;$('core').textContent=coreLeft;
+  $('meter').value=pct;$('meterCaption').textContent=allDone+' of '+items.length+' checked off';
+  $('result').textContent='Showing '+visible+' of '+items.length+' tasks';
+  $('empty').hidden=visible>0;
+}
+function clearFilters(){$('search').value='';$('tier').value='';$('filterStatus').value='';refresh();}
+for(const id of ['search','tier','filterStatus'])$(id).addEventListener(id==='search'?'input':'change',refresh);
+$('next').addEventListener('click',()=>{
+  let next=null,group=null;
+  for(const g of byPhase.values()){
+    const candidate=g.rows.find(r=>!r.section.hidden&&!['Verified','Blocked'].includes(stateFor(r.item.id).status));
+    if(candidate){next=candidate;group=g;break;}
+  }
+  if(!next){$('result').textContent='No actionable tasks match these filters. Try another scope or check blocked tasks.';return;}
+  group.phase.open=true;next.details.open=true;next.section.scrollIntoView({block:'center'});next.label.focus({preventScroll:true});
+});
+$('expand').addEventListener('click',()=>{
+  const visible=[...byPhase.values()].map(p=>p.phase).filter(p=>!p.hidden);
+  const expand=visible.some(p=>!p.open);
+  for(const p of visible)p.open=expand;
+  $('expand').textContent=expand?'Collapse phases':'Expand phases';
+});
+$('export').addEventListener('click',()=>{
+  const backup={format:'ai-command-center-checklist',version:1,exportedAt:new Date().toISOString(),tasks:state};
+  const link=el('a');const url=URL.createObjectURL(new Blob([JSON.stringify(backup,null,2)],{type:'application/json'}));
+  link.href=url;link.download='ai-command-center-progress.json';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);flash('Backup exported.');
+});
+$('import').addEventListener('click',()=>$('importFile').click());
+$('importFile').addEventListener('change',async ev=>{
+  const file=ev.target.files?.[0];ev.target.value='';if(!file)return;
+  try {
+    if(file.size>2_000_000)throw Error('Backup is too large.');
+    const parsed=JSON.parse(await file.text());
+    if(parsed?.format!=='ai-command-center-checklist'||parsed.version!==1)throw Error('Choose a backup exported by this checklist.');
+    const incoming=sanitize(parsed.tasks);
+    if(Object.keys(state).length&&!confirm('Replace current progress with this backup?')){flash('Import canceled.');return;}
+    state=incoming;save();refresh();flash(storageOK?'Backup imported.':'Backup loaded for this session. Browser storage is unavailable.');
+  }catch(err){flash('Import failed: '+err.message);}
+});
+let prePrint=null;
+function preparePrint(){
+  if(prePrint)return;
+  prePrint={filters:[$('search').value,$('tier').value,$('filterStatus').value],phase:[...byPhase.values()].map(g=>[g,g.phase.open,g.rows.map(r=>r.details.open)])};
+  clearFilters();
+  for(const [g] of prePrint.phase){g.phase.open=true;for(const r of g.rows){r.details.open=true;r.section.lastElementChild.hidden=false;}}
+}
+function afterPrint(){
+  if(!prePrint)return;const v=prePrint;prePrint=null;
+  [$('search').value,$('tier').value,$('filterStatus').value]=v.filters;refresh();
+  for(const [g,was,open] of v.phase){g.phase.open=was;g.rows.forEach((r,i)=>{r.details.open=open[i];r.section.lastElementChild.hidden=!open[i];});}
+}
+addEventListener('beforeprint',preparePrint);addEventListener('afterprint',afterPrint);
+$('print').addEventListener('click',()=>{preparePrint();window.print();});
+refresh();
+
+
+</script>
+</body></html>

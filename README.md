@@ -15,6 +15,8 @@ Workspaces use hash routes:
 - [Connectors](https://machine10101-vibes.github.io/Goliath/#connectors)
 - [Devices](https://machine10101-vibes.github.io/Goliath/#devices)
 - [Activity](https://machine10101-vibes.github.io/Goliath/#activity)
+- [Build plan](https://machine10101-vibes.github.io/Goliath/#plan)
+- [Build checklist](https://machine10101-vibes.github.io/Goliath/checklist.html)
 
 ## Browse GitHub repositories
 
