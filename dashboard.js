@@ -31,7 +31,41 @@ const detail = byId('detail');
 const githubRepositories = byId('github-repositories');
 const title = byId('view-title');
 const downloadApk = byId('download-apk');
-if (downloadApk && /GoliathApp/.test(navigator.userAgent)) downloadApk.hidden = true;
+const goliathAppShell = /GoliathApp/.test(navigator.userAgent);
+if (downloadApk && goliathAppShell) downloadApk.hidden = true;
+
+function installedAppVersion() {
+  const match = /GoliathApp\/(\d+)/.exec(navigator.userAgent || '');
+  return match ? Number(match[1]) : 0;
+}
+
+async function publishedRelease() {
+  try {
+    const response = await fetch('https://machine10101-vibes.github.io/Goliath/version.json', { cache: 'no-store' });
+    if (response.ok) return await response.json();
+  } catch {
+    /* The page metadata is the fallback when the site file cannot be read. */
+  }
+  const code = Number(document.querySelector('meta[name="goliath-latest"]')?.content);
+  const name = document.querySelector('meta[name="goliath-latest-name"]')?.content || '';
+  return code > 0 ? { versionCode: code, versionName: name } : null;
+}
+
+async function showAppUpdate() {
+  const banner = byId('app-update');
+  if (!banner || !goliathAppShell) return;
+  const release = await publishedRelease();
+  if (!release || !(Number(release.versionCode) > installedAppVersion())) return;
+  const label = banner.querySelector('[data-update-label]');
+  const link = byId('app-update-link');
+  const name = release.versionName ? 'Goliath ' + release.versionName : 'A newer Goliath';
+  if (label) label.textContent = name + ' is ready.';
+  if (link) link.href = 'https://machine10101-vibes.github.io/Goliath/goliath.apk?v=' + release.versionCode;
+  banner.hidden = false;
+  window.goliathDisplay?.push(name + ' is ready. Download the update.', 'running');
+}
+
+showAppUpdate();
 const stored = readRecords();
 const activity = stored.activity;
 const preview = byId('activity-preview');
@@ -471,7 +505,9 @@ function enableVoiceControl() {
     status.textContent = message;
   }
 
-  if (typeof Recognition !== 'function' || !window.isSecureContext) {
+  const inApp = /GoliathApp/.test(navigator.userAgent || '');
+  const nativeVoice = inApp && window.GoliathNative && typeof window.GoliathNative.requestMicrophone === 'function';
+  if ((typeof Recognition !== 'function' || !window.isSecureContext) && !nativeVoice) {
     button.disabled = true;
     report('Voice input is unavailable in this browser. You can still type a command.');
     return;
@@ -538,9 +574,12 @@ function enableVoiceControl() {
 
   function cancel(message) {
     if (!listener) return;
-    const { recognition } = listener;
+    if (listener.native && window.GoliathNative && typeof window.GoliathNative.stopVoice === 'function') {
+      window.GoliathNative.stopVoice();
+    }
+    const recognition = listener.recognition;
     release();
-    recognition.abort();
+    if (recognition) recognition.abort();
     report(message);
   }
 
@@ -553,9 +592,52 @@ function enableVoiceControl() {
     'language-not-supported': 'This browser cannot recognize English voice commands.'
   };
 
+  function beginNative() {
+    listener = { recognition: null, native: true, timeout: undefined, received: false };
+    button.setAttribute('data-listening', '');
+    label.textContent = 'Stop listening';
+    report('Listening…', 'listening');
+    listener.timeout = setTimeout(() => cancel('Listening timed out. Tap Voice to try again.'), 15000);
+    window.GoliathNative.startVoice();
+  }
+
+  window.goliathVoicePermission = (granted) => {
+    if (listener) return;
+    if (!granted) {
+      report('Microphone access was denied. Allow the microphone for Goliath in system settings to use voice.', 'error');
+      return;
+    }
+    beginNative();
+  };
+
+  window.goliathVoiceResult = (text) => {
+    if (!listener?.native || listener.received) return;
+    listener.received = true;
+    const words = String(text || '').trim();
+    release();
+    if (words) handleSpeech(words);
+    else report('No speech captured. Tap Voice to try again.');
+  };
+
+  window.goliathVoiceError = (message) => {
+    if (!listener?.native) return;
+    const received = listener.received;
+    release();
+    if (!received) report(message || 'Speech recognition ended. Tap Voice to try again.', 'error');
+  };
+
   button.addEventListener('click', () => {
     if (listener) {
       cancel('Listening canceled.');
+      return;
+    }
+    if (nativeVoice && (typeof window.GoliathNative.hasMicrophone !== 'function' || !window.GoliathNative.hasMicrophone())) {
+      report('Requesting microphone access…', 'listening');
+      window.GoliathNative.requestMicrophone();
+      return;
+    }
+    if (nativeVoice) {
+      beginNative();
       return;
     }
 

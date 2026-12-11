@@ -48,7 +48,9 @@ jobs:
             echo "Release versionCode=$got want=$want"
             if [ "$got" = "$want" ]; then break; fi
           done
+          cp /tmp/version.json _site/version.json
           test -s _site/goliath.apk
+          test -s _site/version.json
 
       - name: Require GitHub Pages
         env:
