@@ -278,9 +278,9 @@ function findSteps() {
   const origin = typeof location === 'object' ? location.origin : 'https://machine10101-vibes.github.io';
   if (inGoliathApp()) {
     return [
-      'Wait until the bar above says the on-device model is ready.',
-      'If no model is downloaded yet, choose Download Qwen 3.5 4B or Choose a GGUF file.',
-      'Then tap Find models on this device. This app runs the model on the phone.'
+      'On this page, choose Download Qwen 3.5 4B. The status line shows the download as it moves.',
+      'Or choose a GGUF file that is already saved on the phone.',
+      'The command display stays on Loading while that file is pulled into memory on the phone. Tap Find models on this device when it says the model is ready.'
     ];
   }
   return [
@@ -390,6 +390,8 @@ async function generateLocalReply(model, messages, signal, onDelta) {
 
 function renderFindSteps() {
   if (typeof document === 'undefined' || !inGoliathApp()) return;
+  const appModels = document.getElementById('app-models');
+  if (appModels) appModels.hidden = false;
   const guide = document.querySelector('#models-panel details.model-guide');
   if (guide) guide.hidden = true;
   const steps = findSteps();
@@ -496,6 +498,7 @@ function setupLocalModels(onConnectionChange) {
     findButton.disabled = true;
     if (deviceFindButton) deviceFindButton.disabled = true;
     showScanLog(thisDeviceTargets().map((target) => 'Checking ' + target.label + '…'));
+    window.goliathDisplay?.push('Find models on this device', 'running');
     report('Looking for models on this device. Allow loopback / local network access if Chrome asks.');
     const timer = setTimeout(() => request.abort(new DOMException('Model discovery timed out.', 'TimeoutError')), 60000);
     try {
@@ -513,6 +516,10 @@ function setupLocalModels(onConnectionChange) {
       const permission = result.choices.length ? 'granted' : await loopbackPermissionState();
       showSteps(!result.choices.length);
       report(discoveryMessage(result, permission), !result.choices.length);
+      window.goliathDisplay?.push(
+        result.choices.length ? 'Found ' + result.choices[0].label : 'No model answered on this device',
+        result.choices.length ? 'complete' : 'error'
+      );
       if (result.choices.length === 1) connect(result.choices[0]);
     } catch (error) {
       if (pending === request) {
@@ -581,6 +588,25 @@ function setupLocalModels(onConnectionChange) {
     input.addEventListener('input', () => {
       resetDiscovery();
       report('');
+    });
+  }
+
+  const downloadQwen = element('download-qwen');
+  const chooseGguf = element('choose-gguf');
+  if (downloadQwen) {
+    downloadQwen.addEventListener('click', () => {
+      if (window.GoliathNative && typeof window.GoliathNative.downloadQwen === 'function') {
+        window.goliathDisplay?.push('Download Qwen 3.5 4B', 'running');
+        window.GoliathNative.downloadQwen();
+      }
+    });
+  }
+  if (chooseGguf) {
+    chooseGguf.addEventListener('click', () => {
+      if (window.GoliathNative && typeof window.GoliathNative.chooseModel === 'function') {
+        window.goliathDisplay?.push('Choose a GGUF file', 'running');
+        window.GoliathNative.chooseModel();
+      }
     });
   }
 

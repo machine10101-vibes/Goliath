@@ -31,14 +31,23 @@ jobs:
       - name: Stage static site
         run: |
           mkdir -p _site
-          cp index.html 404.html style.css dashboard.js local-models.js devices.js github-repositories.js mind.js icon.svg scope.js records.js adapter.js chat.js checklist.html checklist-progress.json _site/
+          cp index.html 404.html style.css dashboard.js local-models.js devices.js github-repositories.js command-display.js logo.png scope.js records.js adapter.js chat.js checklist.html checklist-progress.json _site/
           cp .nojekyll _site/
 
       - name: Include the Android APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download android --repo "${{ github.repository }}" --pattern goliath.apk --dir _site --clobber
+          want=$(sed -n 's/^VERSION_CODE=//p' android/version.properties | tr -d '[:space:]')
+          got=""
+          for attempt in 1 2 3 4 5; do
+            if [ "$attempt" != 1 ]; then sleep 15; fi
+            gh release download android --repo "${{ github.repository }}" --pattern goliath.apk --dir _site --clobber
+            gh release download android --repo "${{ github.repository }}" --pattern version.json --dir /tmp --clobber
+            got=$(python3 -c 'import json; print(json.load(open("/tmp/version.json"))["versionCode"])')
+            echo "Release versionCode=$got want=$want"
+            if [ "$got" = "$want" ]; then break; fi
+          done
           test -s _site/goliath.apk
 
       - name: Require GitHub Pages

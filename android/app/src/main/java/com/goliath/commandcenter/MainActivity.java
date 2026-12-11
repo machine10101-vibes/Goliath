@@ -39,8 +39,6 @@ public final class MainActivity extends AppCompatActivity implements Engine.List
         statusView = findViewById(R.id.engine_status);
         retry = findViewById(R.id.retry_engine);
         webView = findViewById(R.id.dashboard);
-        findViewById(R.id.download_qwen).setOnClickListener(v -> engine.downloadQwen());
-        findViewById(R.id.choose_gguf).setOnClickListener(v -> picker.launch(new String[]{"application/octet-stream", "*/*"}));
         retry.setOnClickListener(v -> engine.retry());
         if (Build.VERSION.SDK_INT >= 33) {
             ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
@@ -51,8 +49,8 @@ public final class MainActivity extends AppCompatActivity implements Engine.List
         } catch (Exception error) {
             statusView.setText(error.getMessage());
         }
+        webView.addJavascriptInterface(new Bridge(), "GoliathNative");
         webView.loadUrl("https://appassets.androidplatform.net/www/index.html");
-        pageLoaded = true;
         engine.bootstrap();
     }
 
@@ -70,24 +68,58 @@ public final class MainActivity extends AppCompatActivity implements Engine.List
     }
 
     @Override
-    public void onChanged() {
-        runOnUiThread(this::render);
-    }
-
-    @Override
     public void onBackPressed() {
         if (webView != null && webView.canGoBack()) webView.goBack();
         else super.onBackPressed();
     }
 
+    private long lastRender;
+
+    @Override
+    public void onChanged() {
+        runOnUiThread(this::renderSoon);
+    }
+
+    private void renderSoon() {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - lastRender < 250) {
+            statusView.removeCallbacks(renderLater);
+            statusView.postDelayed(renderLater, 250);
+            return;
+        }
+        lastRender = now;
+        render();
+    }
+
+    private final Runnable renderLater = () -> {
+        lastRender = android.os.SystemClock.uptimeMillis();
+        render();
+    };
+
     private void render() {
-        statusView.setText(engine.statusText());
-        retry.setVisibility(engine.failed() ? View.VISIBLE : View.GONE);
         String text = engine.statusText();
+        statusView.setText(text);
+        retry.setVisibility(engine.failed() ? View.VISIBLE : View.GONE);
         if (pageLoaded && text.startsWith("Updated the interface") && !text.equals(seenStatus)) {
+            pageLoaded = false;
             webView.reload();
         }
         seenStatus = text;
+        if (pageLoaded) {
+            webView.evaluateJavascript("window.goliathApplyStatus&&window.goliathApplyStatus(" + engine.snapshot() + ")", null);
+        }
+    }
+
+    private final class Bridge {
+        @android.webkit.JavascriptInterface
+        public void downloadQwen() {
+            engine.downloadQwen();
+        }
+
+        @android.webkit.JavascriptInterface
+        public void chooseModel() {
+            runOnUiThread(() -> picker.launch(new String[]{"application/octet-stream", "*/*"}));
+        }
     }
 
     private void onModelPicked(Uri uri) {
@@ -106,6 +138,7 @@ public final class MainActivity extends AppCompatActivity implements Engine.List
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         String agent = settings.getUserAgentString();
         settings.setUserAgentString(agent + " GoliathApp");
+        webView.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> engine.downloadApk(url));
         webView.setWebViewClient(new android.webkit.WebViewClient() {
             @Override
             public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
@@ -113,8 +146,19 @@ public final class MainActivity extends AppCompatActivity implements Engine.List
             }
 
             @Override
+            public void onPageFinished(WebView view, String url) {
+                pageLoaded = true;
+                render();
+            }
+
+            @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
+                String path = uri.getPath() == null ? "" : uri.getPath();
+                if (path.endsWith(".apk")) {
+                    engine.downloadApk(uri.toString());
+                    return true;
+                }
                 if ("appassets.androidplatform.net".equals(uri.getHost())) return false;
                 startActivity(new Intent(Intent.ACTION_VIEW, uri));
                 return true;

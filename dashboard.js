@@ -158,6 +158,7 @@ function record(title, result) {
   activity.length = Math.min(activity.length, 40);
   persist();
   renderActivity(preview, 3);
+  if (window.goliathDisplay) window.goliathDisplay.push(title, result || 'complete');
   if (currentView === 'activity') renderActivity(detail.querySelector('ol'), 40);
 }
 
@@ -311,9 +312,10 @@ function setRunning(running) {
   runButton.hidden = running;
   stopButton.hidden = !running;
   if (transferFocus) (running ? stopButton : runButton).focus({ preventScroll: true });
-  byId('core-state').textContent = running ? 'Processing' : 'Standby';
+  byId('core-state').textContent = running ? 'Running' : 'Standby';
   const processing = activeRun?.model ? 'Streaming from local model' : 'Simulating execution';
   byId('core-caption').textContent = running ? processing : 'Awaiting command';
+  if (window.goliathDisplay) window.goliathDisplay.commandState(running ? (activeRun?.label || 'Command') : '', running);
   document.body.classList.toggle('processing', running);
 }
 
@@ -322,6 +324,7 @@ function setExecutionModel(model) {
   const onDevice = model?.device?.app === 'Goliath';
   const phone = model?.device?.kind === 'android';
   byId('execution-mode').textContent = onDevice ? 'On-device model' : phone ? 'Phone model' : model ? 'Local model' : 'Simulation';
+  if (window.goliathDisplay) window.goliathDisplay.setModel(model ? model.id : '');
   byId('command-target').textContent = onDevice
     ? 'Goliath · ' + model.id
     : phone ? 'PocketPal · ' + model.id

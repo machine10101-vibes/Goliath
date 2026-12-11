@@ -1,15 +1,18 @@
 package com.goliath.commandcenter;
 
 import android.app.Activity;
+import android.app.DownloadManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.StatFs;
+import android.os.SystemClock;
 
 import androidx.core.content.ContextCompat;
 
@@ -21,6 +24,8 @@ import java.io.RandomAccessFile;
 import java.lang.ref.WeakReference;
 import java.net.HttpURLConnection;
 import java.net.URL;
+
+import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -59,7 +64,17 @@ final class Engine {
     private volatile boolean awaitingInstallPermission;
     private volatile int promptedVersion;
     private volatile File pendingApk;
+    private volatile long modelDownloadId = -1;
+    private volatile long apkDownloadId = -1;
+    private volatile boolean ticking;
+    private volatile long lastReport;
+    private volatile String phase = "idle";
+    private volatile int percent = -1;
+    private volatile long progressDone;
+    private volatile long progressTotal;
+    private volatile String progressTitle = "";
     private volatile String status = "Checking this repository and the on-device model.";
+    private final Runnable tick = this::onTick;
 
     Engine(Context context) {
         app = context.getApplicationContext();
@@ -110,9 +125,13 @@ final class Engine {
             }
             return;
         }
+        if (modelDownloadId < 0) modelDownloadId = prefs.getLong("model_download_id", -1);
+        if (apkDownloadId < 0) apkDownloadId = prefs.getLong("apk_download_id", -1);
+        if (modelDownloadId >= 0 || apkDownloadId >= 0) scheduleTick();
         if (updateCheckRunning) return;
         updateCheckRunning = true;
         updates.execute(() -> {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
             try {
                 try {
                     if (RepoSync.sync(app)) publish("Updated the interface from the repository.");
@@ -122,19 +141,15 @@ final class Engine {
                 int remote = remoteVersion();
                 if (remote <= localVersion()) return;
                 if (installOffered && promptedVersion == remote) return;
-                File apk = updateFile();
-                if (!apk.isFile() || apk.length() < 1_000_000L) {
-                    publish("Downloading the app update.");
-                    HttpFiles.download(APK_URL, apk, (done, total) -> {
-                        if (total > 0) publish("Downloading the app update… " + (done * 100 / total) + "%");
-                    });
+                File ready = pendingApk;
+                if (ready != null && ready.isFile() && ready.length() > 1_000_000L) {
+                    promptedVersion = remote;
+                    Activity current = foreground.get();
+                    if (current != null && !current.isFinishing()) current.runOnUiThread(() -> offerInstall(current));
+                    return;
                 }
-                pendingApk = apk;
                 promptedVersion = remote;
-                Activity current = foreground.get();
-                if (current != null && !current.isFinishing()) {
-                    current.runOnUiThread(() -> offerInstall(current));
-                }
+                enqueue(APK_URL, "updates/goliath.apk", "Goliath update", "application/vnd.android.package-archive", false);
             } catch (Exception error) {
                 String detail = error.getMessage();
                 publish("Could not download the app update." + (detail == null || detail.isEmpty() ? "" : " " + detail));
@@ -145,7 +160,25 @@ final class Engine {
     }
 
     void downloadQwen() {
-        download(QWEN_URL, "qwen3.5-4b-q4.gguf", 3_200_000_000L);
+        if (busy || modelDownloadId >= 0) {
+            publish("A model download is already running.");
+            return;
+        }
+        File dir = modelsDir();
+        long free = new StatFs(dir.getAbsolutePath()).getAvailableBytes();
+        if (free < 3_200_000_000L) {
+            report("error", "This phone needs about 3052 MB free for Qwen 3.5 4B.", -1, 0, 0, "Qwen 3.5 4B");
+            return;
+        }
+        busy = true;
+        failed = false;
+        ensureService();
+        enqueue(QWEN_URL, "models/qwen3.5-4b-q4.gguf", "Qwen 3.5 4B", "application/octet-stream", true);
+    }
+
+    void downloadApk(String url) {
+        if (url == null || url.isEmpty()) return;
+        enqueue(url, "updates/goliath.apk", "Goliath update", "application/vnd.android.package-archive", false);
     }
 
     void importModel(Uri uri) {
@@ -155,7 +188,8 @@ final class Engine {
         ensureService();
         work.execute(() -> {
             try {
-                publish("Copying the GGUF into Goliath.");
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+                report("loading", "Copying the GGUF onto this phone.", -1, 0, 0, "Imported model");
                 File dest = new File(modelsDir(), "imported.gguf");
                 try (InputStream in = app.getContentResolver().openInputStream(uri)) {
                     if (in == null) throw new IOException("The file could not be opened.");
@@ -172,9 +206,7 @@ final class Engine {
                         while ((read = in.read(buffer)) >= 0) {
                             out.write(buffer, 0, read);
                             done += read;
-                            if ((done & 0x3ffffffL) < buffer.length) {
-                                publish("Copying the GGUF… " + (done / (1024 * 1024)) + " MB");
-                            }
+                            report("loading", "Copying the GGUF… " + (done / (1024 * 1024)) + " MB", -1, done, 0, "Imported model");
                         }
                     }
                 }
@@ -257,37 +289,6 @@ final class Engine {
         }
     }
 
-    private void download(String url, String name, long minimumBytes) {
-        if (busy) return;
-        File dir = modelsDir();
-        long free = new StatFs(dir.getAbsolutePath()).getAvailableBytes();
-        if (free < minimumBytes) {
-            publish("This phone needs about " + (minimumBytes / (1024 * 1024)) + " MB free for that model.");
-            return;
-        }
-        busy = true;
-        failed = false;
-        ensureService();
-        work.execute(() -> {
-            File dest = new File(dir, name);
-            try {
-                publish("Downloading " + name + ".");
-                HttpFiles.download(url, dest, (done, total) -> {
-                    if (total > 0) publish("Downloading " + name + "… " + (done * 100 / total) + "%");
-                    else publish("Downloading " + name + "… " + (done / (1024 * 1024)) + " MB");
-                });
-                prefs.edit().putString("model_path", dest.getAbsolutePath()).apply();
-                busy = false;
-                startProcess(dest, false);
-            } catch (IOException error) {
-                busy = false;
-                failed = true;
-                dest.delete();
-                publish("Download failed. " + error.getMessage());
-            }
-        });
-    }
-
     private void startProcess(File model, boolean cpu) {
         stopProcess();
         failed = false;
@@ -298,7 +299,10 @@ final class Engine {
             publish("The on-device engine is not in this install.");
             return;
         }
-        publish(cpu ? "Starting the model on the CPU." : "Loading " + model.getName() + " on this phone.");
+        String loadTitle = model.getName();
+        report(cpu ? "loading" : "loading",
+                cpu ? "Starting the model on the CPU." : "Loading " + loadTitle + " from this phone.",
+                -1, 0, 0, loadTitle);
         try {
             if (logFile.exists() && !logFile.delete()) logFile.deleteOnExit();
             List<String> cmd = new ArrayList<>();
@@ -330,13 +334,16 @@ final class Engine {
             synchronized (this) {
                 process = started;
             }
-            long deadline = System.currentTimeMillis() + 300_000L;
+            long startedAt = System.currentTimeMillis();
+            long deadline = startedAt + 300_000L;
             while (System.currentTimeMillis() < deadline) {
                 if (!started.isAlive()) break;
                 if (modelsUp()) {
-                    publish("On-device model is ready. Tap Find models on this device.");
+                    report("ready", "On-device model is ready. Tap Find models on this device.", 100, 1, 1, loadTitle);
                     return;
                 }
+                long seconds = (System.currentTimeMillis() - startedAt) / 1000L;
+                report("loading", "Loading " + loadTitle + " from this phone… " + seconds + "s", -1, seconds, 0, loadTitle);
                 try {
                     Thread.sleep(1000);
                 } catch (InterruptedException interrupted) {
@@ -423,9 +430,187 @@ final class Engine {
         return dir;
     }
 
+    String snapshot() {
+        try {
+            JSONObject object = new JSONObject();
+            object.put("phase", phase);
+            object.put("detail", status);
+            object.put("percent", percent);
+            object.put("done", progressDone);
+            object.put("total", progressTotal);
+            object.put("title", progressTitle);
+            return object.toString();
+        } catch (org.json.JSONException error) {
+            return "{\"phase\":\"idle\",\"detail\":\"\",\"percent\":-1,\"done\":0,\"total\":0,\"title\":\"\"}";
+        }
+    }
+
     private void publish(String text) {
+        String next = failed ? "error"
+                : text.startsWith("Loading ") || text.startsWith("Copying ") ? "loading"
+                : text.startsWith("Downloading ") ? (text.contains("update") ? "update" : "download")
+                : text.contains("ready") ? "ready"
+                : text.startsWith("Download failed") || text.startsWith("Could not") ? "error"
+                : "idle";
+        report(next, text, "ready".equals(next) ? 100 : -1, 0, 0, progressTitle);
+    }
+
+    private void report(String nextPhase, String text, int nextPercent, long done, long total, String title) {
+        long now = SystemClock.uptimeMillis();
+        boolean important = !nextPhase.equals(phase) || "ready".equals(nextPhase) || "error".equals(nextPhase);
+        if (!important && text.equals(status) && now - lastReport < 400) return;
+        if (!important && now - lastReport < 400) return;
+        lastReport = now;
+        phase = nextPhase;
+        percent = nextPercent;
+        progressDone = done;
+        progressTotal = total;
+        if (title != null && !title.isEmpty()) progressTitle = title;
         status = text;
         for (Listener listener : listeners) listener.onChanged();
+    }
+
+    private void enqueue(String url, String subPath, String title, String mime, boolean model) {
+        DownloadManager manager = (DownloadManager) app.getSystemService(Context.DOWNLOAD_SERVICE);
+        if (manager == null) {
+            busy = false;
+            failed = true;
+            report("error", "Downloads are unavailable on this phone.", -1, 0, 0, title);
+            return;
+        }
+        long previous = model ? modelDownloadId : apkDownloadId;
+        if (previous < 0) previous = prefs.getLong(model ? "model_download_id" : "apk_download_id", -1);
+        if (previous >= 0 && stillRunning(manager, previous)) {
+            if (model) modelDownloadId = previous;
+            else apkDownloadId = previous;
+            scheduleTick();
+            return;
+        }
+        if (previous >= 0) manager.remove(previous);
+        File dest = new File(app.getExternalFilesDir(null), subPath);
+        File parent = dest.getParentFile();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+            busy = false;
+            report("error", "Could not store " + title + ".", -1, 0, 0, title);
+            return;
+        }
+        if (dest.exists() && !dest.delete()) dest.deleteOnExit();
+        DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
+        request.setTitle(title);
+        request.setDescription("Goliath");
+        request.setMimeType(mime);
+        request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE);
+        request.setAllowedOverMetered(true);
+        request.setAllowedOverRoaming(true);
+        request.setDestinationInExternalFilesDir(app, null, subPath);
+        long id = manager.enqueue(request);
+        if (model) {
+            modelDownloadId = id;
+            prefs.edit().putLong("model_download_id", id).apply();
+        } else {
+            apkDownloadId = id;
+            prefs.edit().putLong("apk_download_id", id).apply();
+        }
+        report(model ? "download" : "update", "Downloading " + title + "…", 0, 0, 0, title);
+        scheduleTick();
+    }
+
+    private boolean stillRunning(DownloadManager manager, long id) {
+        try (Cursor cursor = manager.query(new DownloadManager.Query().setFilterById(id))) {
+            if (cursor == null || !cursor.moveToFirst()) return false;
+            int state = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+            return state == DownloadManager.STATUS_PENDING
+                    || state == DownloadManager.STATUS_RUNNING
+                    || state == DownloadManager.STATUS_PAUSED;
+        } catch (RuntimeException error) {
+            return false;
+        }
+    }
+
+    private void scheduleTick() {
+        if (ticking) return;
+        ticking = true;
+        handler.post(tick);
+    }
+
+    private void onTick() {
+        boolean more = false;
+        more |= poll(modelDownloadId, true);
+        more |= poll(apkDownloadId, false);
+        if (more) handler.postDelayed(tick, 500);
+        else ticking = false;
+    }
+
+    private boolean poll(long id, boolean model) {
+        if (id < 0) return false;
+        DownloadManager manager = (DownloadManager) app.getSystemService(Context.DOWNLOAD_SERVICE);
+        if (manager == null) return false;
+        try (Cursor cursor = manager.query(new DownloadManager.Query().setFilterById(id))) {
+            if (cursor == null || !cursor.moveToFirst()) return false;
+            int state = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+            long done = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
+            long total = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
+            int pct = total > 0 ? (int) Math.min(100, done * 100 / total) : -1;
+            String title = model ? "Qwen 3.5 4B" : "App update";
+            if (state == DownloadManager.STATUS_PENDING
+                    || state == DownloadManager.STATUS_RUNNING
+                    || state == DownloadManager.STATUS_PAUSED) {
+                String text = pct >= 0
+                        ? "Downloading " + title + "… " + pct + "%"
+                        : "Downloading " + title + "… " + (done / (1024 * 1024)) + " MB";
+                report(model ? "download" : "update", text, pct, done, total, title);
+                return true;
+            }
+            clearDownload(model);
+            if (state == DownloadManager.STATUS_SUCCESSFUL) {
+                File file = localFile(cursor, new File(app.getExternalFilesDir(null), model
+                        ? "models/qwen3.5-4b-q4.gguf" : "updates/goliath.apk"));
+                if (model) {
+                    busy = false;
+                    prefs.edit().putString("model_path", file.getAbsolutePath()).apply();
+                    report("loading", "Download finished. Loading " + file.getName() + " from this phone.", -1, done, total, title);
+                    work.execute(() -> startProcess(file, false));
+                } else {
+                    pendingApk = file;
+                    Activity current = foreground.get();
+                    if (current != null && !current.isFinishing()) offerInstall(current);
+                }
+                return false;
+            }
+            busy = false;
+            failed = model;
+            report("error", "Download failed. Check the connection and try again.", -1, done, total, title);
+            return false;
+        } catch (RuntimeException error) {
+            return false;
+        }
+    }
+
+    private void clearDownload(boolean model) {
+        if (model) {
+            modelDownloadId = -1;
+            prefs.edit().remove("model_download_id").apply();
+        } else {
+            apkDownloadId = -1;
+            prefs.edit().remove("apk_download_id").apply();
+        }
+    }
+
+    private File localFile(Cursor cursor, File fallback) {
+        int uriIndex = cursor.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI);
+        if (uriIndex >= 0) {
+            String value = cursor.getString(uriIndex);
+            if (value != null && value.startsWith("file:")) {
+                String path = Uri.parse(value).getPath();
+                if (path != null) return new File(path);
+            }
+        }
+        int pathIndex = cursor.getColumnIndex(DownloadManager.COLUMN_LOCAL_FILENAME);
+        if (pathIndex >= 0) {
+            String path = cursor.getString(pathIndex);
+            if (path != null && !path.isEmpty()) return new File(path);
+        }
+        return fallback;
     }
 
     private static String tail(File file) {
