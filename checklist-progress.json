@@ -1,7 +1,7 @@
 {
   "format": "ai-command-center-checklist",
   "version": 1,
-  "exportedAt": "2026-12-11T10:25:00.000Z",
+  "exportedAt": "2026-12-11T10:35:00.000Z",
   "tasks": {
     "01.01": {
       "status": "Verified",
@@ -77,7 +77,7 @@
     },
     "11.07": {
       "status": "In progress",
-      "note": "Find models only on click (Chrome loopback permission). Per-target scan log. Needs owner Chrome pass: allow Loopback network, then Find on phone and PC."
+      "note": "Find starts every local probe in the same click, then says whether the port is down or the page was blocked (Allow web apps / OLLAMA_ORIGINS / Chrome loopback). Needs owner Chrome pass on the phone and PC."
     },
     "11.08": {
       "status": "In progress",

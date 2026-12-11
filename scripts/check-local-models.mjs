@@ -20,7 +20,7 @@ const context = {
   }
 };
 vm.runInNewContext(
-  readFileSync('local-models.js', 'utf8') + '\nthis.readPhoneEndpoint = readPhoneEndpoint; this.modelProviders = modelProviders; this.thisDeviceTargets = thisDeviceTargets; this.discoverThisDevice = discoverThisDevice; this.discoveryMessage = discoveryMessage;',
+  readFileSync('local-models.js', 'utf8') + '\nthis.readPhoneEndpoint = readPhoneEndpoint; this.modelProviders = modelProviders; this.thisDeviceTargets = thisDeviceTargets; this.discoverThisDevice = discoverThisDevice; this.discoveryMessage = discoveryMessage; this.explainUnreachable = explainUnreachable;',
   context
 );
 
@@ -81,7 +81,23 @@ assert(found.choices.some((choice) => choice.id === 'llama3.2' && choice.source 
 assert(found.choices.some((choice) => choice.id === 'qwen3.5:4b' && choice.source === 'PocketPal'), 'Scan should list PocketPal models on this device.');
 assert(context.discoveryMessage(found).includes('2 models'), 'Several hits should ask the operator to choose.');
 
-const empty = { hits: found.hits.map((hit) => ({ ...hit, ids: [], error: 'Could not reach the model server.' })), choices: [] };
+const empty = { hits: found.hits.map((hit) => ({ ...hit, ids: [], error: 'No answer from Ollama at 127.0.0.1:11434. Start Ollama on this computer.' })), choices: [] };
 assert(context.discoveryMessage(empty, 'denied').includes('Loopback'), 'A blocked loopback permission should tell the operator to allow it.');
+assert(context.discoveryMessage(empty, 'granted').includes('11434'), 'A miss should name the server that did not answer.');
+
+const pocketpal = context.thisDeviceTargets().find((target) => target.key === 'pocketpal');
+assert(context.explainUnreachable(pocketpal, true).includes('Allow web apps'), 'A live PocketPal that blocks the page should name Allow web apps.');
+assert(context.explainUnreachable(pocketpal, false).includes('127.0.0.1:8080'), 'A silent PocketPal port should say the server did not answer.');
+
+context.fetch = async (url, options) => {
+  const href = typeof url === 'string' ? url : String(url.url || url);
+  if (href.includes(':8080') && options?.mode === 'no-cors') return { ok: false, type: 'opaque' };
+  if (href.includes(':8080')) throw new TypeError('Failed to fetch');
+  if (href.includes(':11434') || href.includes(':1234')) throw new TypeError('Failed to fetch');
+  throw new Error('unexpected ' + href);
+};
+const blocked = await context.discoverThisDevice('', { aborted: false });
+const pocketpalHit = blocked.hits.find((hit) => hit.label === 'PocketPal');
+assert(pocketpalHit && pocketpalHit.error.includes('Allow web apps'), 'A server that answers without CORS should be reported as blocked, not missing.');
 
 console.log('Local model checks passed.');
