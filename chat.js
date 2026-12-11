@@ -235,6 +235,31 @@ function setupChat(hooks) {
     hooks.finish(run, outcome.result, outcome.text);
   }
 
+  function recordExchange(command, reply) {
+    const thread = currentThread();
+    const now = new Date().toISOString();
+    thread.messages.push({
+      id: newId(),
+      role: 'user',
+      content: command,
+      status: 'complete',
+      model: null,
+      createdAt: now
+    });
+    thread.messages.push({
+      id: newId(),
+      role: 'assistant',
+      content: reply,
+      status: 'complete',
+      model: 'Goliath',
+      createdAt: now
+    });
+    thread.messages = thread.messages.slice(-40);
+    thread.title = titleFrom(thread.messages);
+    hooks.persist();
+    renderThread();
+  }
+
   renderThread();
-  return { send, renderThread, showCapabilities };
+  return { send, renderThread, showCapabilities, recordExchange };
 }

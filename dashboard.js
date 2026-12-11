@@ -384,7 +384,23 @@ function setExecutionModel(model) {
   }
 }
 
+function readinessReply() {
+  const parts = [];
+  if (localModel) {
+    const where = localModel.device?.app === 'Goliath' ? ' on this phone' : '';
+    parts.push(localModel.id + ' is loaded' + where + ' and available for a prompt.');
+  } else if (goliathAppShell) {
+    parts.push('The command screen is available. No model is loaded yet, so this answer is from the app. Download a model on the Models tab, wait until loading finishes, then tap Find models on this device.');
+  } else {
+    parts.push('The command screen is available. No local model is connected, so this answer is from the dashboard. Start a local model server, then tap Find models on this device.');
+  }
+  const update = byId('app-update');
+  if (update && !update.hidden) parts.push('An app update is ready. Tap Download update.');
+  return parts.join(' ');
+}
+
 function resultFor(command) {
+  if (/\b(?:ready|available|online|status|alive)\b/i.test(command)) return readinessReply();
   if (/\b(?:mcp|connectors?)\b/i.test(command)) return 'Simulation complete. GitHub and workspace files are examples. MCP transport is unconfigured.';
   if (/\b(?:devices?|phones?|desktops?|mobile|pocketpal|android)\b/i.test(command)) {
     if (localModel?.device) {
@@ -450,7 +466,12 @@ form.addEventListener('submit', async (event) => {
     record('Queued · ' + run.label, 'queued');
     setRunning(true);
     setFeedback('running', 'Running simulation…');
-    run.timeout = setTimeout(() => finishRun(run, 'complete'), 1350);
+    const reply = resultFor(command);
+    promptInput.value = '';
+    run.timeout = setTimeout(() => {
+      chat.recordExchange(command, reply);
+      finishRun(run, 'complete', reply);
+    }, 400);
     return;
   }
   const run = beginRun(command);
@@ -475,14 +496,18 @@ function finishRun(run, result, detailText) {
     return;
   }
   if (result === 'error') {
-    setFeedback('error', detailText || 'The model request failed.');
+    const message = detailText || 'The model request failed.';
+    setFeedback('error', message);
+    window.goliathDisplay?.showReply(message, 'error');
     record('Failed · ' + run.label, 'error');
     return;
   }
+  const reply = (detailText && detailText.trim()) || (run.model ? '' : resultFor(run.command));
   byId('task-count').textContent = String(++completed);
   persist();
-  setFeedback('complete', run.model ? 'Model response ready. You can edit, regenerate, or branch this thread.' : resultFor(run.command));
+  setFeedback('complete', reply || 'The command finished without any text.');
   record('Completed · ' + run.label, 'complete');
+  window.goliathDisplay?.showReply(reply || 'The command finished without any text.');
 }
 stopButton.addEventListener('click', () => finishRun(activeRun, 'stopped'));
 form.addEventListener('keydown', (event) => {

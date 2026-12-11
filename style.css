@@ -193,7 +193,7 @@ h2 span { margin-right: 6px; font-family: var(--mono); }
 .hud-core { position: relative; z-index: 1; width: min(42%, 150px); text-align: center; }
 .hud-core b { display: block; color: var(--cyan); font: 11px/1 var(--mono); letter-spacing: .16em; }
 .hud-core strong { display: block; min-height: 1.15em; margin-top: 4px; color: var(--ink); font: 22px/1.1 var(--mono); }
-.hud-core small { display: block; margin-top: 4px; color: var(--muted); font: 11px/1.35 var(--mono); }
+.hud-core small { display: block; max-height: 5.4em; margin-top: 4px; color: var(--muted); font: 11px/1.35 var(--mono); overflow: auto; overflow-wrap: anywhere; }
 .hud-log { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .hud-log li { display: flex; gap: 8px; min-width: 0; color: var(--muted); font: 11px/1.3 var(--mono); }
 .hud-log time { color: #6f8ba3; flex: none; }
@@ -330,7 +330,8 @@ form button:hover { background: #b3f4ff; }
 #stop:hover { background: #532d49; }
 .quick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
 #feedback { margin: 9px 0 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-#feedback[data-state="running"], #feedback[data-state="complete"] { color: var(--cyan); }
+#feedback[data-state="running"] { color: var(--cyan); }
+#feedback[data-state="complete"] { color: var(--ink); font-size: 14px; }
 #feedback[data-state="stopped"], #feedback[data-state="error"] { color: #ffc5df; }
 .detail { grid-area: detail; min-height: 220px; padding: clamp(15px, 2.2vw, 25px); }
 .detail p { color: var(--muted); margin: 0 0 14px; }
