@@ -59,13 +59,15 @@ Start the local server with CORS enabled and make a chat model available. In LM 
 
 Open Goliath **on the same phone** as PocketPal (for example a Red Magic 9 Pro with Qwen 3.5 4B). Find uses `127.0.0.1:8080`. You do not type the Wi-Fi IP.
 
-1. In PocketPal, load the chat model and turn off **Auto Offload/Load**.
+The Play Store app hides that port behind PocketPal Plus. Goliath cannot read PocketPal’s private model files or run llama.cpp itself. Install the [PocketPal release APK](https://github.com/a-ghorbani/pocketpal-ai/releases) over the Play Store app. It is the same package and signing key, so the downloaded model stays, and the local API server is included.
+
+1. Load the chat model and turn off **Auto Offload/Load**.
 2. Enable **Settings → Local API server** (port **8080**) and **Allow web apps**.
 3. In Goliath, open Devices or Models and choose **Find models on this device**. Allow Chrome’s local network prompt if it appears.
 
 **Allow other devices on the network** is only needed if Goliath is open on a different device than PocketPal. Then use **PocketPal on another phone (Wi-Fi)** and the IPv4 URL PocketPal shows.
 
-Play Store PocketPal needs PocketPal Plus for the local API server; GitHub APK builds include it. Keep PocketPal in front while a prompt is running. Safari and Firefox often block an `https://` page from reaching HTTP on the phone; use Chrome.
+Keep PocketPal in front while a prompt is running. Safari and Firefox often block an `https://` page from reaching HTTP on the phone; use Chrome.
 
 [PocketPal local API docs](https://github.com/a-ghorbani/pocketpal-ai/blob/main/docs/local-api-server.md)
 

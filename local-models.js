@@ -251,7 +251,7 @@ function findSteps() {
   const origin = typeof location === 'object' ? location.origin : 'https://machine10101-vibes.github.io';
   return [
     'Tap the lock or tune icon in the address bar, open Site settings, and set Loopback network and Local network to Allow.',
-    'On this phone, open PocketPal, load the chat model, turn on Local API server and Allow web apps, and leave PocketPal in front.',
+    'On this phone, install the PocketPal release APK from GitHub over the Play Store app. It is the same app, it does not need Plus, and the model you already downloaded stays. Load that model, turn on Local API server (port 8080) and Allow web apps, and leave PocketPal in front.',
     'On this computer, start Ollama or LM Studio. Quit Ollama first and start it with OLLAMA_ORIGINS=' + origin
   ];
 }

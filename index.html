@@ -17,15 +17,15 @@
 </script>
 <base href="./">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=20261211c">
+<link rel="stylesheet" href="style.css?v=20261211d">
 <script src="scope.js" defer></script>
 <script src="records.js" defer></script>
 <script src="adapter.js" defer></script>
-<script src="local-models.js?v=20261211c" defer></script>
-<script src="devices.js?v=20261211c" defer></script>
+<script src="local-models.js?v=20261211d" defer></script>
+<script src="devices.js?v=20261211d" defer></script>
 <script src="chat.js" defer></script>
 <script src="github-repositories.js" defer></script>
-<script src="dashboard.js?v=20261211c" defer></script>
+<script src="dashboard.js?v=20261211d" defer></script>
 <script src="mind.js" defer></script>
 </head>
 <body>
@@ -72,7 +72,7 @@
       <button type="button" id="discover-models">Find models on this device</button>
       <ol class="model-steps" id="model-steps">
         <li>Tap the lock or tune icon in the address bar, open Site settings, and set <strong>Loopback network</strong> and <strong>Local network</strong> to Allow.</li>
-        <li>On this phone, open PocketPal, load the chat model, turn on <strong>Local API server</strong> and <strong>Allow web apps</strong>, and leave PocketPal in front.</li>
+        <li>On this phone, install the <a href="https://github.com/a-ghorbani/pocketpal-ai/releases" target="_blank" rel="noopener noreferrer">PocketPal release APK</a> over the Play Store app. It is the same app, it does not need Plus, and the model you already downloaded stays. Load that model, turn on <strong>Local API server</strong> (port 8080) and <strong>Allow web apps</strong>, and leave PocketPal in front.</li>
         <li>On this computer, start Ollama or LM Studio. Quit Ollama first and start it with <code>OLLAMA_ORIGINS=https://machine10101-vibes.github.io</code>.</li>
       </ol>
       <div class="model-selection" id="model-selection" hidden>
@@ -114,7 +114,7 @@
       <button type="button" id="discover-device-models">Find models on this device</button>
       <ol class="model-steps" id="device-steps">
         <li>Tap the lock or tune icon in the address bar, open Site settings, and set <strong>Loopback network</strong> and <strong>Local network</strong> to Allow.</li>
-        <li>On this phone, open PocketPal, load the chat model, turn on <strong>Local API server</strong> and <strong>Allow web apps</strong>, and leave PocketPal in front.</li>
+        <li>On this phone, install the <a href="https://github.com/a-ghorbani/pocketpal-ai/releases" target="_blank" rel="noopener noreferrer">PocketPal release APK</a> over the Play Store app. It is the same app, it does not need Plus, and the model you already downloaded stays. Load that model, turn on <strong>Local API server</strong> (port 8080) and <strong>Allow web apps</strong>, and leave PocketPal in front.</li>
         <li>On this computer, start Ollama or LM Studio. Quit Ollama first and start it with <code>OLLAMA_ORIGINS=https://machine10101-vibes.github.io</code>.</li>
       </ol>
       <div class="model-selection" id="device-model-selection" hidden>
@@ -145,7 +145,7 @@
           <li>Enable <strong>Settings → Local API server</strong> on port <strong>8080</strong> and <strong>Allow web apps</strong>. You do not need Allow other devices on the network when Goliath is on this phone.</li>
           <li>Return to Goliath and choose <strong>Find models on this device</strong>. Allow Chrome’s local network prompt if it appears.</li>
         </ol>
-        <p>Play Store PocketPal needs PocketPal Plus for the local API server. GitHub APK builds include it. Keep PocketPal in front while a prompt is running.</p>
+        <p>The Play Store build hides Local API server behind PocketPal Plus. The release APK on GitHub is the same signed app with that server included, so the Qwen file already on the phone stays put. Keep PocketPal in front while a prompt is running.</p>
         <a href="https://github.com/a-ghorbani/pocketpal-ai/blob/main/docs/local-api-server.md">PocketPal local API docs</a>
       </details>
       <details class="model-guide">

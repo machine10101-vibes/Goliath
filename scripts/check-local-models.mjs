@@ -86,6 +86,7 @@ assert(context.discoveryMessage(empty, 'denied').includes('three steps'), 'A blo
 assert(context.findSteps().length === 3, 'Find should show three concrete steps.');
 assert(context.findSteps()[0].includes('Site settings'), 'The first step should open Chrome site settings.');
 assert(context.findSteps()[1].includes('Allow web apps'), 'The phone step should name Allow web apps.');
+assert(context.findSteps()[1].includes('GitHub'), 'The phone step should use the PocketPal GitHub build instead of Plus.');
 assert(context.findSteps()[2].includes('OLLAMA_ORIGINS'), 'The computer step should name the Ollama origin setting.');
 assert(context.discoveryMessage(empty, 'granted').includes('11434'), 'A miss should name the server that did not answer.');
 
