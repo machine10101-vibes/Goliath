@@ -130,8 +130,22 @@ function chatRequestBody(model, messages) {
     body.max_tokens = 2048;
     body.stream_options = { include_usage: true };
   }
-  if (name === 'pocketpal' || name === 'goliath') body.chat_template_kwargs = { enable_thinking: false };
+  if (name === 'pocketpal' || name === 'goliath') {
+    body.chat_template_kwargs = { enable_thinking: false };
+    /* Qwen's non-thinking sampler. Without it a 4B model loops into junk like a binary-digit rant. */
+    body.temperature = 0.7;
+    body.top_p = 0.8;
+    body.top_k = 20;
+    body.presence_penalty = 1.5;
+  }
   return body;
+}
+
+function modelLabel(id) {
+  const text = String(id || '').trim();
+  const cut = Math.max(text.lastIndexOf('/'), text.lastIndexOf('\\'));
+  const base = (cut >= 0 ? text.slice(cut + 1) : text).replace(/\.gguf$/i, '');
+  return base || 'Model';
 }
 
 function isMobileDevice() {
@@ -558,7 +572,7 @@ function setupLocalModels(onConnectionChange) {
 
   function showActive(model) {
     const label = model
-      ? (model.device ? model.device.app + ' · ' + model.id : model.id)
+      ? (model.device ? model.device.app + ' · ' + modelLabel(model.id) : modelLabel(model.id))
       : '';
     element('active-model-name').textContent = label;
     element('model-active').hidden = !model;

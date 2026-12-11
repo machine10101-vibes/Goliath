@@ -234,14 +234,33 @@ function setupChat(hooks) {
   let streaming = null;
   let confirmTimer;
 
-  instructions.value = hooks.session.projectInstructions;
-  instructions.addEventListener('input', () => {
-    hooks.session.projectInstructions = instructions.value.slice(0, 4000);
+  const toolbar = document.getElementById('thread-toolbar');
+  const instructionsPanel = document.getElementById('project-instructions-panel');
+
+  function logging() {
+    return hooks.session.mode === 'project';
+  }
+
+  function currentProject() {
+    return hooks.session.projects.find((project) => project.id === hooks.session.currentProjectId) || hooks.session.projects[0];
+  }
+
+  function syncInstructions() {
+    const project = currentProject();
+    if (instructionsPanel) instructionsPanel.hidden = !logging();
+    if (instructions && document.activeElement !== instructions) instructions.value = logging() ? project.instructions : '';
+  }
+
+  instructions?.addEventListener('input', () => {
+    if (!logging()) return;
+    currentProject().instructions = instructions.value.slice(0, 4000);
     hooks.persist();
   });
 
   function currentThread() {
-    return hooks.session.threads.find((thread) => thread.id === hooks.session.currentThreadId) || hooks.session.threads[0];
+    if (!logging()) return hooks.session.chatThread;
+    const project = currentProject();
+    return project.threads.find((thread) => thread.id === project.currentThreadId) || project.threads[0];
   }
 
   function titleFrom(messages) {
@@ -267,7 +286,12 @@ function setupChat(hooks) {
   function fillSelect() {
     const thread = currentThread();
     const running = hooks.isRunning();
-    select.replaceChildren(...hooks.session.threads.map((entry) => new Option(entry.title, entry.id)));
+    const threads = logging() ? currentProject().threads : [thread];
+    if (toolbar) toolbar.hidden = !logging();
+    const clearChat = document.getElementById('chat-clear');
+    if (clearChat) clearChat.hidden = logging() || !thread.messages.length;
+    syncInstructions();
+    select.replaceChildren(...threads.map((entry) => new Option(entry.title, entry.id)));
     select.value = thread.id;
     select.disabled = running;
     newButton.disabled = running || !thread.messages.length;
@@ -275,7 +299,7 @@ function setupChat(hooks) {
     branchButton.hidden = !thread.messages.length;
     if (deleteButton) {
       deleteButton.disabled = running;
-      deleteButton.hidden = hooks.session.threads.length < 2 && !thread.messages.length;
+      deleteButton.hidden = !logging() || (currentProject().threads.length < 2 && !thread.messages.length);
     }
   }
 
@@ -304,9 +328,10 @@ function setupChat(hooks) {
     const title = document.createElement('h3');
     title.textContent = 'What do you need?';
     const hint = document.createElement('p');
-    hint.textContent = hooks.getModel()
-      ? 'Type a command, tap the microphone, or start from one of these.'
-      : 'Set up a model above, then type a command or start from one of these.';
+    const saved = hooks.session.mode === 'project';
+    hint.textContent = saved
+      ? (hooks.getModel() ? 'This project keeps the conversation on this device.' : 'Set up a model. This project keeps the conversation on this device.')
+      : (hooks.getModel() ? 'Chat answers what you say. It is not saved.' : 'Set up a model. Chat answers what you say and is not saved.');
     const quick = document.createElement('div');
     quick.className = 'quick';
     for (const [label, text] of quickPrompts) {
@@ -345,7 +370,7 @@ function setupChat(hooks) {
       const head = document.createElement('div');
       head.className = 'turn-head';
       const who = document.createElement('b');
-      who.textContent = message.role === 'user' ? 'You' : (message.model || 'Assistant');
+      who.textContent = message.role === 'user' ? 'You' : (message.model ? modelLabel(message.model) : 'Assistant');
       head.append(who);
       const label = message.status === 'error' ? 'Error' : message.status === 'stopped' ? 'Stopped' : '';
       if (label) {
@@ -410,9 +435,10 @@ function setupChat(hooks) {
   }
 
   function addThread(thread) {
-    hooks.session.threads.unshift(thread);
-    hooks.session.threads.length = Math.min(hooks.session.threads.length, 20);
-    hooks.session.currentThreadId = thread.id;
+    const project = currentProject();
+    project.threads.unshift(thread);
+    project.threads.length = Math.min(project.threads.length, 20);
+    project.currentThreadId = thread.id;
     pendingEdit = null;
     resetDelete();
     hooks.persist();
@@ -421,6 +447,12 @@ function setupChat(hooks) {
 
   function newThread() {
     if (hooks.isRunning()) return false;
+    if (!logging()) {
+      hooks.session.chatThread = emptyThread();
+      pendingEdit = null;
+      renderThread();
+      return true;
+    }
     if (!currentThread().messages.length) return true;
     addThread(emptyThread());
     return true;
@@ -431,7 +463,7 @@ function setupChat(hooks) {
       select.value = currentThread().id;
       return;
     }
-    hooks.session.currentThreadId = select.value;
+    currentProject().currentThreadId = select.value;
     pendingEdit = null;
     resetDelete();
     hooks.persist();
@@ -463,9 +495,10 @@ function setupChat(hooks) {
       }
       resetDelete();
       const gone = currentThread();
-      hooks.session.threads = hooks.session.threads.filter((thread) => thread.id !== gone.id);
-      if (!hooks.session.threads.length) hooks.session.threads.push(emptyThread());
-      hooks.session.currentThreadId = hooks.session.threads[0].id;
+      const project = currentProject();
+      project.threads = project.threads.filter((thread) => thread.id !== gone.id);
+      if (!project.threads.length) project.threads.push(emptyThread());
+      project.currentThreadId = project.threads[0].id;
       pendingEdit = null;
       hooks.persist();
       renderThread();
@@ -477,7 +510,7 @@ function setupChat(hooks) {
   function chatMessages(thread) {
     const turns = [];
     for (const message of thread.messages) {
-      if (message.role === 'assistant' && (message.status === 'error' || message.status === 'partial')) continue;
+      if (message.role === 'assistant' && message.status !== 'complete') continue;
       if (!message.content.trim()) continue;
       const previous = turns[turns.length - 1];
       if (previous && previous.role === message.role) {
@@ -486,7 +519,7 @@ function setupChat(hooks) {
         turns.push({ role: message.role, content: message.content });
       }
     }
-    const instructionsText = hooks.session.projectInstructions.trim();
+    const instructionsText = logging() ? currentProject().instructions.trim() : '';
     let used = instructionsText.length;
     const kept = [];
     for (let i = turns.length - 1; i >= 0; i -= 1) {
@@ -504,7 +537,7 @@ function setupChat(hooks) {
     const parts = [];
     const tokens = usage && usage.completionTokens;
     if (tokens > 0) {
-      parts.push(tokens + ' tokens');
+      parts.push(tokens + (tokens === 1 ? ' token' : ' tokens'));
       const span = (end - (firstAt || startedAt)) / 1000;
       if (span > 0.2) parts.push((tokens / span).toFixed(tokens / span < 10 ? 1 : 0) + ' tok/s');
     }
@@ -518,7 +551,7 @@ function setupChat(hooks) {
       role: 'assistant',
       content: '',
       status: 'partial',
-      model: run.model.id,
+      model: modelLabel(run.model.id),
       meta: '',
       createdAt: new Date().toISOString()
     };
@@ -632,5 +665,18 @@ function setupChat(hooks) {
   }
 
   renderThread();
-  return { send, renderThread, showCapabilities, recordExchange, cancelEdit, newThread, isEditing: () => Boolean(pendingEdit) };
+  return {
+    send,
+    renderThread,
+    showCapabilities,
+    recordExchange,
+    cancelEdit,
+    newThread,
+    refresh() {
+      pendingEdit = null;
+      resetDelete();
+      renderThread();
+    },
+    isEditing: () => Boolean(pendingEdit)
+  };
 }

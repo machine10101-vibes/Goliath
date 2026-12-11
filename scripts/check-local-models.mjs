@@ -121,7 +121,7 @@ const replyContext = {
 };
 vm.runInNewContext(readFileSync('adapter.js', 'utf8') + '\nthis.modelAdapter = modelAdapter;', replyContext);
 vm.runInNewContext(
-  readFileSync('local-models.js', 'utf8') + '\nthis.generateLocalReply = generateLocalReply; this.modelProviders = modelProviders;',
+  readFileSync('local-models.js', 'utf8') + '\nthis.generateLocalReply = generateLocalReply; this.modelProviders = modelProviders; this.modelLabel = modelLabel; this.chatRequestBody = chatRequestBody;',
   replyContext
 );
 
@@ -184,5 +184,10 @@ const answer = await replyContext.generateLocalReply(
   () => {}
 );
 assert(answer === '20', 'The reply should be the text after the think block.');
+
+assert(replyContext.modelLabel('/storage/emulated/0/Android/data/com.goliath.commandcenter/files/models/qwen3.5-4b-q4.gguf') === 'qwen3.5-4b-q4', 'A phone model path should show as the file name.');
+const request = replyContext.chatRequestBody(goliathModel, [{ role: 'user', content: 'what is 10 + 10' }]);
+assert(request.chat_template_kwargs.enable_thinking === false, 'On-device requests should turn thinking off.');
+assert(request.temperature === 0.7 && request.presence_penalty === 1.5, 'On-device requests should use Qwen’s non-thinking sampler.');
 
 console.log('Reply stream checks passed.');

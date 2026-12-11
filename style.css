@@ -162,6 +162,26 @@ h2 span { margin-right: 6px; color: var(--cyan); font-family: var(--mono); }
 /* Console */
 .command { display: flex; flex-direction: column; overflow: hidden; }
 .command-head { flex: none; padding: 10px 12px; border-bottom: 1px solid var(--edge); }
+.work-mode { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--edge); background: #0a1322; }
+.mode-switch { display: flex; gap: 6px; align-items: center; }
+.mode-switch #chat-clear { margin-left: auto; background: transparent; color: var(--muted); border-color: transparent; font-weight: 600; }
+.mode-switch button {
+  min-height: 36px; padding: 4px 14px; border-radius: 99px; border: 1px solid var(--edge-2);
+  background: transparent; color: var(--muted); font-weight: 700;
+}
+.mode-switch button[aria-selected="true"] { background: var(--cyan); color: var(--cyan-ink); border-color: var(--cyan); }
+.project-bar { display: flex; gap: 6px; align-items: end; }
+.project-bar label { flex: 1.2 1 140px; min-width: 0; display: flex; flex-direction: column; gap: 3px; color: var(--dim); font: 600 11px/1.2 var(--mono); letter-spacing: .04em; text-transform: uppercase; }
+.project-bar input, .project-bar select {
+  width: 100%; min-height: 36px; padding: 4px 8px; text-transform: none; letter-spacing: 0;
+  color: var(--ink); background: var(--well); border: 1px solid #3a536c; border-radius: 8px; font: 14px/1.3 system-ui, sans-serif;
+}
+.project-bar select { flex: 1 1 120px; width: auto; }
+.project-bar button {
+  flex: none; min-height: 36px; padding: 4px 11px; color: var(--cyan); background: #102238;
+  border: 1px solid var(--edge-2); border-radius: 8px; font-size: 12.5px; font-weight: 600;
+}
+.work-mode .project-instructions { margin-top: 0; }
 .model-chip {
   margin-left: auto; min-width: 0; max-width: 100%; display: inline-flex; align-items: center; gap: 8px;
   min-height: 36px; padding: 5px 6px 5px 11px; border: 1px solid var(--edge-2); border-radius: 99px; background: #0d1c2e;
@@ -371,7 +391,7 @@ h2 span { margin-right: 6px; color: var(--cyan); font-family: var(--mono); }
   .ring-b { inset: 9%; }
   .ring-c { inset: 19%; }
   .command-head { padding: 10px 16px; }
-  .thread-toolbar { padding: 8px 16px; }
+  .work-mode, .thread-toolbar { padding-left: 16px; padding-right: 16px; }
   .thread { padding: 20px max(clamp(16px, 3vw, 36px), calc((100% - 860px) / 2)) 24px; }
   .model-panel { padding: 18px clamp(16px, 3vw, 36px); }
   .composer { margin: 0 16px; }

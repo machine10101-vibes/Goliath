@@ -19,14 +19,25 @@ function emptyThread(parentId = null) {
   };
 }
 
-function emptyRecords() {
+function emptyProject(name) {
   const thread = emptyThread();
   return {
-    activity: [{ title: 'Dashboard ready', time: new Date() }],
-    completed: 0,
-    projectInstructions: '',
+    id: newId(),
+    name: readString(name, 80) || 'Untitled',
+    instructions: '',
     threads: [thread],
     currentThreadId: thread.id
+  };
+}
+
+function emptyRecords() {
+  const project = emptyProject('Untitled');
+  return {
+    mode: 'chat',
+    activity: [{ title: 'Dashboard ready', time: new Date() }],
+    completed: 0,
+    projects: [project],
+    currentProjectId: project.id
   };
 }
 
@@ -70,57 +81,97 @@ function readThreads(list, fallback) {
   return threads.length ? threads : fallback;
 }
 
+function readActivity(raw) {
+  const activity = [];
+  if (!raw || !Array.isArray(raw.activity)) return activity;
+  for (const event of raw.activity.slice(0, activityLimit)) {
+    if (!event || typeof event.title !== 'string') continue;
+    const time = new Date(event.time);
+    if (!event.title.trim() || Number.isNaN(time.valueOf())) continue;
+    const item = { title: event.title.slice(0, 500), time };
+    if (resultValues.has(event.result)) item.result = event.result;
+    activity.push(item);
+  }
+  return activity;
+}
+
+function readProject(item) {
+  if (!item || typeof item !== 'object') return null;
+  const threads = readThreads(item.threads, [emptyThread()]);
+  return {
+    id: readString(item.id, 80) || newId(),
+    name: readString(item.name, 80) || 'Untitled',
+    instructions: readString(item.instructions, 4000),
+    threads,
+    currentThreadId: threads.some((thread) => thread.id === item.currentThreadId) ? item.currentThreadId : threads[0].id
+  };
+}
+
 function readRecords() {
   try {
     const raw = JSON.parse(localStorage.getItem(recordsKey) || '');
-    if (!raw || (raw.version !== 1 && raw.version !== 2) || !Array.isArray(raw.activity)) return emptyRecords();
-    const activity = [];
-    for (const event of raw.activity.slice(0, activityLimit)) {
-      if (!event || typeof event.title !== 'string') continue;
-      const time = new Date(event.time);
-      if (!event.title.trim() || Number.isNaN(time.valueOf())) continue;
-      const item = { title: event.title.slice(0, 500), time };
-      if (resultValues.has(event.result)) item.result = event.result;
-      activity.push(item);
-    }
+    if (!raw || (raw.version !== 1 && raw.version !== 2 && raw.version !== 3)) return emptyRecords();
     const base = emptyRecords();
-    const threads = readThreads(raw.threads, base.threads);
-    const currentThreadId = threads.some((thread) => thread.id === raw.currentThreadId)
-      ? raw.currentThreadId
-      : threads[0].id;
+    const activity = readActivity(raw);
     const completed = Number.isInteger(raw.completed) && raw.completed >= 0 ? raw.completed : 0;
+    let projects = [];
+    if (raw.version === 3 && Array.isArray(raw.projects)) {
+      projects = raw.projects.map(readProject).filter(Boolean).slice(0, threadLimit);
+    } else if (Array.isArray(raw.activity)) {
+      const threads = readThreads(raw.threads, base.projects[0].threads);
+      const project = emptyProject(threads.some((thread) => thread.messages.length) ? 'Saved' : 'Untitled');
+      project.instructions = readString(raw.projectInstructions, 4000);
+      project.threads = threads;
+      project.currentThreadId = threads.some((thread) => thread.id === raw.currentThreadId) ? raw.currentThreadId : threads[0].id;
+      projects = [project];
+    }
+    if (!projects.length) return emptyRecords();
+    const currentProjectId = projects.some((project) => project.id === raw.currentProjectId)
+      ? raw.currentProjectId
+      : projects[0].id;
     return {
+      mode: raw.mode === 'project' ? 'project' : 'chat',
       activity: activity.length ? activity : base.activity,
       completed,
-      projectInstructions: readString(raw.projectInstructions, 4000),
-      threads,
-      currentThreadId
+      projects,
+      currentProjectId
     };
   } catch {
     return emptyRecords();
   }
 }
 
+function writeProject(project) {
+  return {
+    id: project.id,
+    name: readString(project.name, 80) || 'Untitled',
+    instructions: readString(project.instructions, 4000),
+    currentThreadId: project.currentThreadId,
+    threads: project.threads.slice(0, threadLimit).map((thread) => ({
+      id: thread.id,
+      title: thread.title,
+      parentId: thread.parentId,
+      createdAt: thread.createdAt,
+      messages: readMessages(thread.messages)
+    }))
+  };
+}
+
 function writeRecords(session) {
   try {
+    const projects = (Array.isArray(session.projects) ? session.projects : []).slice(0, threadLimit).map(writeProject);
     localStorage.setItem(recordsKey, JSON.stringify({
-      version: 2,
+      version: 3,
       workspace: 'local-operator',
+      mode: session.mode === 'project' ? 'project' : 'chat',
       activity: session.activity.slice(0, activityLimit).map((event) => ({
         title: event.title,
         result: event.result,
         time: event.time.toISOString()
       })),
       completed: session.completed,
-      projectInstructions: readString(session.projectInstructions, 4000),
-      currentThreadId: session.currentThreadId,
-      threads: session.threads.slice(0, threadLimit).map((thread) => ({
-        id: thread.id,
-        title: thread.title,
-        parentId: thread.parentId,
-        createdAt: thread.createdAt,
-        messages: readMessages(thread.messages)
-      }))
+      currentProjectId: session.currentProjectId,
+      projects
     }));
   } catch {
     /* Storage can be blocked; the session still works in memory. */

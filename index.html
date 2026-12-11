@@ -19,14 +19,14 @@
 </script>
 <base href="./">
 <link rel="icon" href="logo.png" type="image/png">
-<link rel="stylesheet" href="style.css?v=20261211n">
-<script src="records.js?v=20261211n" defer></script>
+<link rel="stylesheet" href="style.css?v=20261211p">
+<script src="records.js?v=20261211p" defer></script>
 <script src="adapter.js?v=20261211o" defer></script>
-<script src="local-models.js?v=20261211o" defer></script>
-<script src="devices.js?v=20261211n" defer></script>
-<script src="chat.js?v=20261211n" defer></script>
+<script src="local-models.js?v=20261211p" defer></script>
+<script src="devices.js?v=20261211p" defer></script>
+<script src="chat.js?v=20261211p" defer></script>
 <script src="command-display.js?v=20261211n" defer></script>
-<script src="dashboard.js?v=20261211n" defer></script>
+<script src="dashboard.js?v=20261211p" defer></script>
 </head>
 <body>
 <a class="skip" href="#prompt">Skip to command box</a>
@@ -75,7 +75,27 @@
           <i class="dot" aria-hidden="true"></i><span id="command-target">No model yet</span><span class="chip-action" id="command-manage-label">Set up</span>
         </button>
       </div>
-      <div class="thread-toolbar" id="thread-toolbar">
+      <div class="work-mode">
+        <div class="mode-switch" role="tablist" aria-label="Where this conversation goes">
+          <button type="button" id="mode-chat" role="tab" aria-selected="true">Chat</button>
+          <button type="button" id="mode-project" role="tab" aria-selected="false">Project</button>
+          <button type="button" id="chat-clear" hidden>Clear</button>
+        </div>
+        <div class="project-bar" id="project-bar" hidden>
+          <label>Name
+            <input id="project-name" maxlength="80" autocomplete="off" placeholder="Name this project">
+          </label>
+          <label class="sr-only" for="project-id">Saved projects</label>
+          <select id="project-id"></select>
+          <button type="button" id="project-new">New</button>
+        </div>
+        <details class="project-instructions" id="project-instructions-panel" hidden>
+          <summary>Instructions</summary>
+          <label class="sr-only" for="project-instructions">Instructions sent with every message in this project</label>
+          <textarea id="project-instructions" maxlength="4000" rows="3" placeholder="Optional instructions for this project. They are sent with every message."></textarea>
+        </details>
+      </div>
+      <div class="thread-toolbar" id="thread-toolbar" hidden>
         <label class="sr-only" for="thread-id">Thread</label>
         <select id="thread-id"></select>
         <button type="button" id="thread-new">New</button>
@@ -142,11 +162,6 @@
                 </label>
                 <button type="submit" id="discover-lan-device">Find that phone</button>
               </form>
-            </details>
-            <details class="project-instructions">
-              <summary>Project instructions</summary>
-              <label class="sr-only" for="project-instructions">Project instructions layered on every local-model run</label>
-              <textarea id="project-instructions" maxlength="4000" rows="3" placeholder="Optional instructions for this project. They are sent with every run."></textarea>
             </details>
             <button type="button" class="panel-close" id="model-setup-close">Close setup</button>
           </div>
