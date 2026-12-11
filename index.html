@@ -6,6 +6,16 @@
 <meta name="theme-color" content="#080d17">
 <meta name="description" content="Explore Goliath’s neural core and simulate commands in its operator workspace.">
 <title>Goliath — Command Center</title>
+<script>
+(function () {
+  if (!/^https?:$/.test(location.protocol)) return;
+  var path = location.pathname;
+  var last = path.split('/').pop() || '';
+  if (path.slice(-1) === '/' || /\.[A-Za-z0-9]+$/.test(last)) return;
+  location.replace(path + '/' + location.search + location.hash);
+})();
+</script>
+<base href="./">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 <script src="dashboard.js" defer></script>
