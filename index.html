@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#070b13">
+<title>Goliath — Command Center</title>
+<link rel="stylesheet" href="style.css">
+<script src="dashboard.js" defer></script>
+<script src="mind.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./"><span class="mark" aria-hidden="true">◈</span><span>GOLIATH<small>COMMAND CENTER</small></span></a>
+  <nav aria-label="Workspaces">
+    <button data-tab="Overview" aria-pressed="true">Overview</button>
+    <button data-tab="Connectors" aria-pressed="false">Connectors</button>
+    <button data-tab="Devices" aria-pressed="false">Devices</button>
+    <button data-tab="Activity" aria-pressed="false">Activity</button>
+  </nav>
+  <div class="session"><span class="dot"></span> DEMO SESSION</div>
+</header>
+<main>
+  <div class="intro"><div><p class="eyebrow">OPERATOR WORKSPACE</p><h1 id="view-title">Mission control<span>.</span></h1></div><time id="clock"></time></div>
+  <div id="overview" class="grid">
+    <aside class="stack">
+      <section class="panel">
+        <h2><span aria-hidden="true">⌘</span> Connectors</h2>
+        <div class="entry"><b class="icon" aria-hidden="true">⌘</b><div>GitHub<small>Repository tools</small></div><span class="tag">DEMO</span></div>
+        <div class="entry"><b class="icon" aria-hidden="true">◇</b><div>Workspace files<small>Local file tools</small></div><span class="tag">DEMO</span></div>
+        <button class="text-button" data-tab="Connectors">View connectors <span aria-hidden="true">↗</span></button>
+      </section>
+      <section class="panel">
+        <h2><span aria-hidden="true">▣</span> Devices</h2>
+        <div class="entry"><b class="icon" aria-hidden="true">▱</b><div>Desktop<small>Unpaired</small></div></div>
+        <div class="entry"><b class="icon" aria-hidden="true">▯</b><div>Mobile<small>Unpaired</small></div></div>
+        <button class="text-button" data-tab="Devices">View devices <span aria-hidden="true">↗</span></button>
+      </section>
+    </aside>
+    <section class="panel core">
+      <div class="core-head"><h2><span aria-hidden="true">◈</span> Neural core</h2><span class="tag core-state" id="core-state">STANDBY</span></div>
+      <div class="stage">
+        <canvas id="mind" aria-label="Animated three-dimensional neural network shaped like a brain"></canvas>
+        <div class="axis axis-left" aria-hidden="true">X / Y / Z</div><div class="axis axis-right" aria-hidden="true">NEURAL FIELD</div>
+        <button class="motion" id="motion" aria-pressed="false">Pause motion</button>
+      </div>
+      <div class="core-foot"><span><span class="dot"></span> <span id="core-caption">Awaiting command</span></span><span id="orbit-hint">DRAG TO ORBIT</span></div>
+    </section>
+    <aside class="stack">
+      <section class="panel activity-panel">
+        <h2><span aria-hidden="true">⌁</span> Activity</h2>
+        <ol class="activity" id="activity-preview"></ol>
+        <button class="text-button" data-tab="Activity">View activity <span aria-hidden="true">↗</span></button>
+      </section>
+      <section class="panel">
+        <h2><span aria-hidden="true">◎</span> Execution</h2>
+        <div class="metric"><span>Environment</span><strong>Simulation</strong></div>
+        <div class="metric"><span>Device access</span><strong>Unavailable</strong></div>
+        <div class="metric"><span>Tasks completed</span><strong id="task-count">0</strong></div>
+      </section>
+    </aside>
+  </div>
+  <section class="panel detail" id="detail" aria-labelledby="view-title" hidden></section>
+  <section class="panel command" id="command">
+    <h2><span aria-hidden="true">›_</span> Command interface</h2>
+    <form id="command-form">
+      <label class="sr-only" for="prompt">Demo command</label>
+      <input id="prompt" placeholder="Give Goliath a command…" required maxlength="500" autocomplete="off">
+      <button type="submit" id="run">Run simulation <span aria-hidden="true">↵</span></button>
+      <button type="button" id="stop" hidden>Stop</button>
+    </form>
+    <div class="command-foot"><div class="quick"><button data-prompt="Summarize the GitHub workspace">Summarize workspace</button><button data-prompt="Check available devices">Check devices</button><button data-prompt="Inspect the MCP connector inventory">Inspect MCP tools</button></div><p id="feedback" role="status">Commands run in a local simulation.</p></div>
+  </section>
+</main>
+</body>
+</html>
