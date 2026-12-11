@@ -354,6 +354,9 @@ final class Engine {
             cmd.add("--jinja");
             cmd.add("--reasoning");
             cmd.add("off");
+            /* Qwen 3.5 still thinks when --reasoning off is ignored. Budget 0 closes that block immediately. */
+            cmd.add("--reasoning-budget");
+            cmd.add("0");
             cmd.add("--no-webui");
             cmd.add("--cors-origins");
             cmd.add("https://appassets.androidplatform.net");

@@ -40,14 +40,20 @@ showAppUpdate();
 const stored = readRecords();
 const activity = stored.activity;
 let completed = stored.completed;
+const session = {
+  mode: stored.mode,
+  projects: stored.projects,
+  currentProjectId: stored.currentProjectId,
+  chatThread: emptyThread()
+};
 
 function persist() {
   writeRecords({
+    mode: session.mode,
     activity,
     completed,
-    projectInstructions: stored.projectInstructions,
-    threads: stored.threads,
-    currentThreadId: stored.currentThreadId
+    projects: session.projects,
+    currentProjectId: session.currentProjectId
   });
 }
 
@@ -72,6 +78,7 @@ byId('model-setup-close')?.addEventListener('click', () => {
 });
 
 function record(title, result) {
+  if (session.mode === 'chat') return;
   activity.unshift({ title, result, time: new Date() });
   activity.length = Math.min(activity.length, 40);
   persist();
@@ -96,7 +103,7 @@ function setFeedback(state, message) {
 
 function idleHint(model) {
   return model
-    ? 'Commands go to ' + model.id + '. Enter sends, Shift+Enter adds a line.'
+    ? 'Commands go to ' + modelLabel(model.id) + '. Enter sends, Shift+Enter adds a line.'
     : 'Set up a model to begin. Commands go to that model.';
 }
 
@@ -134,14 +141,14 @@ function setExecutionModel(model) {
     const host = model ? model.endpoint.base.replace(/^https?:\/\//, '').replace(/\/.*$/, '') : '';
     const link = !model ? '' : model.endpoint.addressSpace !== 'loopback' ? host
       : (model.source || 'server') + (model.device ? ' on this phone' : ' on this device');
-    window.goliathDisplay.setModel(model ? model.id : '', link);
+    window.goliathDisplay.setModel(model ? modelLabel(model.id) : '', link);
   }
-  byId('command-target').textContent = model ? model.id : 'No model yet';
+  byId('command-target').textContent = model ? modelLabel(model.id) : 'No model yet';
   byId('command-manage-label').textContent = model ? 'Change' : 'Set up';
   setupChip?.toggleAttribute('data-connected', Boolean(model));
   if (model && changed) setModelSetup(false);
   if (!model && goliathAppShell) openModelSetup();
-  promptInput.placeholder = model ? 'Ask ' + model.id + '…' : 'Ask the model…';
+  promptInput.placeholder = model ? 'Ask ' + modelLabel(model.id) + '…' : 'Ask the model…';
   chat.showCapabilities(model);
   if (!model && activeRun?.model) {
     activeRun.controller.abort();
@@ -251,7 +258,7 @@ function beginRun(command) {
   const run = {
     command,
     model: localModel,
-    label: localModel.id,
+    label: modelLabel(localModel.id),
     controller: new AbortController(),
     /* The limit is on silence, not on total length: a long reply on a phone can take minutes. */
     touch() {
@@ -265,13 +272,13 @@ function beginRun(command) {
   speaker.begin();
   record('Queued · ' + run.label, 'queued');
   setRunning(true);
-  setFeedback('running', 'Waiting for ' + localModel.id + '…');
+  setFeedback('running', 'Waiting for ' + modelLabel(localModel.id) + '…');
   run.touch();
   return run;
 }
 
 const chat = setupChat({
-  session: stored,
+  session,
   persist,
   setFeedback,
   isRunning: () => Boolean(activeRun),
@@ -288,6 +295,86 @@ const chat = setupChat({
   },
   finish: finishRun
 });
+
+const modeChat = byId('mode-chat');
+const modeProject = byId('mode-project');
+const projectBar = byId('project-bar');
+const projectName = byId('project-name');
+const projectSelect = byId('project-id');
+
+function currentProject() {
+  return session.projects.find((project) => project.id === session.currentProjectId) || session.projects[0];
+}
+
+function paintMode() {
+  const projectMode = session.mode === 'project';
+  modeChat?.setAttribute('aria-selected', String(!projectMode));
+  modeProject?.setAttribute('aria-selected', String(projectMode));
+  if (projectBar) projectBar.hidden = !projectMode;
+  if (projectMode && projectSelect && projectName) {
+    projectSelect.replaceChildren(...session.projects.map((project) => new Option(project.name, project.id)));
+    projectSelect.value = currentProject().id;
+    if (document.activeElement !== projectName) {
+      projectName.value = currentProject().name === 'Untitled' ? '' : currentProject().name;
+    }
+  }
+  chat.refresh();
+}
+
+modeChat?.addEventListener('click', () => {
+  if (activeRun || session.mode === 'chat') return;
+  session.mode = 'chat';
+  persist();
+  paintMode();
+  setFeedback('idle', localModel ? idleHint(localModel) : 'Chat answers what you say and is not saved.');
+});
+
+modeProject?.addEventListener('click', () => {
+  if (activeRun || session.mode === 'project') return;
+  session.mode = 'project';
+  persist();
+  paintMode();
+  setFeedback('idle', 'This project saves its conversations on this device.');
+  if (currentProject().name === 'Untitled') projectName?.focus();
+});
+
+projectName?.addEventListener('input', () => {
+  if (session.mode !== 'project') return;
+  const name = projectName.value.trim().slice(0, 80);
+  currentProject().name = name || 'Untitled';
+  const option = [...projectSelect.options].find((item) => item.value === currentProject().id);
+  if (option) option.textContent = currentProject().name;
+  persist();
+});
+
+projectSelect?.addEventListener('change', () => {
+  if (activeRun) {
+    projectSelect.value = session.currentProjectId;
+    return;
+  }
+  session.currentProjectId = projectSelect.value;
+  persist();
+  paintMode();
+});
+
+byId('project-new')?.addEventListener('click', () => {
+  if (activeRun) return;
+  const project = emptyProject('Untitled');
+  session.projects.unshift(project);
+  session.projects.length = Math.min(session.projects.length, 20);
+  session.currentProjectId = project.id;
+  session.mode = 'project';
+  persist();
+  paintMode();
+  projectName?.focus();
+  setFeedback('idle', 'Name this project. Its conversations stay on this device.');
+});
+
+byId('chat-clear')?.addEventListener('click', () => {
+  if (chat.newThread()) setFeedback('idle', 'Cleared this chat. Nothing was saved.');
+});
+
+paintMode();
 
 function stopEverything() {
   connectTicket += 1;
@@ -364,7 +451,7 @@ function finishRun(run, outcome) {
     record('Failed · ' + run.label, 'error');
     return;
   }
-  completed += 1;
+  if (session.mode !== 'chat') completed += 1;
   const summary = outcome.meta ? 'Reply ready · ' + outcome.meta : 'Reply ready';
   setFeedback('complete', summary);
   record('Completed · ' + run.label, 'complete');

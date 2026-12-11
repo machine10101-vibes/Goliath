@@ -110,3 +110,84 @@ assert(context.findSteps()[0].includes('GGUF'), 'The in-app steps should point a
 assert(context.findSteps()[1].includes('command'), 'The in-app steps should send the command to the loaded model.');
 
 console.log('Local model checks passed.');
+
+const replyContext = {
+  URL,
+  TextDecoder,
+  navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 14) GoliathApp' },
+  location: { href: 'https://machine10101-vibes.github.io/Goliath/', origin: 'https://machine10101-vibes.github.io' },
+  Request: context.Request,
+  fetch: async () => { throw new Error('fetch was not stubbed'); }
+};
+vm.runInNewContext(readFileSync('adapter.js', 'utf8') + '\nthis.modelAdapter = modelAdapter;', replyContext);
+vm.runInNewContext(
+  readFileSync('local-models.js', 'utf8') + '\nthis.generateLocalReply = generateLocalReply; this.modelProviders = modelProviders; this.modelLabel = modelLabel; this.chatRequestBody = chatRequestBody;',
+  replyContext
+);
+
+function streamOf(chunks) {
+  const encoded = chunks.map((chunk) => new TextEncoder().encode(chunk));
+  let index = 0;
+  return {
+    ok: true,
+    status: 200,
+    body: {
+      getReader() {
+        return {
+          async read() {
+            if (index >= encoded.length) return { done: true, value: undefined };
+            return { done: false, value: encoded[index++] };
+          },
+          cancel() { return Promise.resolve(); }
+        };
+      }
+    }
+  };
+}
+
+const goliathModel = {
+  id: 'qwen3.5-4b-q4.gguf',
+  endpoint: {
+    token: '',
+    addressSpace: 'loopback',
+    base: 'http://127.0.0.1:8080',
+    provider: replyContext.modelProviders.goliath
+  }
+};
+
+replyContext.fetch = async () => streamOf([
+  'data: {"choices":[{"delta":{"reasoning_content":"Please continue the conversation. 10 + 10 is not ready."}}]}\n',
+  'data: {"choices":[{"delta":{},"finish_reason":"length"}]}\n',
+  'data: [DONE]\n'
+]);
+const shown = [];
+let thoughtOnly = false;
+try {
+  await replyContext.generateLocalReply(goliathModel, [{ role: 'user', content: 'what is 10 + 10' }], { aborted: false }, (partial) => {
+    shown.push(partial);
+  });
+} catch (error) {
+  thoughtOnly = /did not answer/.test(error.message);
+}
+assert(thoughtOnly, 'A reasoning-only stream should not be presented as the answer.');
+assert(!shown.some((part) => /continue the conversation/.test(part)), 'Thinking text should never be shown as the reply.');
+
+replyContext.fetch = async () => streamOf([
+  'data: {"choices":[{"delta":{"content":"<think>The user wants me to continue the conversation.</think>\\n20"}}]}\n',
+  'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n',
+  'data: [DONE]\n'
+]);
+const answer = await replyContext.generateLocalReply(
+  goliathModel,
+  [{ role: 'user', content: 'what is 10 + 10' }],
+  { aborted: false },
+  () => {}
+);
+assert(answer === '20', 'The reply should be the text after the think block.');
+
+assert(replyContext.modelLabel('/storage/emulated/0/Android/data/com.goliath.commandcenter/files/models/qwen3.5-4b-q4.gguf') === 'qwen3.5-4b-q4', 'A phone model path should show as the file name.');
+const request = replyContext.chatRequestBody(goliathModel, [{ role: 'user', content: 'what is 10 + 10' }]);
+assert(request.chat_template_kwargs.enable_thinking === false, 'On-device requests should turn thinking off.');
+assert(request.temperature === 0.7 && request.presence_penalty === 1.5, 'On-device requests should use Qwen’s non-thinking sampler.');
+
+console.log('Reply stream checks passed.');

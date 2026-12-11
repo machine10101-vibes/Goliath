@@ -66,6 +66,10 @@ assert(openaiTools.error && openaiTools.error.includes('tool calls'), 'OpenAI to
 
 const reasoning = modelAdapter.consumeOpenAI('', 'data: {"choices":[{"delta":{"reasoning_content":"plan"}}]}\ndata: [DONE]\n');
 assert(reasoning.reasoning.join('') === 'plan' && !reasoning.deltas.length, 'OpenAI streams should keep reasoning_content apart from the answer.');
+
+assert(modelAdapter.visibleAnswer('<think>The user wants me to continue the conversation.</think>\n20') === '\n20', 'A closed think block should leave the answer.');
+assert(modelAdapter.visibleAnswer('20<think>still thinking') === '20', 'An unclosed think block should not be shown.');
+assert(modelAdapter.visibleAnswer('10 + 10 = 20') === '10 + 10 = 20', 'A plain answer should stay intact.');
 assert(modelAdapter.mapHttpError(400, 'the request exceeds the available context size').includes('new thread'), 'A context overflow should tell the operator to start a new thread.');
 assert(!modelAdapter.mapHttpError(503).includes('PocketPal'), 'A plain 503 should not blame PocketPal.');
 

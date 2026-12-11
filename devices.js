@@ -11,9 +11,9 @@ function setupDevices(hub) {
   function renderPaired(model) {
     const phone = model?.device?.kind === 'android';
     paired.hidden = !phone;
-    pairedName.textContent = phone ? model.id : '';
+    pairedName.textContent = phone ? modelLabel(model.id) : '';
     const note = phone
-      ? model.id + ' on PocketPal'
+      ? modelLabel(model.id) + ' on PocketPal'
       : 'Unpaired';
     const tag = phone ? 'Paired' : 'Unpaired';
     for (const prefix of ['overview', 'panel']) {
