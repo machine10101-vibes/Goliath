@@ -13,6 +13,7 @@ setInterval(updateClock, 1000);
 
 const views = {
   overview: { title: 'Mission control' },
+  models: { title: 'Local models' },
   connectors: {
     title: 'Connectors',
     description: 'Connector inventory for this simulation. Live connector and MCP access require a backend.',
@@ -30,7 +31,7 @@ const views = {
       ['▯', 'Mobile', 'No mobile companion connected', 'Unpaired']
     ]
   },
-  activity: { title: 'Activity', description: 'The latest events in this demo session.' }
+  activity: { title: 'Activity', description: 'The latest events in this session.' }
 };
 const dashboard = byId('dashboard');
 const detail = byId('detail');
@@ -101,9 +102,11 @@ function renderView(moveFocus = false) {
     if (link.dataset.view === name) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
-  detail.hidden = overview;
+  const models = name === 'models';
+  byId('models-panel').hidden = !models;
+  detail.hidden = overview || models;
   detail.replaceChildren();
-  if (!overview) renderDetail(view, name);
+  if (!detail.hidden) renderDetail(view, name);
   if (moveFocus) {
     title.focus({ preventScroll: true });
     title.scrollIntoView({ block: 'nearest' });
@@ -145,10 +148,18 @@ const promptInput = byId('prompt');
 const runButton = byId('run');
 const stopButton = byId('stop');
 const feedback = byId('feedback');
+const quickCommands = [...document.querySelectorAll('[data-prompt]')];
+const simulationExamples = quickCommands.map((button) => [button.textContent, button.dataset.prompt]);
+const localExamples = [
+  ['Draft a checklist', 'Draft a checklist for testing a browser application before release.'],
+  ['Explain a concept', 'Explain how local language models run on a computer.'],
+  ['Brainstorm ideas', 'Brainstorm three ideas for improving a project dashboard.']
+];
+let localModel = null;
 let activeRun = null;
 let completed = 0;
 
-for (const button of document.querySelectorAll('[data-prompt]')) {
+for (const button of quickCommands) {
   button.addEventListener('click', () => {
     promptInput.value = button.dataset.prompt;
     promptInput.focus();
@@ -166,8 +177,28 @@ function setRunning(running) {
   stopButton.hidden = !running;
   if (transferFocus) (running ? stopButton : runButton).focus({ preventScroll: true });
   byId('core-state').textContent = running ? 'Processing' : 'Standby';
-  byId('core-caption').textContent = running ? 'Simulating execution' : 'Awaiting command';
+  const processing = activeRun?.model ? 'Waiting for local model' : 'Simulating execution';
+  byId('core-caption').textContent = running ? processing : 'Awaiting command';
   document.body.classList.toggle('processing', running);
+}
+
+function setExecutionModel(model) {
+  localModel = model;
+  byId('session-mode').textContent = model ? 'Local model mode' : 'Simulation mode';
+  byId('execution-mode').textContent = model ? 'Local model' : 'Simulation';
+  byId('command-target').textContent = model ? 'Local model · ' + model.id : 'Simulation';
+  promptInput.placeholder = model ? 'Ask your local model…' : 'Give Goliath a command…';
+  const examples = model ? localExamples : simulationExamples;
+  quickCommands.forEach((button, index) => {
+    [button.textContent, button.dataset.prompt] = examples[index];
+  });
+  if (!model && activeRun?.model) {
+    finishRun(activeRun, 'stopped');
+  } else if (!activeRun) {
+    setFeedback('idle', model
+      ? 'Run sends your prompt to the selected model server.'
+      : 'Commands run locally in simulation mode.');
+  }
 }
 
 function resultFor(command) {
@@ -177,46 +208,80 @@ function resultFor(command) {
   return 'Simulation complete. The command was recorded in Activity.';
 }
 
-form.addEventListener('submit', (event) => {
+form.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (activeRun) return;
   const command = promptInput.value.trim();
   if (!command) {
-    setFeedback('error', 'Enter a command to run a simulation.');
+    setFeedback('error', 'Enter a command or prompt.');
     promptInput.focus();
     return;
   }
-  record('Queued · ' + command, 'queued');
-  setRunning(true);
-  setFeedback('running', 'Running simulation…');
-  activeRun = {
+  const model = localModel;
+  const run = {
     command,
-    timeout: setTimeout(() => finishRun('complete'), 1350)
+    model,
+    label: model ? model.id : command,
+    controller: model ? new AbortController() : null
   };
+  activeRun = run;
+  byId('model-answer').hidden = true;
+  byId('answer-text').textContent = '';
+  record('Queued · ' + run.label, 'queued');
+  setRunning(true);
+
+  if (!model) {
+    setFeedback('running', 'Running simulation…');
+    run.timeout = setTimeout(() => finishRun(run, 'complete'), 1350);
+    return;
+  }
+  setFeedback('running', 'Waiting for ' + model.id + '…');
+  run.timeout = setTimeout(() => {
+    run.controller.abort(new DOMException('The model request timed out.', 'TimeoutError'));
+  }, 180000);
+  try {
+    const reply = await generateLocalReply(model, command, run.controller.signal);
+    finishRun(run, 'complete', reply);
+  } catch (error) {
+    finishRun(run, 'error', error.message);
+  }
 });
 
-function finishRun(result) {
-  if (!activeRun) return;
-  const { command, timeout } = activeRun;
-  clearTimeout(timeout);
+function finishRun(run, result, detailText) {
+  if (!run || activeRun !== run) return;
+  clearTimeout(run.timeout);
   activeRun = null;
   setRunning(false);
   if (result === 'stopped') {
-    setFeedback('stopped', 'Simulation stopped.');
-    record('Stopped · ' + command, 'stopped');
+    run.controller?.abort();
+    setFeedback('stopped', run.model ? 'Model request canceled.' : 'Simulation stopped.');
+    record('Stopped · ' + run.label, 'stopped');
+    return;
+  }
+  if (result === 'error') {
+    setFeedback('error', detailText || 'The model request failed.');
+    record('Failed · ' + run.label, 'error');
     return;
   }
   byId('task-count').textContent = String(++completed);
-  setFeedback('complete', resultFor(command));
-  record('Completed · ' + command, 'complete');
+  if (run.model) {
+    byId('answer-source').textContent = 'Response from ' + run.model.id;
+    byId('answer-text').textContent = detailText;
+    byId('model-answer').hidden = false;
+    setFeedback('complete', 'Model response ready.');
+  } else {
+    setFeedback('complete', resultFor(run.command));
+  }
+  record('Completed · ' + run.label, 'complete');
 }
-stopButton.addEventListener('click', () => finishRun('stopped'));
+stopButton.addEventListener('click', () => finishRun(activeRun, 'stopped'));
 form.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && activeRun) {
     event.preventDefault();
-    finishRun('stopped');
+    finishRun(activeRun, 'stopped');
   }
 });
+setupLocalModels(setExecutionModel);
 
 function enableVoiceControl() {
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -239,26 +304,27 @@ function enableVoiceControl() {
   function handleSpeech(spoken) {
     const words = spoken.trim().replace(/\s+/g, ' ');
     const intent = words.toLowerCase().replace(/[.!?]+$/, '');
-    const route = /^(?:open|show|go to) (?:the )?(overview|connectors|devices|activity)$/.exec(intent);
+    const route = /^(?:open|show|go to) (?:the )?(overview|(?:local )?models|connectors|devices|activity)$/.exec(intent);
     if (route) {
-      const name = route[1];
+      const name = route[1].replace('local ', '');
       navigateTo('#' + name);
       report('Opened ' + views[name].title + '.');
       return;
     }
-    if (/^(?:stop|cancel)(?: (?:the )?simulation)?$/.test(intent)) {
+    if (/^(?:stop|cancel)(?: (?:the )?(?:simulation|request|generation))?$/.test(intent)) {
       if (activeRun) {
-        finishRun('stopped');
-        report('Stopped the simulation.');
+        const message = activeRun.model ? 'Canceled the model request.' : 'Stopped the simulation.';
+        finishRun(activeRun, 'stopped');
+        report(message);
       } else {
-        report('No simulation is running.');
+        report('No request is running.');
       }
       return;
     }
 
     const run = /^(?:run|execute)(?:[,:]?\s+(.+))?$/i.exec(words.replace(/[.!?]+$/, ''));
     if (run && activeRun) {
-      report('A simulation is already running.');
+      report('A request is already running.');
       return;
     }
     const draft = run ? run[1] : words;
