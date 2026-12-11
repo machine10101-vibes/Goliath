@@ -383,13 +383,21 @@ h2 span { margin-right: 6px; color: var(--cyan); font-family: var(--mono); }
 .voice-button:not([data-listening]) #voice-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .voice-chat[aria-pressed="true"] { color: var(--cyan-ink); background: var(--cyan); border-color: var(--cyan); }
 .voice-chat[data-listening] { color: #ffcae4; background: #3a2236; border-color: #8b536e; }
-#run, #stop {
-  flex: none; min-width: 58px; min-height: 32px; padding: 4px 10px; border: 1px solid transparent;
-  border-radius: 8px; font-weight: 750;
+#mode-project {
+  flex: none; min-height: 32px; padding: 2px 8px; border: 1px solid transparent; border-radius: 8px;
+  background: transparent; color: var(--muted); font-size: 11px; font-weight: 700;
 }
-#run { background: var(--cyan); color: var(--cyan-ink); }
+#mode-project:hover { background: #102238; border-color: var(--edge-2); color: var(--ink); }
+#mode-project[aria-selected="true"] { color: var(--cyan-ink); background: var(--cyan); border-color: var(--cyan); }
+#run, #stop {
+  flex: none; min-height: 32px; border: 1px solid transparent; border-radius: 8px; font-weight: 750;
+}
+#run {
+  display: inline-flex; align-items: center; justify-content: center; width: 32px; min-width: 32px;
+  padding: 0; background: var(--cyan); color: var(--cyan-ink); font-size: 16px; line-height: 1;
+}
 #run:hover { background: #b3f4ff; }
-#stop { background: #3a2236; color: #ffd1e5; border-color: #8b536e; }
+#stop { min-width: 52px; padding: 4px 10px; background: #3a2236; color: #ffd1e5; border-color: #8b536e; }
 #stop:hover { background: #532d49; }
 .console-foot { flex: none; min-height: 34px; padding: 7px 14px 9px; font-size: 12.5px; }
 #feedback, #voice-status { margin: 0; color: var(--muted); overflow-wrap: anywhere; }

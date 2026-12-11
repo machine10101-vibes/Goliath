@@ -19,14 +19,14 @@
 </script>
 <base href="./">
 <link rel="icon" href="logo.png" type="image/png">
-<link rel="stylesheet" href="style.css?v=20261211t">
+<link rel="stylesheet" href="style.css?v=20261211u">
 <script src="records.js?v=20261211p" defer></script>
 <script src="adapter.js?v=20261211p" defer></script>
 <script src="local-models.js?v=20261211p" defer></script>
 <script src="devices.js?v=20261211p" defer></script>
 <script src="chat.js?v=20261211p" defer></script>
 <script src="command-display.js?v=20261211r" defer></script>
-<script src="dashboard.js?v=20261211t" defer></script>
+<script src="dashboard.js?v=20261211u" defer></script>
 </head>
 <body>
 <a class="skip" href="#prompt">Skip to command box</a>
@@ -75,7 +75,6 @@
       <div class="work-mode">
         <div class="mode-switch" role="tablist" aria-label="Where this conversation goes">
           <button type="button" id="mode-chat" role="tab" aria-selected="true">Chat</button>
-          <button type="button" id="mode-project" role="tab" aria-selected="false">Project</button>
           <button type="button" id="chat-clear" hidden>Clear</button>
         </div>
         <div class="project-bar" id="project-bar" hidden>
@@ -144,7 +143,8 @@
           <button type="button" class="voice-button voice-chat" id="voice-chat" aria-pressed="false" aria-label="Talk" aria-describedby="voice-status">
             <span id="voice-chat-label">Talk</span>
           </button>
-          <button type="submit" id="run">Run <span aria-hidden="true">↵</span></button>
+          <button type="button" id="mode-project" aria-pressed="false" aria-selected="false">Project</button>
+          <button type="submit" id="run" aria-label="Run"><span aria-hidden="true">↵</span></button>
           <button type="button" id="stop" hidden>Stop</button>
         </div>
       </form>

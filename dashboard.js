@@ -554,6 +554,7 @@ function paintMode() {
   const projectMode = session.mode === 'project';
   modeChat?.setAttribute('aria-selected', String(!projectMode));
   modeProject?.setAttribute('aria-selected', String(projectMode));
+  modeProject?.setAttribute('aria-pressed', String(projectMode));
   if (projectBar) projectBar.hidden = !projectMode;
   if (projectMode && projectSelect && projectName) {
     projectSelect.replaceChildren(...session.projects.map((project) => new Option(project.name, project.id)));
