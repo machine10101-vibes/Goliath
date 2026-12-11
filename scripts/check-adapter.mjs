@@ -65,6 +65,8 @@ const openaiTools = modelAdapter.consumeOpenAI('', 'data: {"choices":[{"delta":{
 assert(openaiTools.error && openaiTools.error.includes('tool calls'), 'OpenAI tool_calls must be rejected.');
 
 const reasoning = modelAdapter.consumeOpenAI('', 'data: {"choices":[{"delta":{"reasoning_content":"plan"}}]}\ndata: [DONE]\n');
-assert(reasoning.deltas.join('') === 'plan', 'OpenAI streams should read reasoning_content when content is empty.');
+assert(reasoning.reasoning.join('') === 'plan' && !reasoning.deltas.length, 'OpenAI streams should keep reasoning_content apart from the answer.');
+assert(modelAdapter.mapHttpError(400, 'the request exceeds the available context size').includes('new thread'), 'A context overflow should tell the operator to start a new thread.');
+assert(!modelAdapter.mapHttpError(503).includes('PocketPal'), 'A plain 503 should not blame PocketPal.');
 
 console.log('Adapter checks passed.');

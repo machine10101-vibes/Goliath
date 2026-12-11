@@ -1,11 +1,238 @@
+/* Replies are rendered from Markdown into DOM nodes. Nothing here assigns HTML strings. */
+function renderInline(parent, text) {
+  const pattern = /(`+)([^\n]+?)\1|\*\*([^\n]+?)\*\*|\*([^\s*](?:[^*\n]*?[^\s*])?)\*|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>()]*[^\s<>().,;:!?'"])/g;
+  let last = 0;
+  let match;
+  while ((match = pattern.exec(text))) {
+    if (match.index > last) parent.append(text.slice(last, match.index));
+    if (match[2] !== undefined) {
+      const code = document.createElement('code');
+      code.textContent = match[2];
+      parent.append(code);
+    } else if (match[3] !== undefined) {
+      const strong = document.createElement('strong');
+      renderInline(strong, match[3]);
+      parent.append(strong);
+    } else if (match[4] !== undefined) {
+      const em = document.createElement('em');
+      renderInline(em, match[4]);
+      parent.append(em);
+    } else {
+      const link = document.createElement('a');
+      link.href = match[6] || match[7];
+      link.textContent = match[5] || match[7];
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      parent.append(link);
+    }
+    last = pattern.lastIndex;
+  }
+  if (last < text.length) parent.append(text.slice(last));
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.append(area);
+    area.select();
+    let copied = false;
+    try {
+      copied = document.execCommand('copy');
+    } catch {
+      copied = false;
+    }
+    area.remove();
+    return copied;
+  }
+}
+
+function copyButton(label, getText) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'thread-action';
+  button.textContent = label;
+  button.addEventListener('click', async () => {
+    const copied = await copyText(getText());
+    button.textContent = copied ? 'Copied' : 'Copy failed';
+    setTimeout(() => { button.textContent = label; }, 1400);
+  });
+  return button;
+}
+
+function codeBlock(code, language) {
+  const box = document.createElement('div');
+  box.className = 'code';
+  const head = document.createElement('div');
+  head.className = 'code-head';
+  const name = document.createElement('span');
+  name.textContent = language || 'code';
+  head.append(name, copyButton('Copy', () => code));
+  const pre = document.createElement('pre');
+  const inner = document.createElement('code');
+  inner.textContent = code;
+  pre.append(inner);
+  box.append(head, pre);
+  return box;
+}
+
+function tableCells(line) {
+  return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim());
+}
+
+function renderMarkdown(source) {
+  const root = document.createElement('div');
+  root.className = 'md';
+  const lines = String(source || '').replace(/\r\n?/g, '\n').split('\n');
+  const tableRule = /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/;
+  let paragraph = [];
+  let list = null;
+  let item = null;
+
+  function flush() {
+    if (!paragraph.length) return;
+    const node = document.createElement('p');
+    renderInline(node, paragraph.join('\n'));
+    root.append(node);
+    paragraph = [];
+  }
+  function endList() {
+    list = null;
+    item = null;
+  }
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    const fence = /^\s{0,3}(`{3,}|~{3,})\s*([\w+#.-]*)\s*$/.exec(line);
+    if (fence) {
+      flush();
+      endList();
+      const close = new RegExp('^\\s{0,3}\\' + fence[1][0] + '{' + fence[1].length + ',}\\s*$');
+      const code = [];
+      i += 1;
+      while (i < lines.length && !close.test(lines[i])) {
+        code.push(lines[i]);
+        i += 1;
+      }
+      root.append(codeBlock(code.join('\n'), fence[2]));
+      continue;
+    }
+    if (!line.trim()) {
+      flush();
+      item = null;
+      continue;
+    }
+    const heading = /^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
+    if (heading) {
+      flush();
+      endList();
+      const level = heading[1].length;
+      const node = document.createElement(level <= 2 ? 'h3' : level === 3 ? 'h4' : 'h5');
+      renderInline(node, heading[2]);
+      root.append(node);
+      continue;
+    }
+    if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) {
+      flush();
+      endList();
+      root.append(document.createElement('hr'));
+      continue;
+    }
+    const quote = /^\s{0,3}>\s?(.*)$/.exec(line);
+    if (quote) {
+      flush();
+      endList();
+      const parts = [quote[1]];
+      while (i + 1 < lines.length && /^\s{0,3}>/.test(lines[i + 1])) {
+        i += 1;
+        parts.push(lines[i].replace(/^\s{0,3}>\s?/, ''));
+      }
+      const node = document.createElement('blockquote');
+      renderInline(node, parts.join('\n'));
+      root.append(node);
+      continue;
+    }
+    if (line.includes('|') && i + 1 < lines.length && lines[i + 1].includes('-') && tableRule.test(lines[i + 1]) && !paragraph.length) {
+      flush();
+      endList();
+      const wrap = document.createElement('div');
+      wrap.className = 'table-wrap';
+      const table = document.createElement('table');
+      const head = table.createTHead().insertRow();
+      for (const cell of tableCells(line)) {
+        const th = document.createElement('th');
+        renderInline(th, cell);
+        head.append(th);
+      }
+      const body = table.createTBody();
+      i += 1;
+      while (i + 1 < lines.length && lines[i + 1].includes('|') && lines[i + 1].trim()) {
+        i += 1;
+        const row = body.insertRow();
+        for (const cell of tableCells(lines[i])) renderInline(row.insertCell(), cell);
+      }
+      wrap.append(table);
+      root.append(wrap);
+      continue;
+    }
+    const bullet = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/.exec(line);
+    if (bullet) {
+      flush();
+      const ordered = /\d/.test(bullet[2]);
+      if (!list || list.ordered !== ordered) {
+        const node = document.createElement(ordered ? 'ol' : 'ul');
+        if (ordered) node.start = parseInt(bullet[2], 10);
+        root.append(node);
+        list = { node, ordered };
+      }
+      item = document.createElement('li');
+      const depth = Math.min(2, Math.floor(bullet[1].replace(/\t/g, '  ').length / 2));
+      if (depth) item.dataset.depth = String(depth);
+      item.raw = bullet[3];
+      renderInline(item, item.raw);
+      list.node.append(item);
+      continue;
+    }
+    if (item && /^\s+\S/.test(line)) {
+      item.raw += '\n' + line.trim();
+      item.replaceChildren();
+      renderInline(item, item.raw);
+      continue;
+    }
+    endList();
+    paragraph.push(line);
+  }
+  flush();
+  return root;
+}
+
+const quickPrompts = [
+  ['Summarize', 'Summarize this in five bullet points:\n\n'],
+  ['Draft a reply', 'Draft a short, friendly reply to this message:\n\n'],
+  ['Explain an error', 'Explain this error and how to fix it:\n\n'],
+  ['Plan next steps', 'Break this goal into concrete next steps:\n\n']
+];
+const historyBudget = 16000;
+
 function setupChat(hooks) {
   const list = document.getElementById('thread');
-  const toolbar = document.getElementById('thread-toolbar');
+  const scroller = document.getElementById('console-body') || list;
   const select = document.getElementById('thread-id');
+  const newButton = document.getElementById('thread-new');
   const branchButton = document.getElementById('thread-branch');
+  const deleteButton = document.getElementById('thread-delete');
   const instructions = document.getElementById('project-instructions');
-  const capabilities = document.getElementById('model-capabilities');
-  let streamingId = null;
+  const bodies = new Map();
+  let pendingEdit = null;
+  let paintQueued = false;
+  let streaming = null;
+  let confirmTimer;
 
   instructions.value = hooks.session.projectInstructions;
   instructions.addEventListener('input', () => {
@@ -19,87 +246,184 @@ function setupChat(hooks) {
 
   function titleFrom(messages) {
     const first = messages.find((message) => message.role === 'user');
-    return first ? first.content.trim().slice(0, 48) : 'New thread';
+    return first ? first.content.trim().replace(/\s+/g, ' ').slice(0, 48) : 'New thread';
+  }
+
+  function nearBottom() {
+    return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 90;
+  }
+
+  function scrollToEnd() {
+    scroller.scrollTop = scroller.scrollHeight;
+  }
+
+  function resetDelete() {
+    clearTimeout(confirmTimer);
+    if (!deleteButton) return;
+    deleteButton.removeAttribute('data-confirm');
+    deleteButton.textContent = 'Delete';
   }
 
   function fillSelect() {
-    select.replaceChildren(...hooks.session.threads.map((thread) => new Option(thread.title, thread.id)));
-    select.value = currentThread().id;
-    branchButton.hidden = !currentThread().messages.length;
+    const thread = currentThread();
+    const running = hooks.isRunning();
+    select.replaceChildren(...hooks.session.threads.map((entry) => new Option(entry.title, entry.id)));
+    select.value = thread.id;
+    select.disabled = running;
+    newButton.disabled = running || !thread.messages.length;
+    branchButton.disabled = running;
+    branchButton.hidden = !thread.messages.length;
+    if (deleteButton) {
+      deleteButton.disabled = running;
+      deleteButton.hidden = hooks.session.threads.length < 2 && !thread.messages.length;
+    }
   }
 
-  function renderThread() {
+  function fillBody(body, message) {
+    if (message.role === 'user') {
+      body.textContent = message.content;
+    } else if (message.status === 'error') {
+      body.textContent = message.content;
+    } else {
+      body.replaceChildren(renderMarkdown(message.content));
+    }
+  }
+
+  function action(label, handler) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'thread-action';
+    button.textContent = label;
+    button.addEventListener('click', handler);
+    return button;
+  }
+
+  function emptyState() {
+    const box = document.createElement('div');
+    box.className = 'thread-empty';
+    const title = document.createElement('h3');
+    title.textContent = 'What do you need?';
+    const hint = document.createElement('p');
+    hint.textContent = hooks.getModel()
+      ? 'Type a command, tap the microphone, or start from one of these.'
+      : 'Set up a model above, then type a command or start from one of these.';
+    const quick = document.createElement('div');
+    quick.className = 'quick';
+    for (const [label, text] of quickPrompts) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.addEventListener('click', () => hooks.fillPrompt(text));
+      quick.append(button);
+    }
+    box.append(title, hint, quick);
+    return box;
+  }
+
+  function renderThread(keepScroll = false) {
     const thread = currentThread();
+    const stick = !keepScroll || nearBottom();
+    const running = hooks.isRunning();
     fillSelect();
-    const hasMessages = thread.messages.length > 0;
-    toolbar.hidden = !hooks.getModel();
-    list.hidden = !hasMessages;
+    bodies.clear();
     list.replaceChildren();
-    for (const message of thread.messages) {
+    if (!thread.messages.length) {
+      list.append(emptyState());
+      return;
+    }
+    const editIndex = pendingEdit && pendingEdit.threadId === thread.id
+      ? thread.messages.findIndex((message) => message.id === pendingEdit.messageId)
+      : -1;
+    thread.messages.forEach((message, index) => {
+      const isLast = index === thread.messages.length - 1;
       const article = document.createElement('article');
       article.className = 'turn';
       article.dataset.role = message.role;
       article.dataset.status = message.status;
+      if (streaming && streaming.id === message.id) article.dataset.streaming = '';
+      if (editIndex >= 0 && index >= editIndex) article.dataset.editing = '';
       const head = document.createElement('div');
       head.className = 'turn-head';
       const who = document.createElement('b');
       who.textContent = message.role === 'user' ? 'You' : (message.model || 'Assistant');
       head.append(who);
-      if (message.status === 'partial') {
+      const label = message.status === 'error' ? 'Error' : message.status === 'stopped' ? 'Stopped' : '';
+      if (label) {
         const tag = document.createElement('span');
         tag.className = 'tag';
-        tag.textContent = 'Partial';
-        head.append(tag);
-      }
-      if (message.status === 'error') {
-        const tag = document.createElement('span');
-        tag.className = 'tag';
-        tag.textContent = 'Error';
+        tag.textContent = label;
         head.append(tag);
       }
       const body = document.createElement('div');
       body.className = 'turn-body';
-      body.textContent = message.content || (message.role === 'assistant' ? '…' : '');
+      fillBody(body, message);
+      bodies.set(message.id, body);
       article.append(head, body);
-      if (!hooks.isRunning() && message.role === 'user') {
-        const edit = document.createElement('button');
-        edit.type = 'button';
-        edit.className = 'thread-action';
-        edit.textContent = 'Edit';
-        edit.addEventListener('click', () => editMessage(message.id));
-        article.append(edit);
-      }
-      if (!hooks.isRunning() && message.role === 'assistant' && message === thread.messages.at(-1)) {
-        const regen = document.createElement('button');
-        regen.type = 'button';
-        regen.className = 'thread-action';
-        regen.textContent = message.status === 'complete' ? 'Regenerate' : 'Retry';
-        regen.addEventListener('click', () => regenerate());
-        article.append(regen);
+      const isStreaming = streaming && streaming.id === message.id;
+      if (!isStreaming) {
+        const foot = document.createElement('div');
+        foot.className = 'turn-foot';
+        if (message.role === 'assistant' && message.meta) {
+          const meta = document.createElement('span');
+          meta.className = 'turn-meta';
+          meta.textContent = message.meta;
+          foot.append(meta);
+        }
+        if (message.content.trim()) foot.append(copyButton('Copy', () => message.content));
+        if (!running && message.role === 'user') foot.append(action('Edit', () => editMessage(message.id)));
+        if (!running && isLast) {
+          const text = message.role === 'user' ? 'Retry' : message.status === 'complete' ? 'Regenerate' : 'Retry';
+          foot.append(action(text, () => regenerate()));
+        }
+        if (foot.childElementCount) article.append(foot);
       }
       list.append(article);
-    }
-    if (hasMessages) list.lastElementChild?.scrollIntoView({ block: 'nearest' });
+    });
+    if (stick) scrollToEnd();
   }
 
-  function showCapabilities(model) {
-    const name = model ? providerName(model) : null;
-    const cap = name ? modelAdapter.capabilities[name] : null;
-    if (!capabilities) {
-      renderThread();
-      return;
-    }
-    capabilities.hidden = !cap;
-    if (!cap) {
-      capabilities.replaceChildren();
-      renderThread();
-      return;
-    }
-    capabilities.replaceChildren();
-    const intro = document.createElement('p');
-    intro.textContent = cap.label + ' adapter: streaming and system instructions are supported. ' + cap.unsupported;
-    capabilities.append(intro);
+  function paintStreaming() {
+    paintQueued = false;
+    if (!streaming) return;
+    const body = bodies.get(streaming.id);
+    if (!body) return;
+    const stick = nearBottom();
+    fillBody(body, streaming);
+    if (stick) scrollToEnd();
+  }
+
+  function queuePaint() {
+    if (paintQueued) return;
+    paintQueued = true;
+    (window.requestAnimationFrame || setTimeout)(paintStreaming);
+  }
+
+  function showCapabilities() {
+    renderThread(true);
+  }
+
+  function cancelEdit() {
+    if (!pendingEdit) return false;
+    pendingEdit = null;
+    renderThread(true);
+    return true;
+  }
+
+  function addThread(thread) {
+    hooks.session.threads.unshift(thread);
+    hooks.session.threads.length = Math.min(hooks.session.threads.length, 20);
+    hooks.session.currentThreadId = thread.id;
+    pendingEdit = null;
+    resetDelete();
+    hooks.persist();
     renderThread();
+  }
+
+  function newThread() {
+    if (hooks.isRunning()) return false;
+    if (!currentThread().messages.length) return true;
+    addThread(emptyThread());
+    return true;
   }
 
   select.addEventListener('change', () => {
@@ -108,44 +432,84 @@ function setupChat(hooks) {
       return;
     }
     hooks.session.currentThreadId = select.value;
+    pendingEdit = null;
+    resetDelete();
     hooks.persist();
     renderThread();
   });
 
-  document.getElementById('thread-new').addEventListener('click', () => {
-    if (hooks.isRunning()) return;
-    const thread = emptyThread();
-    hooks.session.threads.unshift(thread);
-    hooks.session.threads.length = Math.min(hooks.session.threads.length, 20);
-    hooks.session.currentThreadId = thread.id;
-    hooks.persist();
-    renderThread();
+  newButton.addEventListener('click', () => {
+    if (newThread()) hooks.fillPrompt('');
   });
 
   branchButton.addEventListener('click', () => {
     if (hooks.isRunning()) return;
     const source = currentThread();
     const branch = emptyThread(source.id);
-    branch.title = 'Branch of ' + source.title;
+    branch.title = ('Branch of ' + source.title).slice(0, 80);
     branch.messages = source.messages.map((message) => ({ ...message, id: newId() }));
-    hooks.session.threads.unshift(branch);
-    hooks.session.threads.length = Math.min(hooks.session.threads.length, 20);
-    hooks.session.currentThreadId = branch.id;
-    hooks.persist();
-    renderThread();
-    hooks.setFeedback('idle', 'Branched this thread. History is kept; new replies stay on the branch.');
+    addThread(branch);
+    hooks.setFeedback('idle', 'Branched this thread. The original is kept; new replies stay on the branch.');
   });
 
+  if (deleteButton) {
+    deleteButton.addEventListener('click', () => {
+      if (hooks.isRunning()) return;
+      if (!deleteButton.hasAttribute('data-confirm')) {
+        deleteButton.setAttribute('data-confirm', '');
+        deleteButton.textContent = 'Confirm delete';
+        confirmTimer = setTimeout(resetDelete, 4000);
+        return;
+      }
+      resetDelete();
+      const gone = currentThread();
+      hooks.session.threads = hooks.session.threads.filter((thread) => thread.id !== gone.id);
+      if (!hooks.session.threads.length) hooks.session.threads.push(emptyThread());
+      hooks.session.currentThreadId = hooks.session.threads[0].id;
+      pendingEdit = null;
+      hooks.persist();
+      renderThread();
+      hooks.setFeedback('idle', 'Deleted “' + gone.title + '”.');
+    });
+  }
+
+  /* Builds the request history: alternating turns, newest kept, trimmed to fit a small context window. */
   function chatMessages(thread) {
-    const messages = [];
-    const instructionsText = hooks.session.projectInstructions.trim();
-    if (instructionsText) messages.push({ role: 'system', content: instructionsText });
+    const turns = [];
     for (const message of thread.messages) {
-      if (message.role === 'assistant' && message.status !== 'complete') continue;
+      if (message.role === 'assistant' && (message.status === 'error' || message.status === 'partial')) continue;
       if (!message.content.trim()) continue;
-      messages.push({ role: message.role, content: message.content });
+      const previous = turns[turns.length - 1];
+      if (previous && previous.role === message.role) {
+        previous.content = (previous.content + '\n\n' + message.content).slice(-8000);
+      } else {
+        turns.push({ role: message.role, content: message.content });
+      }
     }
-    return messages;
+    const instructionsText = hooks.session.projectInstructions.trim();
+    let used = instructionsText.length;
+    const kept = [];
+    for (let i = turns.length - 1; i >= 0; i -= 1) {
+      if (kept.length && used + turns[i].content.length > historyBudget) break;
+      used += turns[i].content.length;
+      kept.unshift(turns[i]);
+    }
+    while (kept.length > 1 && kept[0].role === 'assistant') kept.shift();
+    return (instructionsText ? [{ role: 'system', content: instructionsText }] : []).concat(kept);
+  }
+
+  function describe(startedAt, firstAt, usage) {
+    const end = performance.now();
+    const seconds = (end - startedAt) / 1000;
+    const parts = [];
+    const tokens = usage && usage.completionTokens;
+    if (tokens > 0) {
+      parts.push(tokens + ' tokens');
+      const span = (end - (firstAt || startedAt)) / 1000;
+      if (span > 0.2) parts.push((tokens / span).toFixed(tokens / span < 10 ? 1 : 0) + ' tok/s');
+    }
+    parts.push(seconds.toFixed(seconds < 10 ? 1 : 0) + 's');
+    return parts.join(' · ');
   }
 
   async function runAssistant(run, thread) {
@@ -155,23 +519,29 @@ function setupChat(hooks) {
       content: '',
       status: 'partial',
       model: run.model.id,
+      meta: '',
       createdAt: new Date().toISOString()
     };
+    const request = chatMessages(thread);
     thread.messages.push(assistant);
     thread.messages = thread.messages.slice(-40);
-    streamingId = assistant.id;
+    streaming = assistant;
     renderThread();
+    const startedAt = performance.now();
+    let firstAt = 0;
+    const info = {};
     try {
-      const text = await generateLocalReply(run.model, chatMessages(thread), run.controller.signal, (partial) => {
+      const text = await generateLocalReply(run.model, request, run.controller.signal, (partial) => {
+        if (!firstAt) firstAt = performance.now();
         assistant.content = partial;
-        renderThread();
-      });
+        run.touch?.();
+        queuePaint();
+      }, info);
       assistant.content = text;
       assistant.status = 'complete';
+      assistant.meta = describe(startedAt, firstAt, info.usage);
       thread.title = titleFrom(thread.messages);
-      hooks.persist();
-      renderThread();
-      return { result: 'complete', text };
+      return { result: 'complete', text, meta: assistant.meta };
     } catch (error) {
       const timedOut = error?.name === 'TimeoutError' || run.controller.signal.reason?.name === 'TimeoutError';
       if (run.controller.signal.aborted && !timedOut) {
@@ -180,22 +550,30 @@ function setupChat(hooks) {
         } else {
           assistant.status = 'stopped';
         }
-        hooks.persist();
-        renderThread();
         return { result: 'stopped', text: assistant.content };
       }
-      assistant.status = 'error';
-      assistant.content = assistant.content.trim() || (timedOut ? 'The model request timed out.' : error.message);
-      hooks.persist();
-      renderThread();
-      return { result: 'error', text: timedOut ? 'The model request timed out.' : error.message };
+      const reason = timedOut ? 'The model stopped responding, so the request was ended.' : (error?.message || 'The model request failed.');
+      if (assistant.content.trim()) {
+        assistant.status = 'stopped';
+      } else {
+        assistant.status = 'error';
+        assistant.content = reason;
+      }
+      return { result: 'error', text: reason };
     } finally {
-      streamingId = null;
+      streaming = null;
+      hooks.persist();
     }
   }
 
   async function send(run) {
-    const thread = currentThread();
+    let thread = currentThread();
+    if (pendingEdit && pendingEdit.threadId === thread.id) {
+      const index = thread.messages.findIndex((message) => message.id === pendingEdit.messageId);
+      if (index >= 0) thread.messages = thread.messages.slice(0, index);
+    }
+    pendingEdit = null;
+    thread = currentThread();
     thread.messages.push({
       id: newId(),
       role: 'user',
@@ -211,53 +589,42 @@ function setupChat(hooks) {
 
   function editMessage(id) {
     const thread = currentThread();
-    const index = thread.messages.findIndex((message) => message.id === id);
-    if (index < 0 || thread.messages[index].role !== 'user') return;
-    hooks.fillPrompt(thread.messages[index].content);
-    thread.messages = thread.messages.slice(0, index);
-    hooks.persist();
-    renderThread();
-    hooks.setFeedback('idle', 'Edit the prompt and run it again. Later turns on this thread were removed.');
+    const message = thread.messages.find((entry) => entry.id === id);
+    if (!message || message.role !== 'user' || hooks.isRunning()) return;
+    pendingEdit = { threadId: thread.id, messageId: id };
+    hooks.fillPrompt(message.content);
+    renderThread(true);
+    hooks.setFeedback('idle', 'Editing an earlier prompt. Run replaces it and the turns after it. Press Esc to cancel.');
   }
 
   async function regenerate() {
+    if (hooks.isRunning()) return;
     if (!hooks.getModel()) {
-      hooks.setFeedback('error', 'Connect a local model to regenerate.');
+      hooks.setFeedback('error', 'Connect a model to try again.');
       return;
     }
     const thread = currentThread();
-    const last = thread.messages.at(-1);
-    if (last?.role === 'assistant') thread.messages.pop();
-    const user = thread.messages.at(-1);
+    const last = thread.messages[thread.messages.length - 1];
+    const user = last?.role === 'assistant' ? thread.messages[thread.messages.length - 2] : last;
     if (user?.role !== 'user') {
-      hooks.setFeedback('error', 'There is no prompt to regenerate.');
+      hooks.setFeedback('error', 'There is no prompt to run again.');
       return;
     }
     const run = hooks.beginRun(user.content);
     if (!run) return;
+    pendingEdit = null;
+    if (last.role === 'assistant') thread.messages.pop();
     const outcome = await runAssistant(run, thread);
-    hooks.finish(run, outcome.result, outcome.text);
+    hooks.finish(run, outcome);
   }
 
   function recordExchange(command, reply) {
     const thread = currentThread();
     const now = new Date().toISOString();
-    thread.messages.push({
-      id: newId(),
-      role: 'user',
-      content: command,
-      status: 'complete',
-      model: null,
-      createdAt: now
-    });
-    thread.messages.push({
-      id: newId(),
-      role: 'assistant',
-      content: reply,
-      status: 'complete',
-      model: 'Goliath',
-      createdAt: now
-    });
+    thread.messages.push(
+      { id: newId(), role: 'user', content: command, status: 'complete', model: null, createdAt: now },
+      { id: newId(), role: 'assistant', content: reply, status: 'complete', model: 'Goliath', createdAt: now }
+    );
     thread.messages = thread.messages.slice(-40);
     thread.title = titleFrom(thread.messages);
     hooks.persist();
@@ -265,5 +632,5 @@ function setupChat(hooks) {
   }
 
   renderThread();
-  return { send, renderThread, showCapabilities, recordExchange };
+  return { send, renderThread, showCapabilities, recordExchange, cancelEdit, newThread, isEditing: () => Boolean(pendingEdit) };
 }

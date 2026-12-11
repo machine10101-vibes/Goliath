@@ -46,6 +46,7 @@ function readMessages(list) {
       content: item.content.slice(0, 8000),
       status: messageStatuses.has(item.status) ? item.status : 'complete',
       model: readString(item.model, 120) || null,
+      meta: readString(item.meta, 80),
       createdAt: Number.isNaN(time.valueOf()) ? new Date().toISOString() : time.toISOString()
     });
   }

@@ -317,7 +317,7 @@ function readPhoneEndpoint(host, port, token) {
   return readModelEndpoint(address, modelProviders.pocketpal, token);
 }
 
-async function generateLocalReply(model, messages, signal, onDelta) {
+async function generateLocalReply(model, messages, signal, onDelta, info) {
   const name = providerName(model);
   const normalized = modelAdapter.normalizeMessages(messages);
   const headers = { Accept: 'application/json, text/event-stream, application/x-ndjson' };
@@ -356,18 +356,35 @@ async function generateLocalReply(model, messages, signal, onDelta) {
   const decoder = new TextDecoder();
   let buffer = '';
   let text = '';
+  let reasoning = '';
+  let finished = false;
   while (true) {
-    const { value, done } = await reader.read();
+    /* After the last text chunk, wait briefly for the usage chunk instead of holding the run open. */
+    const { value, done } = finished
+      ? await Promise.race([reader.read(), new Promise((resolve) => setTimeout(() => resolve({ done: true }), 1500))])
+      : await reader.read();
     const piece = decoder.decode(value || new Uint8Array(), { stream: !done });
     const parsed = consume(buffer, piece + (done && buffer + piece && !(buffer + piece).endsWith('\n') ? '\n' : ''));
     buffer = parsed.rest;
     if (parsed.error) throw new Error(parsed.error);
+    if (parsed.usage && info) info.usage = parsed.usage;
+    if (parsed.reasoning.length) {
+      reasoning += parsed.reasoning.join('');
+      if (!text) onDelta?.('');
+    }
     if (parsed.deltas.length) {
       text += parsed.deltas.join('');
       onDelta?.(text);
     }
-    if (parsed.done || done) break;
+    if (done) break;
+    if (parsed.done) {
+      if (name === 'ollama' || !info || info.usage) break;
+      finished = true;
+    }
   }
+  reader.cancel().catch(() => {});
+  /* A reasoning-only stream still produced an answer of sorts; show it instead of failing. */
+  if (!text.trim() && reasoning.trim()) text = reasoning;
   if (!text.trim() && buffer.trim()) {
     try {
       const data = JSON.parse(buffer);
@@ -484,7 +501,7 @@ function setupLocalModels(onConnectionChange) {
     const choice = catalog[Number(select.value)];
     if (!choice) return;
     connect(choice);
-    report('Using ' + choice.label + '. Run a prompt from the command interface.');
+    report('Using ' + choice.label + '.');
   }
 
   async function scanThisDevice() {

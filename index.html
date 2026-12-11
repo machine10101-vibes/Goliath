@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#080d17">
 <meta name="description" content="Run commands with Goliath and a local AI model.">
 <meta name="goliath-latest" content="6">
@@ -19,20 +19,20 @@
 </script>
 <base href="./">
 <link rel="icon" href="logo.png" type="image/png">
-<link rel="stylesheet" href="style.css?v=20261211m">
-<script src="records.js" defer></script>
-<script src="adapter.js" defer></script>
-<script src="local-models.js?v=20261211m" defer></script>
-<script src="devices.js?v=20261211m" defer></script>
-<script src="chat.js?v=20261211m" defer></script>
-<script src="command-display.js?v=20261211m" defer></script>
-<script src="dashboard.js?v=20261211m" defer></script>
+<link rel="stylesheet" href="style.css?v=20261211n">
+<script src="records.js?v=20261211n" defer></script>
+<script src="adapter.js?v=20261211n" defer></script>
+<script src="local-models.js?v=20261211n" defer></script>
+<script src="devices.js?v=20261211n" defer></script>
+<script src="chat.js?v=20261211n" defer></script>
+<script src="command-display.js?v=20261211n" defer></script>
+<script src="dashboard.js?v=20261211n" defer></script>
 </head>
 <body>
-<a class="skip" href="#main">Skip to content</a>
+<a class="skip" href="#prompt">Skip to command box</a>
 <header class="top">
   <div class="top-shell">
-    <a class="brand" href="#main" aria-label="Goliath command center"><img src="logo.png" width="36" height="36" alt=""><span>GOLIATH<small>COMMAND CENTER</small></span></a>
+    <a class="brand" href="./" aria-label="Goliath command center"><img src="logo.png" width="32" height="32" alt=""><span>GOLIATH<small>COMMAND CENTER</small></span></a>
     <div class="session"><a class="checklist-link" id="download-apk" href="goliath.apk?v=6" download="goliath.apk">Download APK</a></div>
   </div>
 </header>
@@ -46,11 +46,6 @@
       <div class="panel-head core-head"><h2 id="core-title"><img src="logo.png" width="18" height="18" alt=""> Command display</h2><span class="tag core-state" id="core-state">Standby</span></div>
       <div class="stage" id="stage">
         <div class="hud" id="command-display">
-          <div class="hud-stats">
-            <span id="hud-engine">Engine standing by</span>
-            <span id="hud-model">Model · none loaded</span>
-            <span id="hud-link">Link · this device</span>
-          </div>
           <div class="hud-ring" aria-hidden="true">
             <i class="ring ring-a"></i>
             <i class="ring ring-b"></i>
@@ -58,8 +53,15 @@
             <div class="hud-core">
               <b id="hud-phase">STANDBY</b>
               <strong id="hud-percent"></strong>
-              <small id="hud-detail">Awaiting command</small>
-              <div class="meter" id="hud-meter" hidden><span id="hud-meter-bar"></span></div>
+            </div>
+          </div>
+          <div class="hud-readout">
+            <p class="hud-detail" id="hud-detail">Awaiting command</p>
+            <div class="meter" id="hud-meter" hidden><span id="hud-meter-bar"></span></div>
+            <div class="hud-stats">
+              <span id="hud-engine">Engine · standing by</span>
+              <span id="hud-model">Model · none loaded</span>
+              <span id="hud-link">Link · not connected</span>
             </div>
           </div>
           <ol class="hud-log" id="hud-log" aria-label="Processes"></ol>
@@ -69,99 +71,105 @@
     <section class="panel command" aria-labelledby="command-title">
       <div class="panel-head command-head">
         <h2 id="command-title"><span aria-hidden="true">›_</span> Command</h2>
+        <button type="button" class="model-chip" id="command-manage" aria-expanded="false" aria-controls="model-setup-panel">
+          <i class="dot" aria-hidden="true"></i><span id="command-target">No model yet</span><span class="chip-action" id="command-manage-label">Set up</span>
+        </button>
+      </div>
+      <div class="thread-toolbar" id="thread-toolbar">
+        <label class="sr-only" for="thread-id">Thread</label>
+        <select id="thread-id"></select>
+        <button type="button" id="thread-new">New</button>
+        <button type="button" id="thread-branch">Branch</button>
+        <button type="button" id="thread-delete">Delete</button>
+      </div>
+      <div class="console-body" id="console-body">
+        <div class="model-panel" id="model-setup-panel" hidden>
+          <div id="models-panel">
+            <div id="app-models" hidden>
+              <p class="model-status" id="model-download-status" role="status">Download a model to run it on this phone.</p>
+              <div class="meter" id="model-meter" hidden><span id="model-meter-bar"></span></div>
+              <div class="model-actions">
+                <button type="button" id="download-qwen">Download Qwen 3.5 4B</button>
+                <button type="button" id="choose-gguf">Choose a GGUF file</button>
+              </div>
+            </div>
+            <button type="button" id="discover-models">Find models on this device</button>
+            <ol class="model-steps" id="model-steps" hidden></ol>
+            <div class="model-selection" id="model-selection" hidden>
+              <label>Available model <select id="model-id"></select></label>
+              <button type="button" id="activate-model">Use model</button>
+            </div>
+            <p class="model-status" id="model-status" role="status"></p>
+            <ul class="model-scan-log" id="model-scan-log" hidden></ul>
+            <div class="model-active" id="model-active" hidden>
+              <span>Active model <strong id="active-model-name"></strong></span>
+              <button type="button" id="disconnect-model">Disconnect</button>
+            </div>
+            <details class="model-guide">
+              <summary>Another server</summary>
+              <form id="model-form">
+                <label>Provider
+                  <select id="model-provider">
+                    <option value="ollama">Ollama</option>
+                    <option value="openai">OpenAI-compatible (LM Studio, llama.cpp)</option>
+                    <option value="pocketpal">PocketPal</option>
+                  </select>
+                </label>
+                <label>Server URL
+                  <input id="model-url" type="url" value="http://127.0.0.1:11434" required maxlength="240" autocomplete="off" spellcheck="false">
+                </label>
+                <label id="model-token-field" hidden>API token (optional)
+                  <input id="model-token" type="password" autocomplete="off" maxlength="4096">
+                </label>
+                <button type="submit" id="discover-custom-models">Find that server</button>
+              </form>
+              <p id="model-setup"></p>
+            </details>
+            <details class="model-guide">
+              <summary>A model on another phone</summary>
+              <div class="model-active" id="device-paired" hidden>
+                <span>Paired phone <strong id="device-paired-name"></strong></span>
+              </div>
+              <form id="device-form">
+                <label>Phone address
+                  <input id="device-host" required maxlength="240" autocomplete="off" spellcheck="false" placeholder="192.168.1.42">
+                </label>
+                <label>Port
+                  <input id="device-port" type="number" value="8080" min="1024" max="65535" step="1">
+                </label>
+                <label>API key (optional)
+                  <input id="device-token" type="password" autocomplete="off" maxlength="4096">
+                </label>
+                <button type="submit" id="discover-lan-device">Find that phone</button>
+              </form>
+            </details>
+            <details class="project-instructions">
+              <summary>Project instructions</summary>
+              <label class="sr-only" for="project-instructions">Project instructions layered on every local-model run</label>
+              <textarea id="project-instructions" maxlength="4000" rows="3" placeholder="Optional instructions for this project. They are sent with every run."></textarea>
+            </details>
+            <button type="button" class="panel-close" id="model-setup-close">Close setup</button>
+          </div>
+        </div>
+        <div class="thread" id="thread"></div>
+      </div>
+      <form id="command-form" class="composer">
+        <label class="sr-only" for="prompt">Command or prompt</label>
+        <textarea id="prompt" rows="1" placeholder="Ask the model…" aria-describedby="command-target feedback" required maxlength="4000" autocomplete="off" enterkeyhint="send"></textarea>
         <button type="button" class="voice-button" id="voice" aria-describedby="voice-status">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
             <rect x="9" y="3" width="6" height="12" rx="3"/>
             <path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3m-3 0h6"/>
           </svg>
           <span id="voice-label">Voice</span>
         </button>
-      </div>
-      <p class="command-target"><span id="command-target">No model yet</span></p>
-      <details class="model-panel" id="model-setup-panel">
-        <summary id="command-manage">Set up model</summary>
-        <div id="models-panel">
-          <div id="app-models" hidden>
-            <p class="model-status" id="model-download-status" role="status">Download a model to run it on this phone.</p>
-            <div class="meter" id="model-meter" hidden><span id="model-meter-bar"></span></div>
-            <div class="model-actions">
-              <button type="button" id="download-qwen">Download Qwen 3.5 4B</button>
-              <button type="button" id="choose-gguf">Choose a GGUF file</button>
-            </div>
-          </div>
-          <button type="button" id="discover-models">Find models on this device</button>
-          <ol class="model-steps" id="model-steps" hidden></ol>
-          <div class="model-selection" id="model-selection" hidden>
-            <label>Available model <select id="model-id"></select></label>
-            <button type="button" id="activate-model">Use model</button>
-          </div>
-          <p class="model-status" id="model-status" role="status"></p>
-          <ul class="model-scan-log" id="model-scan-log" hidden></ul>
-          <div class="model-active" id="model-active" hidden>
-            <span>Active model <strong id="active-model-name"></strong></span>
-            <button type="button" id="disconnect-model">Disconnect</button>
-          </div>
-          <details class="model-guide">
-            <summary>Another server</summary>
-            <form id="model-form">
-              <label>Provider
-                <select id="model-provider">
-                  <option value="ollama">Ollama</option>
-                  <option value="openai">OpenAI-compatible (LM Studio, llama.cpp)</option>
-                  <option value="pocketpal">PocketPal</option>
-                </select>
-              </label>
-              <label>Server URL
-                <input id="model-url" type="url" value="http://127.0.0.1:11434" required maxlength="240" autocomplete="off" spellcheck="false">
-              </label>
-              <label id="model-token-field" hidden>API token (optional)
-                <input id="model-token" type="password" autocomplete="off" maxlength="4096">
-              </label>
-              <button type="submit" id="discover-custom-models">Find that server</button>
-            </form>
-            <p id="model-setup"></p>
-          </details>
-          <details class="project-instructions">
-            <summary>Project instructions</summary>
-            <label class="sr-only" for="project-instructions">Project instructions layered on every local-model run</label>
-            <textarea id="project-instructions" maxlength="4000" rows="3" placeholder="Optional instructions for this project. They are sent with every run in the current thread."></textarea>
-          </details>
-          <details class="model-guide">
-            <summary>A model on another phone</summary>
-            <div class="model-active" id="device-paired" hidden>
-              <span>Paired phone <strong id="device-paired-name"></strong></span>
-            </div>
-            <form id="device-form">
-              <label>Phone address
-                <input id="device-host" required maxlength="240" autocomplete="off" spellcheck="false" placeholder="192.168.1.42">
-              </label>
-              <label>Port
-                <input id="device-port" type="number" value="8080" min="1024" max="65535" step="1">
-              </label>
-              <label>API key (optional)
-                <input id="device-token" type="password" autocomplete="off" maxlength="4096">
-              </label>
-              <button type="submit" id="discover-lan-device">Find that phone</button>
-            </form>
-          </details>
-        </div>
-      </details>
-      <div class="thread-toolbar" id="thread-toolbar" hidden>
-        <label>Thread
-          <select id="thread-id"></select>
-        </label>
-        <button type="button" id="thread-new">New thread</button>
-        <button type="button" id="thread-branch">Branch</button>
-      </div>
-      <form id="command-form">
-        <label class="sr-only" for="prompt">Command or prompt</label>
-        <input id="prompt" placeholder="Ask the model…" aria-describedby="command-target feedback" required maxlength="4000" autocomplete="off">
         <button type="submit" id="run">Run <span aria-hidden="true">↵</span></button>
         <button type="button" id="stop" hidden>Stop</button>
       </form>
-      <p id="feedback" role="status">Download a model first. Commands go to that model.</p>
-      <section class="thread" id="thread" aria-live="polite" hidden></section>
-      <p id="voice-status" role="status"></p>
+      <div class="console-foot">
+        <p id="feedback" role="status">Set up a model to begin. Commands go to that model.</p>
+        <p id="voice-status" role="status"></p>
+      </div>
     </section>
   </div>
   <noscript><p>Enable JavaScript to use the command center.</p></noscript>
