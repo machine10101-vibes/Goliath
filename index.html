@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#080d17">
-<meta name="description" content="Explore Goliath’s neural core and simulate commands in its operator workspace.">
+<meta name="description" content="Explore Goliath’s neural core and run commands with a local AI model.">
 <title>Goliath — Command Center</title>
 <script>
 (function () {
@@ -18,6 +18,7 @@
 <base href="./">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
+<script src="local-models.js" defer></script>
 <script src="dashboard.js" defer></script>
 <script src="mind.js" defer></script>
 </head>
@@ -28,11 +29,12 @@
     <a class="brand" href="#overview" aria-label="Goliath overview"><img src="icon.svg" width="36" height="36" alt=""><span>GOLIATH<small>COMMAND CENTER</small></span></a>
     <nav aria-label="Workspaces">
       <a href="#overview" data-view="overview" aria-current="page">Overview</a>
+      <a href="#models" data-view="models">Models</a>
       <a href="#connectors" data-view="connectors">Connectors</a>
       <a href="#devices" data-view="devices">Devices</a>
       <a href="#activity" data-view="activity">Activity</a>
     </nav>
-    <div class="session"><span class="dot" aria-hidden="true"></span> Simulation mode</div>
+    <div class="session"><span class="dot" aria-hidden="true"></span> <span id="session-mode">Simulation mode</span></div>
   </div>
 </header>
 <main id="main" tabindex="-1">
@@ -58,6 +60,39 @@
       </div>
     </section>
     <section class="panel detail" id="detail" aria-labelledby="view-title" hidden></section>
+    <section class="panel detail model-panel" id="models-panel" aria-labelledby="view-title" hidden>
+      <p>Connect an AI model running on this device or a trusted local network.</p>
+      <form id="model-form">
+        <label>Provider
+          <select id="model-provider">
+            <option value="ollama">Ollama</option>
+            <option value="openai">OpenAI-compatible (LM Studio, llama.cpp)</option>
+          </select>
+        </label>
+        <label>Server URL
+          <input id="model-url" type="url" value="http://127.0.0.1:11434" required maxlength="240" autocomplete="off" spellcheck="false">
+        </label>
+        <label id="model-token-field" hidden>API token (optional)
+          <input id="model-token" type="password" autocomplete="off" maxlength="4096">
+        </label>
+        <button type="submit" id="discover-models">Find models</button>
+      </form>
+      <div class="model-selection" id="model-selection" hidden>
+        <label>Available model <select id="model-id"></select></label>
+        <button type="button" id="activate-model">Use model</button>
+      </div>
+      <p class="model-status" id="model-status" role="status"></p>
+      <div class="model-active" id="model-active" hidden>
+        <span>Active model <strong id="active-model-name"></strong></span>
+        <button type="button" id="disconnect-model">Disconnect</button>
+      </div>
+      <details class="model-guide">
+        <summary>Local server setup</summary>
+        <p id="model-setup"></p>
+        <p>Allow local network access if your browser asks. To connect from a phone, use the server’s private network IP and configure the server to accept connections from your network.</p>
+        <a href="https://github.com/machine10101-vibes/Goliath#connect-a-local-model">Setup instructions</a>
+      </details>
+    </section>
     <section class="panel command" aria-labelledby="command-title">
       <div class="panel-head command-head">
         <h2 id="command-title"><span aria-hidden="true">›_</span> Command interface</h2>
@@ -69,9 +104,10 @@
           <span id="voice-label">Voice</span>
         </button>
       </div>
+      <div class="command-target"><span id="command-target">Simulation</span><a href="#models" data-view="models">Manage models</a></div>
       <form id="command-form">
-        <label class="sr-only" for="prompt">Simulation command</label>
-        <input id="prompt" placeholder="Give Goliath a command…" aria-describedby="feedback" required maxlength="500" autocomplete="off">
+        <label class="sr-only" for="prompt">Command or prompt</label>
+        <input id="prompt" placeholder="Give Goliath a command…" aria-describedby="command-target feedback" required maxlength="4000" autocomplete="off">
         <button type="submit" id="run">Run <span aria-hidden="true">↵</span></button>
         <button type="button" id="stop" hidden>Stop</button>
       </form>
@@ -81,10 +117,14 @@
         <button type="button" data-prompt="Inspect the MCP connector inventory">Inspect MCP tools</button>
       </div>
       <p id="feedback" role="status">Commands run locally in simulation mode.</p>
+      <section class="model-answer" id="model-answer" aria-labelledby="answer-source" hidden>
+        <h3 id="answer-source"></h3>
+        <div id="answer-text" tabindex="0"></div>
+      </section>
       <p id="voice-status" role="status"></p>
       <details class="voice-guide">
         <summary>Voice commands</summary>
-        <p>Tap Voice and speak one instruction in English. Say “Open activity,” “Run check devices,” or “Stop simulation.” Other speech goes into the command box for review.</p>
+        <p>Tap Voice and speak one instruction in English. Say “Open models,” “Run” followed by a request, or “Stop.” Other speech goes into the command box for review.</p>
         <p id="voice-privacy">Your browser may send microphone audio to its speech recognition service.</p>
       </details>
     </section>
@@ -107,9 +147,9 @@
       <section class="panel">
         <div class="panel-head"><h2><span aria-hidden="true">◎</span> Execution</h2></div>
         <dl class="metrics">
-          <div class="metric"><dt>Environment</dt><dd>Simulation</dd></div>
+          <div class="metric"><dt>Environment</dt><dd id="execution-mode">Simulation</dd></div>
           <div class="metric"><dt>Device access</dt><dd>Unavailable</dd></div>
-          <div class="metric"><dt>Simulations completed</dt><dd id="task-count">0</dd></div>
+          <div class="metric"><dt>Requests completed</dt><dd id="task-count">0</dd></div>
         </dl>
       </section>
       <section class="panel activity-panel">

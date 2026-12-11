@@ -11,8 +11,37 @@ If that URL 404s, enable Pages once: [repository Pages settings](https://github.
 Workspaces use hash routes:
 
 - [Overview](https://machine10101-vibes.github.io/Goliath/#overview)
+- [Local models](https://machine10101-vibes.github.io/Goliath/#models)
 - [Connectors](https://machine10101-vibes.github.io/Goliath/#connectors)
 - [Devices](https://machine10101-vibes.github.io/Goliath/#devices)
 - [Activity](https://machine10101-vibes.github.io/Goliath/#activity)
 
-The command interface runs in the browser as a simulation. Live GitHub, MCP, local files, paired devices, and a local AI model are not available on this static host.
+## Connect a local model
+
+Open [Models](https://machine10101-vibes.github.io/Goliath/#models) in the same browser you use for Goliath. Choose a provider, enter the server address, and select **Find models**. Allow local network access if your browser prompts. Pick a downloaded chat model and choose **Use model**. Type a prompt and press **Run**, or tap **Voice** and say “Run” followed by your prompt.
+
+### Ollama
+
+The default address is `http://127.0.0.1:11434`. Download a chat model and configure Ollama to allow Goliath’s web origin. If Ollama is already running, quit it before starting it again with these settings.
+
+On macOS or Linux:
+
+```sh
+OLLAMA_ORIGINS=https://machine10101-vibes.github.io OLLAMA_NO_CLOUD=1 ollama serve
+```
+
+In Windows PowerShell:
+
+```powershell
+$env:OLLAMA_ORIGINS = 'https://machine10101-vibes.github.io'
+$env:OLLAMA_NO_CLOUD = '1'
+ollama serve
+```
+
+### LM Studio and other OpenAI-compatible servers
+
+Start the local server with CORS enabled and make a chat model available. In LM Studio, use the Developer tab or run `lms server start --cors`. The default address is `http://127.0.0.1:1234/v1`. Enter the API token if the server requires one. Goliath keeps the token in the current page only.
+
+On a phone, loopback connects to the phone itself. To use a computer on your local network, configure the model server for trusted LAN access and enter the computer’s private IPv4 address and server port. Browser support for local network requests varies.
+
+Prompts go directly from the browser to the selected server. Select **Disconnect** to return to simulation mode. Local model replies are text responses. GitHub, MCP, local files, and device control require their own integrations.
