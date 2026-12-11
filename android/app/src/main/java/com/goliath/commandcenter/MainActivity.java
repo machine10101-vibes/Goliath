@@ -362,7 +362,10 @@ public final class MainActivity extends AppCompatActivity implements Engine.List
         tts = new TextToSpeech(this, status -> runOnUiThread(() -> {
             ttsReady = status == TextToSpeech.SUCCESS;
             if (ttsReady && tts != null) {
-                tts.setLanguage(Locale.US);
+                int lang = tts.setLanguage(Locale.US);
+                if (lang == TextToSpeech.LANG_MISSING_DATA || lang == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    tts.setLanguage(Locale.getDefault());
+                }
                 tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                     @Override
                     public void onStart(String utteranceId) {
@@ -400,6 +403,10 @@ public final class MainActivity extends AppCompatActivity implements Engine.List
         int mode = request.flush ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD;
         int result = tts.speak(request.text, mode, new Bundle(), request.id);
         if (result == TextToSpeech.ERROR) {
+            tts.setLanguage(Locale.getDefault());
+            result = tts.speak(request.text, TextToSpeech.QUEUE_FLUSH, new Bundle(), request.id);
+        }
+        if (result == TextToSpeech.ERROR) {
             tellPage("window.goliathSpeechEnd&&window.goliathSpeechEnd(" + JSONObject.quote(request.id) + ")");
         }
     }
@@ -411,6 +418,7 @@ public final class MainActivity extends AppCompatActivity implements Engine.List
             if (voices == null) return;
             android.speech.tts.Voice fallback = null;
             for (android.speech.tts.Voice voice : voices) {
+                if (voice.isNetworkConnectionRequired()) continue;
                 if (voice.getLocale() == null || !"en".equals(voice.getLocale().getLanguage())) continue;
                 String name = voice.getName() == null ? "" : voice.getName().toLowerCase(Locale.US);
                 boolean female = name.contains("female") || name.contains("-sfg") || name.contains("sfb");
@@ -423,7 +431,7 @@ public final class MainActivity extends AppCompatActivity implements Engine.List
                     tts.setVoice(voice);
                     return;
                 }
-                if (fallback == null && !voice.isNetworkConnectionRequired()) fallback = voice;
+                if (fallback == null) fallback = voice;
             }
             if (fallback != null) tts.setVoice(fallback);
         } catch (RuntimeException ignored) {
