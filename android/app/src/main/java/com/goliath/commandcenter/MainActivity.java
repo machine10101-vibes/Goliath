@@ -3,10 +3,16 @@ package com.goliath.commandcenter;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
 import android.view.View;
+import android.webkit.PermissionRequest;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -17,7 +23,12 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
 import androidx.webkit.WebViewAssetLoader;
+
+import org.json.JSONObject;
+
+import java.util.ArrayList;
 
 public final class MainActivity extends AppCompatActivity implements Engine.Listener {
     private Engine engine;
@@ -30,6 +41,15 @@ public final class MainActivity extends AppCompatActivity implements Engine.List
     private final ActivityResultLauncher<String[]> picker = registerForActivityResult(
             new ActivityResultContracts.OpenDocument(),
             this::onModelPicked);
+    private final ActivityResultLauncher<String> microphonePermission = registerForActivityResult(
+            new ActivityResultContracts.RequestPermission(),
+            this::onMicrophoneResult);
+    private PermissionRequest pendingWebAudio;
+    private SpeechRecognizer speech;
+    private boolean requestingMicrophone;
+    private boolean notifyPageOnMicResult;
+    private boolean startAfterGrant;
+    private boolean suppressVoiceError;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -120,6 +140,163 @@ public final class MainActivity extends AppCompatActivity implements Engine.List
         public void chooseModel() {
             runOnUiThread(() -> picker.launch(new String[]{"application/octet-stream", "*/*"}));
         }
+
+        @android.webkit.JavascriptInterface
+        public boolean hasMicrophone() {
+            return ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+        }
+
+        @android.webkit.JavascriptInterface
+        public void requestMicrophone() {
+            runOnUiThread(() -> {
+                if (hasMicrophone()) {
+                    deliverVoicePermission(true);
+                    return;
+                }
+                notifyPageOnMicResult = true;
+                askForMicrophone();
+            });
+        }
+
+        @android.webkit.JavascriptInterface
+        public void startVoice() {
+            runOnUiThread(MainActivity.this::startVoice);
+        }
+
+        @android.webkit.JavascriptInterface
+        public void stopVoice() {
+            runOnUiThread(MainActivity.this::stopVoice);
+        }
+    }
+
+    private void askForMicrophone() {
+        if (requestingMicrophone) return;
+        requestingMicrophone = true;
+        microphonePermission.launch(Manifest.permission.RECORD_AUDIO);
+    }
+
+    private void onMicrophoneResult(Boolean granted) {
+        requestingMicrophone = false;
+        boolean allowed = Boolean.TRUE.equals(granted);
+        if (pendingWebAudio != null) {
+            PermissionRequest pending = pendingWebAudio;
+            pendingWebAudio = null;
+            if (allowed) pending.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+            else pending.deny();
+        }
+        android.content.SharedPreferences prefs = getSharedPreferences("goliath", MODE_PRIVATE);
+        boolean askedBefore = prefs.getBoolean("mic_asked", false);
+        prefs.edit().putBoolean("mic_asked", true).apply();
+        if (!allowed && askedBefore && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
+            Intent settings = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+            settings.setData(Uri.fromParts("package", getPackageName(), null));
+            startActivity(settings);
+        }
+        boolean startListening = startAfterGrant;
+        startAfterGrant = false;
+        if (notifyPageOnMicResult) {
+            notifyPageOnMicResult = false;
+            deliverVoicePermission(allowed);
+        } else if (allowed && startListening) {
+            startVoice();
+        }
+    }
+
+    private void deliverVoicePermission(boolean allowed) {
+        if (webView == null) return;
+        webView.evaluateJavascript("window.goliathVoicePermission&&window.goliathVoicePermission(" + allowed + ")", null);
+    }
+
+    private void startVoice() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            startAfterGrant = true;
+            askForMicrophone();
+            return;
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            voiceError("Voice recognition is not available on this phone.");
+            return;
+        }
+        try {
+            if (speech == null) {
+                speech = SpeechRecognizer.createSpeechRecognizer(this);
+                speech.setRecognitionListener(voiceListener);
+            }
+            suppressVoiceError = false;
+            Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US");
+            intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
+            intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+            speech.startListening(intent);
+        } catch (RuntimeException error) {
+            voiceError("Speech recognition could not start. You can still type a command.");
+        }
+    }
+
+    private void stopVoice() {
+        suppressVoiceError = true;
+        if (speech != null) speech.cancel();
+    }
+
+    private void voiceError(String message) {
+        if (webView == null) return;
+        webView.evaluateJavascript("window.goliathVoiceError&&window.goliathVoiceError(" + JSONObject.quote(message) + ")", null);
+    }
+
+    private void voiceResult(String text) {
+        if (webView == null) return;
+        webView.evaluateJavascript("window.goliathVoiceResult&&window.goliathVoiceResult(" + JSONObject.quote(text) + ")", null);
+    }
+
+    private final RecognitionListener voiceListener = new RecognitionListener() {
+        @Override public void onReadyForSpeech(Bundle params) {}
+        @Override public void onBeginningOfSpeech() {}
+        @Override public void onRmsChanged(float rmsdB) {}
+        @Override public void onBufferReceived(byte[] buffer) {}
+        @Override public void onEndOfSpeech() {}
+        @Override public void onPartialResults(Bundle partialResults) {}
+        @Override public void onEvent(int eventType, Bundle params) {}
+
+        @Override
+        public void onResults(Bundle results) {
+            if (suppressVoiceError) return;
+            ArrayList<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+            String text = matches == null || matches.isEmpty() ? "" : matches.get(0);
+            if (text == null || text.trim().isEmpty()) voiceError("No speech captured. Tap Voice to try again.");
+            else voiceResult(text);
+        }
+
+        @Override
+        public void onError(int error) {
+            if (suppressVoiceError) return;
+            String message;
+            if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                message = "Microphone access was denied. Allow the microphone for Goliath in system settings to use voice.";
+            } else if (error == SpeechRecognizer.ERROR_AUDIO) {
+                message = "No microphone is available. Check your device’s microphone settings.";
+            } else if (error == SpeechRecognizer.ERROR_NO_MATCH) {
+                message = "No speech detected. Tap Voice and try again.";
+            } else if (error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                message = "Listening timed out. Tap Voice to try again.";
+            } else if (error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT) {
+                message = "Speech recognition could not reach its service. Try again or type your command.";
+            } else if (error == SpeechRecognizer.ERROR_CLIENT) {
+                return;
+            } else {
+                message = "Speech recognition ended. Tap Voice to try again.";
+            }
+            voiceError(message);
+        }
+    };
+
+    @Override
+    protected void onDestroy() {
+        if (speech != null) {
+            speech.destroy();
+            speech = null;
+        }
+        super.onDestroy();
     }
 
     private void onModelPicked(Uri uri) {
@@ -139,6 +316,33 @@ public final class MainActivity extends AppCompatActivity implements Engine.List
         String agent = settings.getUserAgentString();
         settings.setUserAgentString(agent + " GoliathApp");
         webView.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> engine.downloadApk(url));
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(PermissionRequest request) {
+                runOnUiThread(() -> {
+                    boolean audio = false;
+                    for (String resource : request.getResources()) {
+                        if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)) audio = true;
+                    }
+                    if (!audio) {
+                        request.deny();
+                        return;
+                    }
+                    if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+                        return;
+                    }
+                    if (pendingWebAudio != null) pendingWebAudio.deny();
+                    pendingWebAudio = request;
+                    askForMicrophone();
+                });
+            }
+
+            @Override
+            public void onPermissionRequestCanceled(PermissionRequest request) {
+                if (pendingWebAudio == request) pendingWebAudio = null;
+            }
+        });
         webView.setWebViewClient(new android.webkit.WebViewClient() {
             @Override
             public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {

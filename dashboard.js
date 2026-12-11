@@ -471,7 +471,9 @@ function enableVoiceControl() {
     status.textContent = message;
   }
 
-  if (typeof Recognition !== 'function' || !window.isSecureContext) {
+  const inApp = /GoliathApp/.test(navigator.userAgent || '');
+  const nativeVoice = inApp && window.GoliathNative && typeof window.GoliathNative.requestMicrophone === 'function';
+  if ((typeof Recognition !== 'function' || !window.isSecureContext) && !nativeVoice) {
     button.disabled = true;
     report('Voice input is unavailable in this browser. You can still type a command.');
     return;
@@ -538,9 +540,12 @@ function enableVoiceControl() {
 
   function cancel(message) {
     if (!listener) return;
-    const { recognition } = listener;
+    if (listener.native && window.GoliathNative && typeof window.GoliathNative.stopVoice === 'function') {
+      window.GoliathNative.stopVoice();
+    }
+    const recognition = listener.recognition;
     release();
-    recognition.abort();
+    if (recognition) recognition.abort();
     report(message);
   }
 
@@ -553,9 +558,52 @@ function enableVoiceControl() {
     'language-not-supported': 'This browser cannot recognize English voice commands.'
   };
 
+  function beginNative() {
+    listener = { recognition: null, native: true, timeout: undefined, received: false };
+    button.setAttribute('data-listening', '');
+    label.textContent = 'Stop listening';
+    report('Listening…', 'listening');
+    listener.timeout = setTimeout(() => cancel('Listening timed out. Tap Voice to try again.'), 15000);
+    window.GoliathNative.startVoice();
+  }
+
+  window.goliathVoicePermission = (granted) => {
+    if (listener) return;
+    if (!granted) {
+      report('Microphone access was denied. Allow the microphone for Goliath in system settings to use voice.', 'error');
+      return;
+    }
+    beginNative();
+  };
+
+  window.goliathVoiceResult = (text) => {
+    if (!listener?.native || listener.received) return;
+    listener.received = true;
+    const words = String(text || '').trim();
+    release();
+    if (words) handleSpeech(words);
+    else report('No speech captured. Tap Voice to try again.');
+  };
+
+  window.goliathVoiceError = (message) => {
+    if (!listener?.native) return;
+    const received = listener.received;
+    release();
+    if (!received) report(message || 'Speech recognition ended. Tap Voice to try again.', 'error');
+  };
+
   button.addEventListener('click', () => {
     if (listener) {
       cancel('Listening canceled.');
+      return;
+    }
+    if (nativeVoice && (typeof window.GoliathNative.hasMicrophone !== 'function' || !window.GoliathNative.hasMicrophone())) {
+      report('Requesting microphone access…', 'listening');
+      window.GoliathNative.requestMicrophone();
+      return;
+    }
+    if (nativeVoice) {
+      beginNative();
       return;
     }
 
