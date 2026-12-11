@@ -261,9 +261,15 @@
     };
   })();
   const voiceButton = document.getElementById('voice');
-  if (voiceButton && typeof MutationObserver === 'function') {
-    new MutationObserver(() => orb.set('listening', voiceButton.hasAttribute('data-listening')))
-      .observe(voiceButton, { attributes: true, attributeFilter: ['data-listening'] });
+  const talkButton = document.getElementById('voice-chat');
+  if (typeof MutationObserver === 'function' && (voiceButton || talkButton)) {
+    const syncListening = () => orb.set('listening', Boolean(
+      voiceButton?.hasAttribute('data-listening') || talkButton?.hasAttribute('data-listening')
+    ));
+    const observer = new MutationObserver(syncListening);
+    for (const node of [voiceButton, talkButton]) {
+      if (node) observer.observe(node, { attributes: true, attributeFilter: ['data-listening'] });
+    }
   }
 
   function stamp() {

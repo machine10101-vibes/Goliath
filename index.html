@@ -19,14 +19,14 @@
 </script>
 <base href="./">
 <link rel="icon" href="logo.png" type="image/png">
-<link rel="stylesheet" href="style.css?v=20261211q">
+<link rel="stylesheet" href="style.css?v=20261211r">
 <script src="records.js?v=20261211p" defer></script>
 <script src="adapter.js?v=20261211p" defer></script>
 <script src="local-models.js?v=20261211p" defer></script>
 <script src="devices.js?v=20261211p" defer></script>
 <script src="chat.js?v=20261211p" defer></script>
-<script src="command-display.js?v=20261211p" defer></script>
-<script src="dashboard.js?v=20261211q" defer></script>
+<script src="command-display.js?v=20261211r" defer></script>
+<script src="dashboard.js?v=20261211r" defer></script>
 </head>
 <body>
 <a class="skip" href="#prompt">Skip to command box</a>
@@ -140,6 +140,9 @@
           </svg>
           <span id="voice-label">Voice</span>
         </button>
+        <button type="button" class="voice-button voice-chat" id="voice-chat" aria-pressed="false" aria-describedby="voice-status">
+          <span id="voice-chat-label">Talk</span>
+        </button>
         <button type="submit" id="run">Run <span aria-hidden="true">↵</span></button>
         <button type="button" id="stop" hidden>Stop</button>
       </form>
@@ -219,7 +222,16 @@
       </section>
       <section>
         <h3>Customization</h3>
+        <div id="voice-options">
+          <p class="settings-note" id="voice-choice-label">Goliath’s voice</p>
+          <div class="voice-choice" role="radiogroup" aria-labelledby="voice-choice-label">
+            <button type="button" id="voice-steady" role="radio" aria-checked="true">Steady</button>
+            <button type="button" id="voice-bright" role="radio" aria-checked="false">Bright</button>
+          </div>
+          <p class="settings-note">Steady is lower and slower. Bright is lighter and quicker.</p>
+        </div>
         <button type="button" id="settings-speak" aria-pressed="false"><span id="settings-speak-label">Speak replies · off</span></button>
+        <p class="settings-note">Talk, beside the command box, stays on. Goliath listens, answers in the voice above, then listens again.</p>
       </section>
     </div>
   </dialog>

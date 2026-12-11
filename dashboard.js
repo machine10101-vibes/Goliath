@@ -159,19 +159,34 @@ function setExecutionModel(model) {
   }
 }
 
-/* Goliath's voice: reads replies aloud sentence by sentence as they stream, where the browser can speak. */
+/* Goliath's voice: two of its own, Steady and Bright. Replies are read aloud as sentences arrive. */
 const speaker = (() => {
   const synth = window.speechSynthesis;
   const supported = Boolean(synth) && typeof window.SpeechSynthesisUtterance === 'function';
+  const profiles = {
+    steady: { label: 'Steady', pitch: 0.72, rate: 0.86, sample: 'This is Steady, Goliath’s lower voice.', hint: /male|daniel|david|alex|fred|rishi|arthur|aaron|gordon|bruce|guy|ryan/i },
+    bright: { label: 'Bright', pitch: 1.28, rate: 1.08, sample: 'This is Bright, Goliath’s lighter voice.', hint: /female|samantha|victoria|karen|moira|zira|fiona|tessa|serena|nicky|susan|allison/i }
+  };
   const toggle = byId('speak-toggle');
   const label = byId('speak-label');
   let on = false;
+  let conversation = false;
+  let current = 'steady';
   let spoken = 0;
   let queued = 0;
+  let hold = false;
+  let epoch = 0;
+  let quiet = null;
   try {
     on = supported && localStorage.getItem('goliath.speak') === '1';
+    const stored = localStorage.getItem('goliath.voice');
+    if (stored && profiles[stored]) current = stored;
   } catch {
     on = false;
+  }
+
+  function shouldSpeak() {
+    return supported && (on || conversation);
   }
 
   function plain(text) {
@@ -182,6 +197,25 @@ const speaker = (() => {
       .replace(/https?:\/\/\S+/g, 'link')
       .replace(/^[ \t]*(?:[-+*]|#{1,6}|>)[ \t]+/gm, '')
       .replace(/[*_#|]+/g, ' ');
+  }
+
+  function systemVoice(profile) {
+    const voices = synth.getVoices().filter((voice) => /^en(-|$)/i.test(voice.lang || ''));
+    const hinted = voices.find((voice) => profile.hint.test(voice.name));
+    if (hinted) return hinted;
+    if (voices.length < 2) return voices[0] || null;
+    const ranked = [...voices].sort((a, b) => a.name.localeCompare(b.name));
+    return profile === profiles.bright ? ranked[ranked.length - 1] : ranked[0];
+  }
+
+  function paintVoice() {
+    for (const id of Object.keys(profiles)) {
+      const button = byId('voice-' + id);
+      if (!button) continue;
+      const selected = current === id;
+      button.setAttribute('aria-checked', String(selected));
+      button.setAttribute('aria-pressed', String(selected));
+    }
   }
 
   function paint() {
@@ -197,12 +231,72 @@ const speaker = (() => {
       settingsSpeak.setAttribute('aria-pressed', String(on));
     }
     if (settingsLabel) settingsLabel.textContent = on ? 'Speak replies · on' : 'Speak replies · off';
+    const options = byId('voice-options');
+    if (options) options.hidden = !supported;
+    paintVoice();
+  }
+
+  function notifyQuiet() {
+    window.goliathDisplay?.speaking(false);
+    if (quiet) quiet();
+  }
+
+  function settle(token) {
+    if (token !== epoch) return;
+    queued = Math.max(0, queued - 1);
+    if (!queued && !hold) notifyQuiet();
+    else if (!queued) window.goliathDisplay?.speaking(false);
+  }
+
+  function say(text) {
+    if (!supported || !/[\p{L}\p{N}]/u.test(text)) return false;
+    const profile = profiles[current] || profiles.steady;
+    const utterance = new SpeechSynthesisUtterance(text);
+    const token = epoch;
+    utterance.lang = 'en-US';
+    utterance.pitch = profile.pitch;
+    utterance.rate = profile.rate;
+    try {
+      const voice = systemVoice(profile);
+      if (voice) utterance.voice = voice;
+    } catch {
+      /* Pitch and rate still make Steady and Bright different. */
+    }
+    utterance.onstart = () => window.goliathDisplay?.speaking(true);
+    utterance.onboundary = () => window.goliathDisplay?.pulse(0.35);
+    utterance.onend = () => settle(token);
+    utterance.onerror = () => settle(token);
+    queued += 1;
+    synth.speak(utterance);
+    return true;
+  }
+
+  function cancel() {
+    if (!supported) return;
+    epoch += 1;
+    queued = 0;
+    synth.cancel();
+    window.goliathDisplay?.speaking(false);
+  }
+
+  function choose(id) {
+    if (!supported || !profiles[id]) return;
+    current = id;
+    try {
+      localStorage.setItem('goliath.voice', id);
+    } catch {
+      /* The choice still holds for this visit. */
+    }
+    paintVoice();
+    if (hold) return;
+    cancel();
+    say(profiles[id].sample);
   }
 
   function toggleSpeak() {
     if (!supported) return;
     on = !on;
-    if (!on) cancel();
+    if (!on && !conversation) cancel();
     try {
       localStorage.setItem('goliath.speak', on ? '1' : '0');
     } catch {
@@ -212,60 +306,73 @@ const speaker = (() => {
     if (on) say('Voice on.');
   }
 
-  function settle() {
-    queued = Math.max(0, queued - 1);
-    if (!queued) window.goliathDisplay?.speaking(false);
-  }
-
-  function say(text) {
-    if (!/[\p{L}\p{N}]/u.test(text)) return;
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'en-US';
-    utterance.onstart = () => window.goliathDisplay?.speaking(true);
-    utterance.onboundary = () => window.goliathDisplay?.pulse(0.35);
-    utterance.onend = settle;
-    utterance.onerror = settle;
-    queued += 1;
-    synth.speak(utterance);
-  }
-
-  function cancel() {
-    if (!supported) return;
-    queued = 0;
-    synth.cancel();
-    window.goliathDisplay?.speaking(false);
+  function feed(text, done) {
+    if (!shouldSpeak()) return;
+    /* Cut the raw text at a line or sentence end first, so the cleaned-up prefix never changes later. */
+    let end = text.length;
+    if (!done) {
+      end = 0;
+      const breaks = /(?:(?<!\d)\.|[!?:])(?=\s)|\n/g;
+      let match;
+      while ((match = breaks.exec(text))) end = match.index + 1;
+    }
+    const clean = plain(text.slice(0, end));
+    if (clean.length <= spoken) return;
+    say(clean.slice(spoken));
+    spoken = clean.length;
   }
 
   toggle?.addEventListener('click', toggleSpeak);
   byId('settings-speak')?.addEventListener('click', toggleSpeak);
+  byId('voice-steady')?.addEventListener('click', () => choose('steady'));
+  byId('voice-bright')?.addEventListener('click', () => choose('bright'));
   byId('voice')?.addEventListener('click', cancel);
   window.addEventListener('pagehide', cancel);
+  if (supported) synth.addEventListener?.('voiceschanged', paintVoice);
   paint();
 
   return {
     begin() {
-      cancel();
+      hold = true;
       spoken = 0;
+      cancel();
     },
     /* Speaks whatever whole sentences have arrived since the last call; everything left when done. */
-    feed(text, done) {
-      if (!on || !supported) return;
-      /* Cut the raw text at a line or sentence end first, so the cleaned-up prefix never changes later. */
-      let end = text.length;
-      if (!done) {
-        end = 0;
-        const breaks = /(?:(?<!\d)\.|[!?:])(?=\s)|\n/g;
-        let match;
-        while ((match = breaks.exec(text))) end = match.index + 1;
-      }
-      const clean = plain(text.slice(0, end));
-      if (clean.length <= spoken) return;
-      say(clean.slice(spoken));
-      spoken = clean.length;
+    feed,
+    complete(text) {
+      if (text && shouldSpeak()) feed(text, true);
+      hold = false;
+      if (!queued) notifyQuiet();
     },
-    cancel
+    abandon() {
+      cancel();
+      hold = false;
+      if (!queued) notifyQuiet();
+    },
+    cue(text) {
+      if (hold) return false;
+      cancel();
+      return say(text);
+    },
+    busy() {
+      return hold || queued > 0;
+    },
+    setConversation(value) {
+      conversation = Boolean(value);
+    },
+    conversation() {
+      return conversation;
+    },
+    onQuiet(fn) {
+      quiet = fn;
+    },
+    voice() {
+      return current;
+    }
   };
 })();
+
+let settleVoiceTurn = () => {};
 
 function beginRun(command) {
   if (activeRun || !localModel) return null;
@@ -407,6 +514,7 @@ form.addEventListener('submit', async (event) => {
   if (!command) {
     setFeedback('error', 'Enter a command.');
     promptInput.focus();
+    settleVoiceTurn();
     return;
   }
   if (!localModel) {
@@ -420,17 +528,26 @@ form.addEventListener('submit', async (event) => {
     } catch (error) {
       failure = error.message;
     }
-    if (ticket !== connectTicket) return;
+    if (ticket !== connectTicket) {
+      settleVoiceTurn();
+      return;
+    }
     connecting = false;
     showBusy();
     if (!localModel) {
       openModelSetup();
-      setFeedback('error', failure || 'No model is connected yet. Set one up above, then run the command again.');
+      const message = failure || 'No model is connected yet. Set one up above, then run the command again.';
+      setFeedback('error', message);
+      if (speaker.conversation()) speaker.complete(message);
+      else settleVoiceTurn();
       return;
     }
   }
   const run = beginRun(command);
-  if (!run) return;
+  if (!run) {
+    settleVoiceTurn();
+    return;
+  }
   promptInput.value = '';
   sizePrompt();
   finishRun(run, await chat.send(run));
@@ -451,9 +568,8 @@ function finishRun(run, outcome) {
   activeRun = null;
   setRunning(false);
   chat.renderThread(true);
-  if (result === 'complete') speaker.feed(detailText, true);
-  else speaker.cancel();
   if (result === 'stopped') {
+    speaker.abandon();
     setFeedback('stopped', detailText.trim() ? 'Stopped. The partial reply was kept.' : 'Stopped before the model replied.');
     record('Stopped · ' + run.label, 'stopped');
     return;
@@ -463,8 +579,11 @@ function finishRun(run, outcome) {
     setFeedback('error', message);
     window.goliathDisplay?.showReply(message, 'error');
     record('Failed · ' + run.label, 'error');
+    if (speaker.conversation()) speaker.complete(message);
+    else speaker.abandon();
     return;
   }
+  speaker.complete(detailText);
   if (session.mode !== 'chat') completed += 1;
   const summary = outcome.meta ? 'Reply ready · ' + outcome.meta : 'Reply ready';
   setFeedback('complete', summary);
@@ -534,8 +653,12 @@ function enableVoiceControl() {
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   const button = byId('voice');
   const label = byId('voice-label');
+  const talkButton = byId('voice-chat');
+  const talkLabel = byId('voice-chat-label');
   const status = byId('voice-status');
   let listener = null;
+  let talking = false;
+  let talkGen = 0;
 
   function report(message, state = 'idle') {
     status.dataset.state = state;
@@ -546,42 +669,46 @@ function enableVoiceControl() {
   const nativeVoice = inApp && window.GoliathNative && typeof window.GoliathNative.requestMicrophone === 'function';
   if ((typeof Recognition !== 'function' || !window.isSecureContext) && !nativeVoice) {
     button.disabled = true;
+    if (talkButton) talkButton.disabled = true;
     report('Voice input is unavailable in this browser. You can still type a command.');
     return;
   }
 
-  function handleSpeech(spoken) {
+  function handleSpeech(spoken, fromTalk) {
     const words = spoken.trim().replace(/\s+/g, ' ');
     const intent = words.toLowerCase().replace(/[.!?]+$/, '');
+    if (fromTalk && /^(?:(?:stop|end|cancel) (?:the )?(?:voice chat|talk|talking|conversation)|stop talking)$/.test(intent)) {
+      return 'stop-talk';
+    }
     const route = /^(?:open|show|go to) (?:the )?(overview|(?:local )?models|connectors|devices|settings|activity|plan|checklist)$/.exec(intent);
     if (route) {
       const name = route[1].replace('local ', '');
       if (name === 'checklist') {
         location.href = new URL('checklist.html', document.baseURI).href;
         report('Opened the build checklist.');
-        return;
+        return 'stay';
       }
       if (name === 'settings' || name === 'connectors' || name === 'devices') {
         byId('settings')?.showModal();
         report(name === 'devices' ? 'Settings is open. A model on another phone is under Connectors.' : 'Settings is open.');
-        return;
+        return 'stay';
       }
       if (name === 'models') {
         openModelSetup();
         report('Model setup is open.');
-        return;
+        return 'stay';
       }
       if (name === 'activity') {
         report('Recent activity is on the command display.');
-        return;
+        return 'stay';
       }
       promptInput.focus();
       report('Everything is on this screen. Say the command you want to run.');
-      return;
+      return 'stay';
     }
     if (/^(?:new|start a new|clear) (?:thread|chat|conversation)$/.test(intent)) {
       report(chat.newThread() ? 'Started a new thread.' : 'Wait for the current reply to finish first.');
-      return;
+      return 'stay';
     }
     if (/^(?:stop|cancel)(?: (?:the )?(?:request|generation|model))?$/.test(intent)) {
       if (activeRun || connecting) {
@@ -590,13 +717,26 @@ function enableVoiceControl() {
       } else {
         report('No request is running.');
       }
-      return;
+      return 'stay';
+    }
+    if (fromTalk) {
+      const spokenRun = /^(?:run|execute)(?:[,:]?\s+(.+))?$/i.exec(words.replace(/[.!?]+$/, ''));
+      const message = (spokenRun && spokenRun[1] ? spokenRun[1] : words).slice(0, promptInput.maxLength);
+      promptInput.value = message;
+      sizePrompt();
+      if (!promptInput.value.trim()) {
+        report('Say what you want to ask.');
+        return 'stay';
+      }
+      form.requestSubmit(runButton);
+      report('Sent to Goliath.');
+      return 'ran';
     }
 
     const run = /^(?:run|execute)(?:[,:]?\s+(.+))?$/i.exec(words.replace(/[.!?]+$/, ''));
     if (run && (activeRun || connecting)) {
       report('A request is already running.');
-      return;
+      return 'stay';
     }
     const draft = run ? run[1] : words;
     const useDraft = run && (!draft || /^(?:the )?command$/i.test(draft));
@@ -605,37 +745,87 @@ function enableVoiceControl() {
       sizePrompt();
       if (draft.length > promptInput.maxLength) {
         report('The transcript was shortened. Review it before running.');
-        return;
+        return 'stay';
       }
     }
     if (run) {
       if (!promptInput.value.trim()) {
         report('Dictate a command first, or say “Run” followed by a request.');
-        return;
+        return 'stay';
       }
       form.requestSubmit(runButton);
       report('Running the voice command.');
-    } else {
-      report('Dictation added to the command box.');
+      return 'ran';
     }
+    report('Dictation added to the command box.');
+    return 'stay';
+  }
+
+  function paintTalk() {
+    if (!talkButton) return;
+    talkButton.setAttribute('aria-pressed', String(talking));
+    talkButton.setAttribute('aria-label', talking ? 'Stop voice chat' : 'Start voice chat');
+    if (talkLabel) talkLabel.textContent = talking ? 'On' : 'Talk';
+    button.disabled = talking;
   }
 
   function release() {
     if (listener) clearTimeout(listener.timeout);
     listener = null;
     button.removeAttribute('data-listening');
+    talkButton?.removeAttribute('data-listening');
     label.textContent = 'Voice';
+    if (talking && talkLabel) talkLabel.textContent = 'On';
   }
 
-  function cancel(message) {
+  function stopListen() {
     if (!listener) return;
     if (listener.native && window.GoliathNative && typeof window.GoliathNative.stopVoice === 'function') {
       window.GoliathNative.stopVoice();
     }
     const recognition = listener.recognition;
     release();
-    if (recognition) recognition.abort();
-    report(message);
+    if (recognition) {
+      try { recognition.abort(); } catch { /* The recognizer had already stopped. */ }
+    }
+  }
+
+  function scheduleListen() {
+    const gen = ++talkGen;
+    setTimeout(() => {
+      if (gen !== talkGen || !talking || listener || activeRun || connecting) return;
+      if (byId('settings')?.open || speaker.busy()) return;
+      beginListen(true);
+    }, 600);
+  }
+
+  function endTalk(message) {
+    talking = false;
+    talkGen += 1;
+    speaker.setConversation(false);
+    paintTalk();
+    stopListen();
+    if (activeRun || connecting) stopEverything();
+    speaker.abandon();
+    if (message) report(message);
+  }
+
+  function finishUtterance(words, conversation) {
+    if (!words) {
+      if (conversation && talking) scheduleListen();
+      else report('No speech captured. Tap Voice to try again.');
+      return;
+    }
+    const outcome = handleSpeech(words, conversation);
+    if (outcome === 'stop-talk') endTalk('Voice chat is off.');
+    else if (outcome !== 'ran' && talking) scheduleListen();
+  }
+
+  function armTalk() {
+    report('Voice chat is on.', 'listening');
+    if (activeRun || connecting || speaker.busy()) return;
+    if (speaker.cue("I'm listening.")) return;
+    scheduleListen();
   }
 
   const errors = {
@@ -647,55 +837,30 @@ function enableVoiceControl() {
     'language-not-supported': 'This browser cannot recognize English voice commands.'
   };
 
-  function beginNative() {
-    listener = { recognition: null, native: true, timeout: undefined, received: false };
-    button.setAttribute('data-listening', '');
-    label.textContent = 'Stop listening';
+  function hasMicrophone() {
+    return typeof window.GoliathNative.hasMicrophone !== 'function' || window.GoliathNative.hasMicrophone();
+  }
+
+  function beginNative(conversation) {
+    listener = { recognition: null, native: true, conversation, timeout: undefined, received: false };
+    const target = conversation && talkButton ? talkButton : button;
+    target.setAttribute('data-listening', '');
+    if (!conversation) label.textContent = 'Stop listening';
     report('Listening…', 'listening');
-    listener.timeout = setTimeout(() => cancel('Listening timed out. Tap Voice to try again.'), 15000);
+    listener.timeout = setTimeout(() => {
+      if (!listener?.native) return;
+      if (conversation && talking) {
+        stopListen();
+        scheduleListen();
+        return;
+      }
+      stopListen();
+      report('Listening timed out. Tap Voice to try again.');
+    }, conversation ? 20000 : 15000);
     window.GoliathNative.startVoice();
   }
 
-  window.goliathVoicePermission = (granted) => {
-    if (listener) return;
-    if (!granted) {
-      report('Microphone access was denied. Allow the microphone for Goliath in system settings to use voice.', 'error');
-      return;
-    }
-    beginNative();
-  };
-
-  window.goliathVoiceResult = (text) => {
-    if (!listener?.native || listener.received) return;
-    listener.received = true;
-    const words = String(text || '').trim();
-    release();
-    if (words) handleSpeech(words);
-    else report('No speech captured. Tap Voice to try again.');
-  };
-
-  window.goliathVoiceError = (message) => {
-    if (!listener?.native) return;
-    const received = listener.received;
-    release();
-    if (!received) report(message || 'Speech recognition ended. Tap Voice to try again.', 'error');
-  };
-
-  button.addEventListener('click', () => {
-    if (listener) {
-      cancel('Listening canceled.');
-      return;
-    }
-    if (nativeVoice && (typeof window.GoliathNative.hasMicrophone !== 'function' || !window.GoliathNative.hasMicrophone())) {
-      report('Requesting microphone access…', 'listening');
-      window.GoliathNative.requestMicrophone();
-      return;
-    }
-    if (nativeVoice) {
-      beginNative();
-      return;
-    }
-
+  function beginWeb(conversation) {
     let recognition;
     try {
       recognition = new Recognition();
@@ -703,19 +868,31 @@ function enableVoiceControl() {
       recognition.continuous = false;
       recognition.interimResults = false;
     } catch {
-      report('Speech recognition could not start. You can still type a command.', 'error');
+      const message = 'Speech recognition could not start. You can still type a command.';
+      if (conversation) endTalk(message);
+      else report(message, 'error');
       return;
     }
 
-    listener = { recognition, timeout: undefined, received: false };
-    button.setAttribute('data-listening', '');
-    label.textContent = 'Stop listening';
-    report('Starting microphone…', 'listening');
+    listener = { recognition, native: false, conversation, timeout: undefined, received: false };
+    const target = conversation && talkButton ? talkButton : button;
+    target.setAttribute('data-listening', '');
+    if (!conversation) label.textContent = 'Stop listening';
+    report(conversation ? 'Listening… tap Talk to stop.' : 'Starting microphone…', 'listening');
 
     recognition.onstart = () => {
       if (listener?.recognition !== recognition) return;
       report('Listening…', 'listening');
-      listener.timeout = setTimeout(() => cancel('Listening timed out. Tap Voice to try again.'), 15000);
+      listener.timeout = setTimeout(() => {
+        if (listener?.recognition !== recognition) return;
+        if (conversation && talking) {
+          stopListen();
+          scheduleListen();
+          return;
+        }
+        stopListen();
+        report('Listening timed out. Tap Voice to try again.');
+      }, conversation ? 20000 : 15000);
     };
     recognition.onresult = (event) => {
       if (listener?.recognition !== recognition || listener.received) return;
@@ -723,35 +900,148 @@ function enableVoiceControl() {
       const words = result?.[0]?.transcript.trim();
       if (!result?.isFinal || !words) return;
       listener.received = true;
-      handleSpeech(words);
+      const mode = listener.conversation;
+      release();
+      try { recognition.stop(); } catch { /* onend follows the result. */ }
+      finishUtterance(words, mode);
     };
     recognition.onerror = (event) => {
       if (listener?.recognition !== recognition) return;
+      const mode = listener.conversation;
       const received = listener.received;
       release();
-      if (!received) {
-        const message = errors[event.error] || 'Speech recognition ended. Tap Voice to try again.';
-        report(message, 'error');
+      if (received) return;
+      const hard = event.error === 'not-allowed' || event.error === 'service-not-allowed' || event.error === 'audio-capture' || event.error === 'language-not-supported';
+      if (mode && talking && !hard) {
+        scheduleListen();
+        return;
       }
+      const message = errors[event.error] || 'Speech recognition ended. Tap Voice to try again.';
+      if (mode && talking) endTalk(message);
+      else report(message, 'error');
     };
     recognition.onend = () => {
       if (listener?.recognition !== recognition) return;
+      const mode = listener.conversation;
       const received = listener.received;
       release();
-      if (!received) report('No speech captured. Tap Voice to try again.');
+      if (received) return;
+      if (mode && talking) scheduleListen();
+      else report('No speech captured. Tap Voice to try again.');
     };
 
     try {
       recognition.start();
     } catch {
       release();
-      report('Speech recognition could not start. You can still type a command.', 'error');
+      const message = 'Speech recognition could not start. You can still type a command.';
+      if (conversation) endTalk(message);
+      else report(message, 'error');
     }
+  }
+
+  function beginListen(conversation) {
+    if (listener || activeRun || connecting) return;
+    if (conversation && (!talking || byId('settings')?.open)) return;
+    if (nativeVoice) beginNative(conversation);
+    else beginWeb(conversation);
+  }
+
+  window.goliathVoicePermission = (granted) => {
+    if (listener) return;
+    if (!granted) {
+      const message = 'Microphone access was denied. Allow the microphone for Goliath in system settings to use voice.';
+      if (talking) endTalk(message);
+      else report(message, 'error');
+      return;
+    }
+    if (talking) armTalk();
+    else beginListen(false);
+  };
+
+  window.goliathVoiceResult = (text) => {
+    if (!listener?.native || listener.received) return;
+    listener.received = true;
+    const conversation = listener.conversation;
+    const words = String(text || '').trim();
+    release();
+    finishUtterance(words, conversation);
+  };
+
+  window.goliathVoiceError = (message) => {
+    if (!listener?.native) return;
+    const conversation = listener.conversation;
+    const received = listener.received;
+    release();
+    if (received) return;
+    const text = message || '';
+    const benign = /no speech|timed out|try again/i.test(text) && !/denied|not available|could not start/i.test(text);
+    if (conversation && talking && benign) {
+      scheduleListen();
+      return;
+    }
+    if (conversation && talking) endTalk(text || 'Speech recognition ended.');
+    else report(text || 'Speech recognition ended. Tap Voice to try again.', 'error');
+  };
+
+  button.addEventListener('click', () => {
+    if (talking || button.disabled) return;
+    if (listener) {
+      stopListen();
+      report('Listening canceled.');
+      return;
+    }
+    if (nativeVoice && !hasMicrophone()) {
+      report('Requesting microphone access…', 'listening');
+      window.GoliathNative.requestMicrophone();
+      return;
+    }
+    beginListen(false);
+  });
+
+  talkButton?.addEventListener('click', () => {
+    if (talking) {
+      endTalk('Voice chat is off.');
+      return;
+    }
+    talking = true;
+    paintTalk();
+    speaker.setConversation(true);
+    if (listener) stopListen();
+    if (nativeVoice && !hasMicrophone()) {
+      report('Requesting microphone access…', 'listening');
+      window.GoliathNative.requestMicrophone();
+      return;
+    }
+    armTalk();
+  });
+
+  settleVoiceTurn = () => {
+    if (talking) scheduleListen();
+  };
+  speaker.onQuiet(() => {
+    if (talking) scheduleListen();
+  });
+  byId('open-settings')?.addEventListener('click', () => {
+    if (talking) stopListen();
+  });
+  byId('settings')?.addEventListener('close', () => {
+    if (talking) scheduleListen();
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) cancel('Listening stopped when you left the dashboard.');
+    if (document.hidden) {
+      if (!listener && !talking) return;
+      stopListen();
+      report(talking ? 'Listening paused.' : 'Listening stopped when you left the dashboard.');
+      return;
+    }
+    if (talking) scheduleListen();
   });
-  window.addEventListener('pagehide', () => cancel('Listening stopped when you left the dashboard.'));
+  window.addEventListener('pagehide', () => {
+    if (talking) endTalk('');
+    else stopListen();
+  });
+  paintTalk();
 }
 
 enableVoiceControl();
