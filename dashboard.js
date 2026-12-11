@@ -24,11 +24,7 @@ const views = {
   },
   devices: {
     title: 'Devices',
-    description: 'Desktop and mobile devices require a companion app and an approved pairing.',
-    rows: [
-      ['▱', 'Desktop', 'No desktop companion connected', 'Unpaired'],
-      ['▯', 'Mobile', 'No mobile companion connected', 'Unpaired']
-    ]
+    description: 'Pair an Android phone running PocketPal to use its loaded local model. Desktop companion control is still unpaired.'
   },
   activity: { title: 'Activity', description: 'The latest events in this session. They stay in this browser after reload.' },
   plan: { title: 'Build plan', description: 'Phase 01 scope for the first working slice. Check a task on the checklist only after its acceptance condition passes.' }
@@ -121,8 +117,10 @@ function renderView(moveFocus = false) {
     else link.removeAttribute('aria-current');
   }
   const models = name === 'models';
+  const devices = name === 'devices';
   byId('models-panel').hidden = !models;
-  detail.hidden = overview || models;
+  byId('devices-panel').hidden = !devices;
+  detail.hidden = overview || models || devices;
   if (name !== 'connectors') byId('github-overview').append(githubRepositories);
   detail.replaceChildren();
   if (!detail.hidden) renderDetail(view, name);
@@ -322,9 +320,16 @@ function setRunning(running) {
 
 function setExecutionModel(model) {
   localModel = model;
-  byId('session-mode').textContent = model ? 'Local model mode' : 'Simulation mode';
-  byId('execution-mode').textContent = model ? 'Local model' : 'Simulation';
-  byId('command-target').textContent = model ? 'Local model · ' + model.id : 'Simulation';
+  const phone = model?.device?.kind === 'android';
+  byId('session-mode').textContent = phone ? 'Phone model mode' : model ? 'Local model mode' : 'Simulation mode';
+  byId('execution-mode').textContent = phone ? 'Phone model' : model ? 'Local model' : 'Simulation';
+  byId('command-target').textContent = phone
+    ? 'PocketPal · ' + model.id
+    : model ? 'Local model · ' + model.id : 'Simulation';
+  const manage = byId('command-manage');
+  manage.hash = phone ? '#devices' : '#models';
+  manage.dataset.view = phone ? 'devices' : 'models';
+  manage.textContent = phone ? 'Manage devices' : 'Manage models';
   promptInput.placeholder = model ? 'Ask your local model…' : 'Give Goliath a command…';
   const examples = model ? localExamples : simulationExamples;
   quickCommands.forEach((button, index) => {
@@ -334,15 +339,22 @@ function setExecutionModel(model) {
   if (!model && activeRun?.model) {
     finishRun(activeRun, 'stopped');
   } else if (!activeRun) {
-    setFeedback('idle', model
-      ? 'Run streams your prompt to the selected model. Project instructions apply to this thread.'
-      : 'Commands run locally in simulation mode.');
+    setFeedback('idle', phone
+      ? 'Run streams your prompt to the model loaded in PocketPal on the paired phone.'
+      : model
+        ? 'Run streams your prompt to the selected model. Project instructions apply to this thread.'
+        : 'Commands run locally in simulation mode.');
   }
 }
 
 function resultFor(command) {
   if (/\b(?:mcp|connectors?)\b/i.test(command)) return 'Simulation complete. GitHub and workspace files are examples. MCP transport is unconfigured.';
-  if (/\b(?:devices?|phones?|desktops?|mobile)\b/i.test(command)) return 'Simulation complete. Desktop and mobile are unpaired.';
+  if (/\b(?:devices?|phones?|desktops?|mobile|pocketpal|android)\b/i.test(command)) {
+    if (localModel?.device) {
+      return 'Phone is paired over Wi-Fi. Run a prompt to use ' + localModel.id + ' in PocketPal. This does not control the phone’s screen or apps.';
+    }
+    return 'Simulation complete. Pair an Android phone on Devices to use PocketPal’s loaded model. Desktop companion control is still unpaired.';
+  }
   if (/\b(?:github|workspace)\b/i.test(command)) return 'Simulation complete. Open Connectors to browse GitHub repositories and recent commits.';
   return 'Simulation complete. The command was recorded in Activity.';
 }
@@ -442,7 +454,7 @@ form.addEventListener('keydown', (event) => {
     finishRun(activeRun, 'stopped');
   }
 });
-setupLocalModels(setExecutionModel);
+setupDevices(setupLocalModels(setExecutionModel));
 
 function enableVoiceControl() {
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;

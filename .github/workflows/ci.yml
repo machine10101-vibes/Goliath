@@ -20,9 +20,12 @@ jobs:
           node --check records.js
           node --check adapter.js
           node --check chat.js
+          node --check devices.js
           node --check scripts/check-progress.mjs
           node --check scripts/check-adapter.mjs
           node --check scripts/check-records.mjs
+          node --check scripts/check-local-models.mjs
           node scripts/check-progress.mjs
           node scripts/check-adapter.mjs
           node scripts/check-records.mjs
+          node scripts/check-local-models.mjs

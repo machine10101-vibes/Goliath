@@ -4,7 +4,7 @@ const goliathScope = {
   launchUser: {
     name: 'CryptoEnforcer',
     role: 'Software engineer, local-first operator',
-    setup: 'Desktop browser plus optional Ollama or LM Studio on the same machine. Phone is for viewing and later approvals, not the first write surface.'
+    setup: 'Desktop browser plus optional Ollama, LM Studio, or PocketPal on an Android phone on the same Wi-Fi. Phone companion control is later; the phone can already host a local chat model.'
   },
   matrix: [
     {
@@ -52,11 +52,12 @@ const goliathScope = {
   demos: [
     'Run a visibly labeled simulated command and find it in Activity after reload.',
     'Browse public GitHub repositories and recent default-branch commits.',
-    'If a local model server is running, send one prompt, stop a pending request, and disconnect back to simulation.'
+    'If a local model server is running, send one prompt, stop a pending request, and disconnect back to simulation.',
+    'On the same Wi-Fi, pair PocketPal on an Android phone and run one prompt through the loaded model (for example Qwen 3.5 4B).'
   ],
   boundaries: [
     { class: 'Read-only', items: 'GitHub browse, model discovery, simulation, Plan, checklist, Activity history.' },
-    { class: 'Reversible', items: 'Stop run, disconnect model, return to public GitHub, clear listening.' },
+    { class: 'Reversible', items: 'Stop run, disconnect model or phone, return to public GitHub, clear listening.' },
     { class: 'Needs confirmation', items: 'Any future app write, send, public post, deploy, delete, or paid API call. Not implemented yet.' },
     { class: 'Forbidden in first demo', items: 'Production deploys, external writes, deletes, public posts, unsupervised device input.' }
   ],
@@ -68,7 +69,7 @@ const goliathScope = {
     { layer: 'Object storage', choice: 'Deferred. No uploads in the first slice.', owner: 'Platform', fallback: 'Reject files until a scanner and tenant prefix exist.' },
     { layer: 'Job runner', choice: 'In-page AbortController plus simulation timer.', owner: 'Frontend', fallback: 'Stop button and page hide cancel the run.' },
     { layer: 'Isolated worker', choice: 'Later, for coding jobs only.', owner: 'Coding', fallback: 'No repo writes.' },
-    { layer: 'Models', choice: 'Ollama and OpenAI-compatible local servers.', owner: 'Models', fallback: 'Labeled simulation.' }
+    { layer: 'Models', choice: 'Ollama, OpenAI-compatible local servers, and PocketPal on Android over LAN.', owner: 'Models', fallback: 'Labeled simulation.' }
   ],
   targets: [
     { name: 'Demo scripts', value: '≥90% of the three first-demo scripts on the reference desktop browser.' },

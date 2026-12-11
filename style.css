@@ -252,6 +252,10 @@ canvas:focus-visible { outline-offset: -4px; }
 .model-guide summary, .model-guide a { color: var(--cyan); }
 .model-guide summary { cursor: pointer; }
 .model-guide p { margin: 7px 0; }
+.setup-steps { margin: 8px 0; padding-left: 18px; color: var(--muted); }
+.setup-steps li { margin: 6px 0; }
+.setup-steps code { font-family: var(--mono); color: var(--ink); }
+#devices-panel .entry { margin-top: 8px; }
 .command-head { justify-content: space-between; gap: 8px; }
 .voice-button {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: 0 0 auto;

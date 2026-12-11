@@ -52,6 +52,21 @@ Start the local server with CORS enabled and make a chat model available. In LM 
 
 On a phone, loopback connects to the phone itself. To use a computer on your local network, configure the model server for trusted LAN access and enter the computer’s private IPv4 address and server port. Browser support for local network requests varies.
 
+## Connect an Android phone (PocketPal)
+
+Use a phone such as a Red Magic 9 Pro as the model host. Goliath talks to PocketPal’s OpenAI-compatible local API on Wi-Fi. It does not control the phone’s screen or other apps.
+
+1. Put the phone and the computer on the same private Wi-Fi.
+2. In PocketPal, load **Qwen 3.5 4B** (or another downloaded chat model) and turn off **Auto Offload/Load**.
+3. Open **Settings → Local API server**. Enable it on port **8080** (unless you changed the port).
+4. Enable **Allow other devices on the network** and **Allow web apps**. Those switches can only be changed while the server is off.
+5. Copy the IPv4 URL PocketPal shows, for example `http://192.168.1.42:8080/v1`.
+6. In Goliath, open [Devices](https://machine10101-vibes.github.io/Goliath/#devices), paste the address, choose **Find phone models**, then **Use phone model**.
+
+Allow Chrome’s local network prompt if it appears. Play Store PocketPal needs PocketPal Plus for the local API server; GitHub APK builds include it. Keep PocketPal in front while a prompt is running. Safari and Firefox often block an `https://` page from reaching HTTP on the phone; use Chrome, or serve Goliath over `http://` on the LAN.
+
+[PocketPal local API docs](https://github.com/a-ghorbani/pocketpal-ai/blob/main/docs/local-api-server.md)
+
 Prompts go directly from the browser to the selected server. Replies stream into the current thread. **Stop** keeps any partial text. Optional **Project instructions** are sent as a system message on every run. Use **New thread**, **Branch**, **Edit**, and **Regenerate** to keep history in this browser. Select **Disconnect** to return to simulation mode.
 
 Local model replies are text responses. Tool calls, images, and file attachments are rejected. GitHub automation, MCP, local files, and device control require their own integrations.
