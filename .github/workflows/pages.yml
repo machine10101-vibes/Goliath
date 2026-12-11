@@ -30,8 +30,21 @@ jobs:
           cp index.html 404.html style.css dashboard.js mind.js icon.svg _site/
           cp .nojekyll _site/
 
+      - name: Enable GitHub Pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --method POST "repos/${{ github.repository }}/pages" \
+            --input - <<'EOF' || true
+          {
+            "build_type": "workflow"
+          }
+          EOF
+
       - name: Configure Pages
         uses: actions/configure-pages@v5
+        with:
+          enablement: true
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
@@ -41,3 +54,11 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+      - name: Set repository homepage
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --method PATCH "repos/${{ github.repository }}" \
+            -f homepage='https://machine10101-vibes.github.io/Goliath/'
