@@ -1,5 +1,6 @@
 (() => {
   const panel = document.getElementById('github-repositories');
+  if (!panel) return;
   const element = (id) => panel.querySelector('#' + id);
   const summaryNote = element('github-summary-note');
   const account = element('github-account');

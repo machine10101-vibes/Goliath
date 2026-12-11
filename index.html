@@ -19,29 +19,20 @@
 </script>
 <base href="./">
 <link rel="icon" href="logo.png" type="image/png">
-<link rel="stylesheet" href="style.css?v=20261211g">
-<script src="scope.js" defer></script>
+<link rel="stylesheet" href="style.css?v=20261211k">
 <script src="records.js" defer></script>
 <script src="adapter.js" defer></script>
-<script src="local-models.js?v=20261211g" defer></script>
-<script src="devices.js?v=20261211f" defer></script>
-<script src="chat.js?v=20261211j" defer></script>
-<script src="github-repositories.js" defer></script>
-<script src="command-display.js?v=20261211j" defer></script>
-<script src="dashboard.js?v=20261211j" defer></script>
+<script src="local-models.js?v=20261211k" defer></script>
+<script src="devices.js?v=20261211k" defer></script>
+<script src="chat.js?v=20261211k" defer></script>
+<script src="command-display.js?v=20261211k" defer></script>
+<script src="dashboard.js?v=20261211k" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <div class="top-shell">
-    <a class="brand" href="#overview" aria-label="Goliath overview"><img src="logo.png" width="36" height="36" alt=""><span>GOLIATH<small>COMMAND CENTER</small></span></a>
-    <nav aria-label="Workspaces">
-      <a href="#overview" data-view="overview" aria-current="page">Overview</a>
-      <a href="#models" data-view="models">Models</a>
-      <a href="#connectors" data-view="connectors">Connectors</a>
-      <a href="#devices" data-view="devices">Devices</a>
-      <a href="#activity" data-view="activity">Activity</a>
-    </nav>
+    <a class="brand" href="#main" aria-label="Goliath command center"><img src="logo.png" width="36" height="36" alt=""><span>GOLIATH<small>COMMAND CENTER</small></span></a>
     <div class="session"><a class="checklist-link" id="download-apk" href="goliath.apk?v=5" download="goliath.apk">Download APK</a></div>
   </div>
 </header>
@@ -49,10 +40,6 @@
   <div id="app-update" class="app-update" hidden>
     <p data-update-label>A newer Goliath is ready.</p>
     <a id="app-update-link" href="https://machine10101-vibes.github.io/Goliath/goliath.apk">Download update</a>
-  </div>
-  <div class="intro">
-    <div><p class="eyebrow">OPERATOR WORKSPACE</p><h1 id="view-title" tabindex="-1">Mission control<span>.</span></h1></div>
-    <time id="clock"></time>
   </div>
   <div class="grid" id="dashboard">
     <section class="panel core" id="core" aria-labelledby="core-title">
@@ -78,93 +65,11 @@
           <ol class="hud-log" id="hud-log" aria-label="Processes"></ol>
         </div>
       </div>
-      <div class="core-foot">
-        <span class="core-caption"><span class="dot" aria-hidden="true"></span> <span id="core-caption">Awaiting command</span></span>
-      </div>
-    </section>
-    <section class="panel detail" id="detail" aria-labelledby="view-title" hidden></section>
-    <section class="panel detail model-panel" id="models-panel" aria-labelledby="view-title" hidden>
-      <div id="app-models" hidden>
-        <p class="model-status" id="model-download-status" role="status">Download a model to run it on this phone.</p>
-        <div class="meter" id="model-meter" hidden><span id="model-meter-bar"></span></div>
-        <div class="model-actions">
-          <button type="button" id="download-qwen">Download Qwen 3.5 4B</button>
-          <button type="button" id="choose-gguf">Choose a GGUF file</button>
-        </div>
-      </div>
-      <button type="button" id="discover-models">Find models on this device</button>
-      <ol class="model-steps" id="model-steps" hidden>
-        <li>Tap the lock or tune icon in the address bar, open Site settings, and set <strong>Loopback network</strong> and <strong>Local network</strong> to Allow.</li>
-        <li>On this phone, install the <a href="https://github.com/a-ghorbani/pocketpal-ai/releases" target="_blank" rel="noopener noreferrer">PocketPal release APK</a> over the Play Store app. It is the same app, it does not need Plus, and the model you already downloaded stays. Load that model, turn on <strong>Local API server</strong> (port 8080) and <strong>Allow web apps</strong>, and leave PocketPal in front.</li>
-        <li>On this computer, start Ollama or LM Studio. Quit Ollama first and start it with <code>OLLAMA_ORIGINS=https://machine10101-vibes.github.io</code>.</li>
-      </ol>
-      <div class="model-selection" id="model-selection" hidden>
-        <label>Available model <select id="model-id"></select></label>
-        <button type="button" id="activate-model">Use model</button>
-      </div>
-      <p class="model-status" id="model-status" role="status"></p>
-      <ul class="model-scan-log" id="model-scan-log" hidden></ul>
-      <div class="model-capabilities" id="model-capabilities" hidden></div>
-      <div class="model-active" id="model-active" hidden>
-        <span>Active model <strong id="active-model-name"></strong></span>
-        <button type="button" id="disconnect-model">Disconnect</button>
-      </div>
-      <details class="model-guide">
-        <summary>Other server or API key</summary>
-        <form id="model-form">
-          <label>Provider
-            <select id="model-provider">
-              <option value="ollama">Ollama</option>
-              <option value="openai">OpenAI-compatible (LM Studio, llama.cpp)</option>
-              <option value="pocketpal">PocketPal</option>
-            </select>
-          </label>
-          <label>Server URL
-            <input id="model-url" type="url" value="http://127.0.0.1:11434" required maxlength="240" autocomplete="off" spellcheck="false">
-          </label>
-          <label id="model-token-field" hidden>API token (optional)
-            <input id="model-token" type="password" autocomplete="off" maxlength="4096">
-          </label>
-          <button type="submit" id="discover-custom-models">Find that server</button>
-        </form>
-        <p id="model-setup"></p>
-      </details>
-    </section>
-    <section class="panel detail model-panel" id="devices-panel" aria-labelledby="view-title" hidden>
-      <p>Find a model from Models. The form below is only for a model on a different phone.</p>
-      <div class="model-active" id="device-paired" hidden>
-        <span>Paired phone <strong id="device-paired-name"></strong></span>
-      </div>
-      <div class="entry" id="devices-desktop-row">
-        <b class="icon" aria-hidden="true">▱</b>
-        <div>Desktop<small>No desktop companion connected</small></div>
-        <span class="tag">Unpaired</span>
-      </div>
-      <div class="entry">
-        <b class="icon" aria-hidden="true">▯</b>
-        <div>Android<small id="panel-mobile-note">Unpaired</small></div>
-        <span class="tag" id="panel-mobile-tag">Unpaired</span>
-      </div>
-      <details class="model-guide">
-        <summary>Model on another phone</summary>
-        <form id="device-form">
-          <label>Phone address
-            <input id="device-host" required maxlength="240" autocomplete="off" spellcheck="false" placeholder="192.168.1.42" title="Private IPv4 or the http URL PocketPal shows">
-          </label>
-          <label>Port
-            <input id="device-port" type="number" value="8080" min="1024" max="65535" step="1">
-          </label>
-          <label>API key (optional)
-            <input id="device-token" type="password" autocomplete="off" maxlength="4096">
-          </label>
-          <button type="submit" id="discover-lan-device">Find that phone</button>
-        </form>
-      </details>
     </section>
     <section class="panel command" aria-labelledby="command-title">
       <div class="panel-head command-head">
-        <h2 id="command-title"><span aria-hidden="true">›_</span> Command interface</h2>
-        <button type="button" class="voice-button" id="voice" aria-describedby="voice-privacy">
+        <h2 id="command-title"><span aria-hidden="true">›_</span> Command</h2>
+        <button type="button" class="voice-button" id="voice" aria-describedby="voice-status">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
             <rect x="9" y="3" width="6" height="12" rx="3"/>
             <path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3m-3 0h6"/>
@@ -172,11 +77,74 @@
           <span id="voice-label">Voice</span>
         </button>
       </div>
-      <div class="command-target"><span id="command-target">Simulation</span><a href="#models" data-view="models" id="command-manage">Manage models</a></div>
-      <details class="project-instructions">
-        <summary>Project instructions</summary>
-        <label class="sr-only" for="project-instructions">Project instructions layered on every local-model run</label>
-        <textarea id="project-instructions" maxlength="4000" rows="3" placeholder="Optional instructions for this project. They are sent as a system message on every local-model run in the current thread."></textarea>
+      <p class="command-target"><span id="command-target">No model yet</span></p>
+      <details class="model-panel" id="model-setup-panel">
+        <summary id="command-manage">Set up model</summary>
+        <div id="models-panel">
+          <div id="app-models" hidden>
+            <p class="model-status" id="model-download-status" role="status">Download a model to run it on this phone.</p>
+            <div class="meter" id="model-meter" hidden><span id="model-meter-bar"></span></div>
+            <div class="model-actions">
+              <button type="button" id="download-qwen">Download Qwen 3.5 4B</button>
+              <button type="button" id="choose-gguf">Choose a GGUF file</button>
+            </div>
+          </div>
+          <button type="button" id="discover-models">Find models on this device</button>
+          <ol class="model-steps" id="model-steps" hidden></ol>
+          <div class="model-selection" id="model-selection" hidden>
+            <label>Available model <select id="model-id"></select></label>
+            <button type="button" id="activate-model">Use model</button>
+          </div>
+          <p class="model-status" id="model-status" role="status"></p>
+          <ul class="model-scan-log" id="model-scan-log" hidden></ul>
+          <div class="model-active" id="model-active" hidden>
+            <span>Active model <strong id="active-model-name"></strong></span>
+            <button type="button" id="disconnect-model">Disconnect</button>
+          </div>
+          <details class="model-guide">
+            <summary>Another server</summary>
+            <form id="model-form">
+              <label>Provider
+                <select id="model-provider">
+                  <option value="ollama">Ollama</option>
+                  <option value="openai">OpenAI-compatible (LM Studio, llama.cpp)</option>
+                  <option value="pocketpal">PocketPal</option>
+                </select>
+              </label>
+              <label>Server URL
+                <input id="model-url" type="url" value="http://127.0.0.1:11434" required maxlength="240" autocomplete="off" spellcheck="false">
+              </label>
+              <label id="model-token-field" hidden>API token (optional)
+                <input id="model-token" type="password" autocomplete="off" maxlength="4096">
+              </label>
+              <button type="submit" id="discover-custom-models">Find that server</button>
+            </form>
+            <p id="model-setup"></p>
+          </details>
+          <details class="project-instructions">
+            <summary>Project instructions</summary>
+            <label class="sr-only" for="project-instructions">Project instructions layered on every local-model run</label>
+            <textarea id="project-instructions" maxlength="4000" rows="3" placeholder="Optional instructions for this project. They are sent with every run in the current thread."></textarea>
+          </details>
+          <details class="model-guide">
+            <summary>A model on another phone</summary>
+            <div class="model-active" id="device-paired" hidden>
+              <span>Paired phone <strong id="device-paired-name"></strong></span>
+            </div>
+            <form id="device-form">
+              <label>Phone address
+                <input id="device-host" required maxlength="240" autocomplete="off" spellcheck="false" placeholder="192.168.1.42">
+              </label>
+              <label>Port
+                <input id="device-port" type="number" value="8080" min="1024" max="65535" step="1">
+              </label>
+              <label>API key (optional)
+                <input id="device-token" type="password" autocomplete="off" maxlength="4096">
+              </label>
+              <button type="submit" id="discover-lan-device">Find that phone</button>
+            </form>
+          </details>
+        </div>
       </details>
       <div class="thread-toolbar" id="thread-toolbar" hidden>
         <label>Thread
@@ -191,77 +159,12 @@
         <button type="submit" id="run">Run <span aria-hidden="true">↵</span></button>
         <button type="button" id="stop" hidden>Stop</button>
       </form>
-      <div class="quick" aria-label="Example commands">
-        <button type="button" data-prompt="Summarize the GitHub workspace">Summarize workspace</button>
-        <button type="button" data-prompt="Check available devices">Check devices</button>
-        <button type="button" data-prompt="Summarize what this session can do">Summarize this session</button>
-      </div>
-      <p id="feedback" role="status">Commands run locally in simulation mode.</p>
+      <p id="feedback" role="status">Type a command, or set up a model on this device.</p>
       <section class="thread" id="thread" aria-live="polite" hidden></section>
       <p id="voice-status" role="status"></p>
-      <details class="voice-guide">
-        <summary>Voice commands</summary>
-        <p>Tap Voice and speak one instruction in English. Say “Open models,” “Run” followed by a request, or “Stop.” Other speech goes into the command box for review.</p>
-        <p id="voice-privacy">Your browser may send microphone audio to its speech recognition service.</p>
-      </details>
     </section>
-    <aside class="stack resources" id="resources" aria-label="Available resources">
-      <section class="panel">
-        <div class="panel-head"><h2><span aria-hidden="true">⌘</span> Connectors</h2></div>
-        <div id="github-overview">
-          <details class="github-repositories" id="github-repositories">
-            <summary class="github-summary">
-              <b class="icon" aria-hidden="true">⌘</b>
-              <span>GitHub repositories<small id="github-summary-note">Recent updates</small></span>
-            </summary>
-            <div class="github-content">
-              <div class="github-toolbar">
-                <span id="github-account"></span>
-                <button type="button" class="github-button" id="github-refresh" disabled>Refresh</button>
-              </div>
-              <p class="github-status" id="github-status" role="status"></p>
-              <div class="github-list" id="github-list"></div>
-              <button type="button" class="github-button" id="github-more" hidden>Show more repositories</button>
-              <details class="github-access" id="github-access">
-                <summary>Account and access</summary>
-                <form id="github-form">
-                  <label>Public GitHub username
-                    <input id="github-owner" value="machine10101-vibes" pattern="[A-Za-z0-9\-]{1,39}" maxlength="39" autocomplete="off" spellcheck="false" required>
-                  </label>
-                  <label>Read-only token (optional)
-                    <input id="github-token" type="password" autocomplete="new-password" aria-describedby="github-token-note" spellcheck="false">
-                  </label>
-                  <p id="github-token-note">To include private repositories, use a fine-grained token with read-only Contents access to the repositories you select. The token stays in this page session.</p>
-                  <button type="submit" class="github-button">Load repositories</button>
-                </form>
-                <button type="button" class="github-button" id="github-disconnect" hidden>Return to public view</button>
-              </details>
-            </div>
-          </details>
-        </div>
-      </section>
-      <section class="panel">
-        <div class="panel-head"><h2><span aria-hidden="true">▣</span> Devices</h2></div>
-        <div class="entry"><b class="icon" aria-hidden="true">▱</b><div>Desktop<small>Unpaired</small></div><span class="tag">Unpaired</span></div>
-        <div class="entry"><b class="icon" aria-hidden="true">▯</b><div>Android<small id="overview-mobile-note">Unpaired</small></div><span class="tag" id="overview-mobile-tag">Unpaired</span></div>
-      </section>
-    </aside>
-    <aside class="stack telemetry" id="telemetry" aria-label="Session telemetry">
-      <section class="panel">
-        <div class="panel-head"><h2><span aria-hidden="true">◎</span> Execution</h2></div>
-        <dl class="metrics">
-          <div class="metric"><dt>Environment</dt><dd id="execution-mode">Simulation</dd></div>
-          <div class="metric"><dt>Device access</dt><dd id="device-access">Unavailable</dd></div>
-          <div class="metric"><dt>Requests completed</dt><dd id="task-count">0</dd></div>
-        </dl>
-      </section>
-      <section class="panel activity-panel">
-        <div class="panel-head"><h2><span aria-hidden="true">⌁</span> Recent activity</h2></div>
-        <ol class="activity" id="activity-preview"></ol>
-      </section>
-    </aside>
   </div>
-  <noscript><p>Enable JavaScript to use the neural visualization and command simulator.</p></noscript>
+  <noscript><p>Enable JavaScript to use the command center.</p></noscript>
 </main>
 </body>
 </html>

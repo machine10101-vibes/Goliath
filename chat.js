@@ -32,7 +32,7 @@ function setupChat(hooks) {
     const thread = currentThread();
     fillSelect();
     const hasMessages = thread.messages.length > 0;
-    toolbar.hidden = !hooks.getModel() && !hasMessages && hooks.session.threads.length < 2;
+    toolbar.hidden = !hooks.getModel();
     list.hidden = !hasMessages;
     list.replaceChildren();
     for (const message of thread.messages) {
@@ -85,6 +85,10 @@ function setupChat(hooks) {
   function showCapabilities(model) {
     const name = model ? providerName(model) : null;
     const cap = name ? modelAdapter.capabilities[name] : null;
+    if (!capabilities) {
+      renderThread();
+      return;
+    }
     capabilities.hidden = !cap;
     if (!cap) {
       capabilities.replaceChildren();

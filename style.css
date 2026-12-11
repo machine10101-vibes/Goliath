@@ -67,16 +67,12 @@ h1 span, h2 span { color: var(--cyan); }
 #clock { padding-bottom: 3px; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
 .grid {
   display: grid;
-  grid-template-columns: minmax(182px, 1fr) minmax(0, 3fr) minmax(208px, 1.06fr);
-  grid-template-areas: "resources core telemetry" "resources command telemetry";
-  grid-template-rows: auto auto;
+  max-width: 880px;
+  margin-inline: auto;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "core" "command";
   gap: 14px;
   align-items: start;
-}
-.grid.workspace {
-  grid-template-columns: minmax(0, 1fr) minmax(280px, .54fr);
-  grid-template-areas: "detail command";
-  grid-template-rows: auto;
 }
 .stack { display: grid; min-width: 0; gap: 14px; }
 .resources { grid-area: resources; }
@@ -226,11 +222,14 @@ h2 span { margin-right: 6px; font-family: var(--mono); }
 .activity-panel .activity-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .command { grid-area: command; }
 .command-target {
-  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
   margin: 0 0 8px; color: var(--muted); font-size: 12px;
 }
 #command-target { overflow-wrap: anywhere; min-width: 0; }
-.command-target a { flex-shrink: 0; color: var(--cyan); }
+.model-panel > summary {
+  width: fit-content; margin: 0 0 10px; padding: 8px 12px; cursor: pointer; list-style: none;
+  color: #041018; background: var(--cyan); border-radius: 6px; font-weight: 650;
+}
+.model-panel > summary::-webkit-details-marker { display: none; }
 .model-panel > p:first-child { max-width: 60ch; }
 #discover-models, #discover-device-models { margin: 4px 0 12px; }
 #model-form, .model-selection { display: grid; gap: 12px; }
@@ -348,19 +347,10 @@ form button:hover { background: #b3f4ff; }
 .plan-dl dt { color: var(--cyan); font-size: 12px; margin-top: 8px; }
 .plan-dl dd { margin-left: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-@media (max-width: 1050px) {
-  .grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "core core" "command command" "resources telemetry"; }
-}
-@media (max-width: 700px) {
-  .grid.workspace { grid-template-columns: minmax(0, 1fr); grid-template-areas: "detail" "command"; }
-}
 @media (max-width: 590px) {
   .top-shell { flex-wrap: wrap; padding: 10px 14px; gap: 9px; }
-  nav { order: 3; width: 100%; }
-  nav a { flex: 1; padding-inline: 4px; font-size: 12px; }
-  main { padding-top: 20px; }
-  .intro { flex-wrap: wrap; margin-bottom: 15px; }
-  .grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "core" "command" "resources" "telemetry"; }
+  main { padding-top: 16px; }
+  .grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "core" "command"; }
   .stage { height: clamp(320px, 52svh, 440px); }
   .hud-core strong { font-size: 18px; }
   .session, #clock { font-size: 10px; }

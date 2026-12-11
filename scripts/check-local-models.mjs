@@ -82,12 +82,9 @@ assert(found.choices.some((choice) => choice.id === 'qwen3.5:4b' && choice.sourc
 assert(context.discoveryMessage(found).includes('2 models'), 'Several hits should ask the operator to choose.');
 
 const empty = { hits: found.hits.map((hit) => ({ ...hit, ids: [], error: 'No answer from Ollama at 127.0.0.1:11434. Start Ollama on this computer.' })), choices: [] };
-assert(context.discoveryMessage(empty, 'denied').includes('three steps'), 'A blocked loopback permission should point at the steps on the page.');
-assert(context.findSteps().length === 3, 'Find should show three concrete steps.');
-assert(context.findSteps()[0].includes('Site settings'), 'The first step should open Chrome site settings.');
-assert(context.findSteps()[1].includes('Allow web apps'), 'The phone step should name Allow web apps.');
-assert(context.findSteps()[1].includes('GitHub'), 'The phone step should use the PocketPal GitHub build instead of Plus.');
-assert(context.findSteps()[2].includes('OLLAMA_ORIGINS'), 'The computer step should name the Ollama origin setting.');
+assert(context.discoveryMessage(empty, 'denied').includes('Find again'), 'A blocked loopback permission should tell the operator to try Find again.');
+assert(context.findSteps().length === 1, 'Find on the web should stay to one step.');
+assert(context.findSteps()[0].includes('Ollama'), 'The web step should name Ollama.');
 assert(context.discoveryMessage(empty, 'granted').includes('11434'), 'A miss should name the server that did not answer.');
 
 const pocketpal = context.thisDeviceTargets().find((target) => target.key === 'pocketpal');
@@ -109,7 +106,7 @@ context.navigator.userAgent = 'Mozilla/5.0 (Linux; Android 14; NX769J) GoliathAp
 const appTargets = context.thisDeviceTargets();
 assert(appTargets[0].key === 'goliath', 'Inside the Goliath app, the on-device engine should be probed first.');
 assert(!appTargets.some((target) => target.key === 'pocketpal'), 'The Goliath app should not also probe PocketPal on the same port.');
-assert(context.findSteps()[1].includes('GGUF'), 'The in-app steps should point at a GGUF download.');
-assert(context.findSteps()[2].includes('on the phone'), 'The in-app steps should say the model runs on the phone.');
+assert(context.findSteps()[0].includes('GGUF'), 'The in-app steps should point at a GGUF download.');
+assert(context.findSteps()[1].includes('Find models'), 'The in-app steps should end on Find models.');
 
 console.log('Local model checks passed.');
