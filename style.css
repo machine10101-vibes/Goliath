@@ -218,6 +218,12 @@ canvas:focus-visible { outline-offset: -4px; }
 .model-selection { margin-top: 12px; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
 .model-status:not(:empty) { margin: 12px 0 0; overflow-wrap: anywhere; }
 .detail .model-status[data-state="error"] { color: #ffc5df; }
+.model-scan-log {
+  list-style: none; margin: 10px 0 0; padding: 10px 12px;
+  border: 1px solid var(--edge); border-radius: 6px; background: #080f1c;
+  color: var(--muted); font: 12px/1.45 var(--mono);
+}
+.model-scan-log li + li { margin-top: 6px; }
 .model-active {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
   gap: 9px; padding: 10px 0; margin: 10px 0 0; border-block: 1px solid var(--edge);

@@ -26,7 +26,7 @@ Under **Account and access**, change the public GitHub username or supply a fine
 
 ## Connect a local model
 
-Open [Models](https://machine10101-vibes.github.io/Goliath/#models) or [Devices](https://machine10101-vibes.github.io/Goliath/#devices) in the same browser you use for Goliath, then choose **Find models on this device**. Goliath probes this machine only:
+Open [Models](https://machine10101-vibes.github.io/Goliath/#models) or [Devices](https://machine10101-vibes.github.io/Goliath/#devices) in the same browser you use for Goliath, then choose **Find models on this device**. Chrome will ask for **loopback / local network** access — allow it. If Find flashes and lists nothing, open site settings for github.io and set Loopback network to Allow, then tap Find again. Goliath probes this machine only:
 
 - On a phone: PocketPal at `http://127.0.0.1:8080`
 - On a computer: Ollama at `http://127.0.0.1:11434`, LM Studio at `http://127.0.0.1:1234`, then PocketPal if it is running here

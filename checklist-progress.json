@@ -1,7 +1,7 @@
 {
   "format": "ai-command-center-checklist",
   "version": 1,
-  "exportedAt": "2026-12-11T10:15:00.000Z",
+  "exportedAt": "2026-12-11T10:25:00.000Z",
   "tasks": {
     "01.01": {
       "status": "Verified",
@@ -77,7 +77,7 @@
     },
     "11.07": {
       "status": "In progress",
-      "note": "Find models on this device probes 127.0.0.1 Ollama/LM Studio/PocketPal. Same-phone PocketPal does not need a Wi-Fi IP. Needs owner Chrome pass on the Red Magic and on the PC."
+      "note": "Find models only on click (Chrome loopback permission). Per-target scan log. Needs owner Chrome pass: allow Loopback network, then Find on phone and PC."
     },
     "11.08": {
       "status": "In progress",
