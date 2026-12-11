@@ -7,9 +7,12 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Bundle;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import android.view.View;
 import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
@@ -31,7 +34,9 @@ import androidx.webkit.WebViewAssetLoader;
 
 import org.json.JSONObject;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Locale;
 
 public final class MainActivity extends AppCompatActivity implements Engine.Listener {
     private Engine engine;
@@ -54,6 +59,25 @@ public final class MainActivity extends AppCompatActivity implements Engine.List
     private boolean notifyPageOnMicResult;
     private boolean startAfterGrant;
     private boolean suppressVoiceError;
+    private TextToSpeech tts;
+    private boolean ttsReady;
+    private final ArrayDeque<SpeechRequest> pendingSpeech = new ArrayDeque<>();
+
+    private static final class SpeechRequest {
+        final String text;
+        final float pitch;
+        final float rate;
+        final boolean flush;
+        final String id;
+
+        SpeechRequest(String text, float pitch, float rate, boolean flush, String id) {
+            this.text = text;
+            this.pitch = pitch;
+            this.rate = rate;
+            this.flush = flush;
+            this.id = id;
+        }
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -181,6 +205,19 @@ public final class MainActivity extends AppCompatActivity implements Engine.List
         public void stopVoice() {
             runOnUiThread(MainActivity.this::stopVoice);
         }
+
+        @android.webkit.JavascriptInterface
+        public void speak(String text, String pitch, String rate, String flush, String utteranceId) {
+            float spokenPitch = parseSpeechNumber(pitch, 1f);
+            float spokenRate = parseSpeechNumber(rate, 1f);
+            boolean replace = !"false".equals(flush);
+            runOnUiThread(() -> speakAloud(text, spokenPitch, spokenRate, replace, utteranceId));
+        }
+
+        @android.webkit.JavascriptInterface
+        public void stopSpeaking() {
+            runOnUiThread(MainActivity.this::stopSpeaking);
+        }
     }
 
     private void askForMicrophone() {
@@ -304,11 +341,134 @@ public final class MainActivity extends AppCompatActivity implements Engine.List
         }
     };
 
+    private void speakAloud(String text, float pitch, float rate, boolean flush, String utteranceId) {
+        String id = utteranceId == null ? "" : utteranceId;
+        String spoken = text == null ? "" : text.trim();
+        if (spoken.isEmpty()) {
+            tellPage("window.goliathSpeechEnd&&window.goliathSpeechEnd(" + JSONObject.quote(id) + ")");
+            return;
+        }
+        SpeechRequest request = new SpeechRequest(spoken, clamp(pitch, 0.5f, 2f), clamp(rate, 0.5f, 2f), flush, id);
+        ensureTts();
+        if (!ttsReady) {
+            pendingSpeech.add(request);
+            return;
+        }
+        sayRequest(request);
+    }
+
+    private void ensureTts() {
+        if (tts != null) return;
+        tts = new TextToSpeech(this, status -> runOnUiThread(() -> {
+            ttsReady = status == TextToSpeech.SUCCESS;
+            if (ttsReady && tts != null) {
+                tts.setLanguage(Locale.US);
+                tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                    @Override
+                    public void onStart(String utteranceId) {
+                        tellPage("window.goliathSpeechStart&&window.goliathSpeechStart(" + JSONObject.quote(utteranceId) + ")");
+                    }
+
+                    @Override
+                    public void onDone(String utteranceId) {
+                        tellPage("window.goliathSpeechEnd&&window.goliathSpeechEnd(" + JSONObject.quote(utteranceId) + ")");
+                    }
+
+                    @Override
+                    public void onError(String utteranceId) {
+                        tellPage("window.goliathSpeechEnd&&window.goliathSpeechEnd(" + JSONObject.quote(utteranceId) + ")");
+                    }
+                });
+            }
+            ArrayDeque<SpeechRequest> waiting = new ArrayDeque<>(pendingSpeech);
+            pendingSpeech.clear();
+            if (!ttsReady) {
+                for (SpeechRequest request : waiting) {
+                    tellPage("window.goliathSpeechEnd&&window.goliathSpeechEnd(" + JSONObject.quote(request.id) + ")");
+                }
+                return;
+            }
+            for (SpeechRequest request : waiting) sayRequest(request);
+        }));
+    }
+
+    private void sayRequest(SpeechRequest request) {
+        if (tts == null) return;
+        tts.setPitch(request.pitch);
+        tts.setSpeechRate(request.rate);
+        chooseEngineVoice(request.pitch < 1f);
+        int mode = request.flush ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD;
+        int result = tts.speak(request.text, mode, new Bundle(), request.id);
+        if (result == TextToSpeech.ERROR) {
+            tellPage("window.goliathSpeechEnd&&window.goliathSpeechEnd(" + JSONObject.quote(request.id) + ")");
+        }
+    }
+
+    private void chooseEngineVoice(boolean deeper) {
+        if (tts == null || android.os.Build.VERSION.SDK_INT < 21) return;
+        try {
+            java.util.Set<android.speech.tts.Voice> voices = tts.getVoices();
+            if (voices == null) return;
+            android.speech.tts.Voice fallback = null;
+            for (android.speech.tts.Voice voice : voices) {
+                if (voice.getLocale() == null || !"en".equals(voice.getLocale().getLanguage())) continue;
+                String name = voice.getName() == null ? "" : voice.getName().toLowerCase(Locale.US);
+                boolean female = name.contains("female") || name.contains("-sfg") || name.contains("sfb");
+                boolean male = name.contains("male") || name.contains("-iob") || name.contains("-iom");
+                if (deeper && male) {
+                    tts.setVoice(voice);
+                    return;
+                }
+                if (!deeper && female) {
+                    tts.setVoice(voice);
+                    return;
+                }
+                if (fallback == null && !voice.isNetworkConnectionRequired()) fallback = voice;
+            }
+            if (fallback != null) tts.setVoice(fallback);
+        } catch (RuntimeException ignored) {
+            tts.setLanguage(Locale.US);
+        }
+    }
+
+    private static float parseSpeechNumber(String raw, float fallback) {
+        try {
+            float value = Float.parseFloat(raw);
+            if (Float.isNaN(value)) return fallback;
+            return value;
+        } catch (RuntimeException ignored) {
+            return fallback;
+        }
+    }
+
+    private static float clamp(float value, float min, float max) {
+        if (value < min) return min;
+        if (value > max) return max;
+        return value;
+    }
+
+    private void stopSpeaking() {
+        pendingSpeech.clear();
+        if (tts != null) tts.stop();
+    }
+
+    private void tellPage(String script) {
+        if (webView == null) return;
+        webView.post(() -> {
+            if (webView != null) webView.evaluateJavascript(script, null);
+        });
+    }
+
     @Override
     protected void onDestroy() {
         if (speech != null) {
             speech.destroy();
             speech = null;
+        }
+        if (tts != null) {
+            tts.stop();
+            tts.shutdown();
+            tts = null;
         }
         super.onDestroy();
     }
