@@ -152,6 +152,45 @@ function modelChoice(hit, id) {
   };
 }
 
+function explainUnreachable(target, serverUp) {
+  const origin = typeof location === 'object' ? location.origin : 'this site';
+  if (serverUp && target.key === 'pocketpal') {
+    return 'PocketPal is running but blocked this page. Turn the server off, enable Allow web apps, then start it again.';
+  }
+  if (serverUp && target.key === 'ollama') {
+    return 'Ollama is running but blocked this page. Quit it and start it with OLLAMA_ORIGINS=' + origin;
+  }
+  if (serverUp) {
+    return target.label + ' is running but blocked this page. Enable CORS for ' + origin + '.';
+  }
+  if (target.key === 'pocketpal') {
+    return 'No answer from PocketPal at 127.0.0.1:8080. Load a chat model, enable Local API server and Allow web apps, and keep PocketPal in front.';
+  }
+  if (target.key === 'ollama') {
+    return 'No answer from Ollama at 127.0.0.1:11434. Start Ollama on this computer.';
+  }
+  return 'No answer from LM Studio at 127.0.0.1:1234. Start the local server on this computer.';
+}
+
+async function serverResponded(endpoint, signal) {
+  try {
+    const options = {
+      method: 'GET',
+      mode: 'no-cors',
+      cache: 'no-store',
+      credentials: 'omit',
+      redirect: 'error',
+      referrerPolicy: 'no-referrer',
+      signal,
+      targetAddressSpace: endpoint.addressSpace
+    };
+    await fetchLocal(endpoint.base + endpoint.provider.list, options);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function probeThisDeviceTarget(target, token, signal) {
   const endpoint = readModelEndpoint(target.url, modelProviders[target.key], token);
   try {
@@ -170,18 +209,20 @@ async function probeThisDeviceTarget(target, token, signal) {
         : target.label + ' answered but listed no chat models.')
     };
   } catch (error) {
-    return { endpoint, ids: [], label: target.label, device: target.device, error: error.message };
+    if (signal.aborted) {
+      return { endpoint, ids: [], label: target.label, device: target.device, error: error.message };
+    }
+    const up = await serverResponded(endpoint, signal);
+    return { endpoint, ids: [], label: target.label, device: target.device, error: explainUnreachable(target, up) };
   }
 }
 
 async function discoverThisDevice(token, signal, onHit) {
-  const hits = [];
-  for (const target of thisDeviceTargets()) {
-    if (signal.aborted) break;
+  const hits = await Promise.all(thisDeviceTargets().map(async (target) => {
     const hit = await probeThisDeviceTarget(target, token, signal);
-    hits.push(hit);
-    onHit?.(hit, hits);
-  }
+    onHit?.(hit);
+    return hit;
+  }));
   const choices = hits.flatMap((hit) => hit.ids.map((id) => modelChoice(hit, id)));
   return { hits, choices };
 }
@@ -210,11 +251,8 @@ function discoveryMessage(result, permission) {
   if (permission === 'denied') {
     return 'Chrome blocked loopback access for this site, so Find cannot see PocketPal, Ollama, or LM Studio. Open site settings, allow Loopback network, then tap Find models on this device again.';
   }
-  const useful = result.hits.map((hit) => hit.error).find((error) =>
-    error && /Allow web apps|loaded|API key|local network|no chat models/i.test(error)
-  );
-  return useful
-    || 'Nothing answered on this device. Allow Chrome’s loopback / local network prompt if it appears. On a phone, load a model in PocketPal and enable Local API plus Allow web apps. On a computer, start Ollama or LM Studio.';
+  return result.hits.map((hit) => hit.error).find(Boolean)
+    || 'Nothing answered on this device. Allow Chrome’s loopback prompt if it appears.';
 }
 
 function readPhoneEndpoint(host, port, token) {
@@ -392,10 +430,13 @@ function setupLocalModels(onConnectionChange) {
     report('Looking for models on this device. Allow loopback / local network access if Chrome asks.');
     const timer = setTimeout(() => request.abort(new DOMException('Model discovery timed out.', 'TimeoutError')), 60000);
     try {
-      const result = await discoverThisDevice('', request.signal, (_hit, hits) => {
-        const lines = hits.map(hitLine);
-        const rest = thisDeviceTargets().slice(hits.length).map((target) => 'Checking ' + target.label + '…');
-        showScanLog(lines.concat(rest));
+      const seen = [];
+      const result = await discoverThisDevice('', request.signal, (hit) => {
+        seen.push(hit);
+        const pendingLabels = thisDeviceTargets()
+          .filter((target) => !seen.some((item) => item.label === target.label))
+          .map((target) => 'Checking ' + target.label + '…');
+        showScanLog(seen.map(hitLine).concat(pendingLabels));
       });
       if (pending !== request) return;
       fillChoices(result.choices);
