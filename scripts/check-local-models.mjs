@@ -20,7 +20,7 @@ const context = {
   }
 };
 vm.runInNewContext(
-  readFileSync('local-models.js', 'utf8') + '\nthis.readPhoneEndpoint = readPhoneEndpoint; this.modelProviders = modelProviders; this.thisDeviceTargets = thisDeviceTargets; this.discoverThisDevice = discoverThisDevice; this.discoveryMessage = discoveryMessage; this.explainUnreachable = explainUnreachable;',
+  readFileSync('local-models.js', 'utf8') + '\nthis.readPhoneEndpoint = readPhoneEndpoint; this.modelProviders = modelProviders; this.thisDeviceTargets = thisDeviceTargets; this.discoverThisDevice = discoverThisDevice; this.discoveryMessage = discoveryMessage; this.explainUnreachable = explainUnreachable; this.findSteps = findSteps;',
   context
 );
 
@@ -82,7 +82,11 @@ assert(found.choices.some((choice) => choice.id === 'qwen3.5:4b' && choice.sourc
 assert(context.discoveryMessage(found).includes('2 models'), 'Several hits should ask the operator to choose.');
 
 const empty = { hits: found.hits.map((hit) => ({ ...hit, ids: [], error: 'No answer from Ollama at 127.0.0.1:11434. Start Ollama on this computer.' })), choices: [] };
-assert(context.discoveryMessage(empty, 'denied').includes('Loopback'), 'A blocked loopback permission should tell the operator to allow it.');
+assert(context.discoveryMessage(empty, 'denied').includes('three steps'), 'A blocked loopback permission should point at the steps on the page.');
+assert(context.findSteps().length === 3, 'Find should show three concrete steps.');
+assert(context.findSteps()[0].includes('Site settings'), 'The first step should open Chrome site settings.');
+assert(context.findSteps()[1].includes('Allow web apps'), 'The phone step should name Allow web apps.');
+assert(context.findSteps()[2].includes('OLLAMA_ORIGINS'), 'The computer step should name the Ollama origin setting.');
 assert(context.discoveryMessage(empty, 'granted').includes('11434'), 'A miss should name the server that did not answer.');
 
 const pocketpal = context.thisDeviceTargets().find((target) => target.key === 'pocketpal');

@@ -17,15 +17,15 @@
 </script>
 <base href="./">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=20261211c">
 <script src="scope.js" defer></script>
 <script src="records.js" defer></script>
 <script src="adapter.js" defer></script>
-<script src="local-models.js" defer></script>
-<script src="devices.js" defer></script>
+<script src="local-models.js?v=20261211c" defer></script>
+<script src="devices.js?v=20261211c" defer></script>
 <script src="chat.js" defer></script>
 <script src="github-repositories.js" defer></script>
-<script src="dashboard.js" defer></script>
+<script src="dashboard.js?v=20261211c" defer></script>
 <script src="mind.js" defer></script>
 </head>
 <body>
@@ -68,8 +68,13 @@
     </section>
     <section class="panel detail" id="detail" aria-labelledby="view-title" hidden></section>
     <section class="panel detail model-panel" id="models-panel" aria-labelledby="view-title" hidden>
-      <p>Find looks on this device. On a phone it checks PocketPal at 127.0.0.1:8080. On a computer it checks Ollama, LM Studio, and PocketPal on this machine. Chrome will ask for loopback access — allow it. You do not type an address.</p>
+      <p>Find looks on this device. If Chrome blocks it, the steps under the button are what to change. You do not type an address.</p>
       <button type="button" id="discover-models">Find models on this device</button>
+      <ol class="model-steps" id="model-steps">
+        <li>Tap the lock or tune icon in the address bar, open Site settings, and set <strong>Loopback network</strong> and <strong>Local network</strong> to Allow.</li>
+        <li>On this phone, open PocketPal, load the chat model, turn on <strong>Local API server</strong> and <strong>Allow web apps</strong>, and leave PocketPal in front.</li>
+        <li>On this computer, start Ollama or LM Studio. Quit Ollama first and start it with <code>OLLAMA_ORIGINS=https://machine10101-vibes.github.io</code>.</li>
+      </ol>
       <div class="model-selection" id="model-selection" hidden>
         <label>Available model <select id="model-id"></select></label>
         <button type="button" id="activate-model">Use model</button>
@@ -105,8 +110,13 @@
       </details>
     </section>
     <section class="panel detail model-panel" id="devices-panel" aria-labelledby="view-title" hidden>
-      <p>Find looks on this device. Open Goliath on the Red Magic to pick up Qwen in PocketPal here. Open it on the computer to pick up Ollama or LM Studio here. Allow Chrome’s loopback prompt. This does not tap the phone or control other apps.</p>
+      <p>Find looks on this device. The steps under the button are what to change when Chrome blocks the local model. This does not tap the phone or control other apps.</p>
       <button type="button" id="discover-device-models">Find models on this device</button>
+      <ol class="model-steps" id="device-steps">
+        <li>Tap the lock or tune icon in the address bar, open Site settings, and set <strong>Loopback network</strong> and <strong>Local network</strong> to Allow.</li>
+        <li>On this phone, open PocketPal, load the chat model, turn on <strong>Local API server</strong> and <strong>Allow web apps</strong>, and leave PocketPal in front.</li>
+        <li>On this computer, start Ollama or LM Studio. Quit Ollama first and start it with <code>OLLAMA_ORIGINS=https://machine10101-vibes.github.io</code>.</li>
+      </ol>
       <div class="model-selection" id="device-model-selection" hidden>
         <label>Loaded model <select id="device-model-id"></select></label>
         <button type="button" id="activate-device-model">Use model</button>

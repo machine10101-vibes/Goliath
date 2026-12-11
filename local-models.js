@@ -179,7 +179,7 @@ async function serverResponded(endpoint, signal) {
       mode: 'no-cors',
       cache: 'no-store',
       credentials: 'omit',
-      redirect: 'error',
+      redirect: 'follow',
       referrerPolicy: 'no-referrer',
       signal,
       targetAddressSpace: endpoint.addressSpace
@@ -209,8 +209,12 @@ async function probeThisDeviceTarget(target, token, signal) {
         : target.label + ' answered but listed no chat models.')
     };
   } catch (error) {
-    if (signal.aborted) {
-      return { endpoint, ids: [], label: target.label, device: target.device, error: error.message };
+    if (signal.aborted && signal.reason) {
+      return { endpoint, ids: [], label: target.label, device: target.device, error: signal.reason.message || 'Find timed out. Tap Find models on this device again.' };
+    }
+    const permission = await loopbackPermissionState();
+    if (permission === 'denied') {
+      return { endpoint, ids: [], label: target.label, device: target.device, error: 'Chrome blocked loopback. Allow it in site settings, then tap Find again.' };
     }
     const up = await serverResponded(endpoint, signal);
     return { endpoint, ids: [], label: target.label, device: target.device, error: explainUnreachable(target, up) };
@@ -243,16 +247,25 @@ async function loopbackPermissionState() {
   }
 }
 
+function findSteps() {
+  const origin = typeof location === 'object' ? location.origin : 'https://machine10101-vibes.github.io';
+  return [
+    'Tap the lock or tune icon in the address bar, open Site settings, and set Loopback network and Local network to Allow.',
+    'On this phone, open PocketPal, load the chat model, turn on Local API server and Allow web apps, and leave PocketPal in front.',
+    'On this computer, start Ollama or LM Studio. Quit Ollama first and start it with OLLAMA_ORIGINS=' + origin
+  ];
+}
+
 function discoveryMessage(result, permission) {
   if (result.choices.length === 1) return 'Found ' + result.choices[0].label + ' on this device.';
   if (result.choices.length > 1) {
     return 'Found ' + result.choices.length + ' models on this device. Select one and choose Use model.';
   }
   if (permission === 'denied') {
-    return 'Chrome blocked loopback access for this site, so Find cannot see PocketPal, Ollama, or LM Studio. Open site settings, allow Loopback network, then tap Find models on this device again.';
+    return 'Chrome is blocking this page from using models on this device. Do the three steps below, then tap Find again.';
   }
-  return result.hits.map((hit) => hit.error).find(Boolean)
-    || 'Nothing answered on this device. Allow Chrome’s loopback prompt if it appears.';
+  const detail = result.hits.map((hit) => hit.error).find((error) => error && !/Could not reach the model server/.test(error));
+  return detail || 'Nothing on this device accepted the connection. Do the three steps below, then tap Find again.';
 }
 
 function readPhoneEndpoint(host, port, token) {
@@ -382,6 +395,14 @@ function setupLocalModels(onConnectionChange) {
     }
   }
 
+  function showSteps(visible) {
+    for (const id of ['model-steps', 'device-steps']) {
+      const list = element(id);
+      if (!list) continue;
+      list.hidden = !visible;
+    }
+  }
+
   function resetDiscovery() {
     pending?.abort();
     pending = undefined;
@@ -391,6 +412,7 @@ function setupLocalModels(onConnectionChange) {
     selection.hidden = true;
     if (deviceSelection) deviceSelection.hidden = true;
     showScanLog([]);
+    showSteps(true);
   }
 
   function fillChoices(choices) {
@@ -442,10 +464,14 @@ function setupLocalModels(onConnectionChange) {
       fillChoices(result.choices);
       showScanLog(result.hits.map(hitLine));
       const permission = result.choices.length ? 'granted' : await loopbackPermissionState();
+      showSteps(!result.choices.length);
       report(discoveryMessage(result, permission), !result.choices.length);
       if (result.choices.length === 1) connect(result.choices[0]);
     } catch (error) {
-      if (pending === request) report(error.message, true);
+      if (pending === request) {
+        showSteps(true);
+        report(discoveryMessage({ hits: [{ error: error.message }], choices: [] }, 'unknown'), true);
+      }
     } finally {
       clearTimeout(timer);
       if (pending === request) {
