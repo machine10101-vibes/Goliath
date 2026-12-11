@@ -18,5 +18,11 @@ jobs:
           node --check github-repositories.js
           node --check scope.js
           node --check records.js
+          node --check adapter.js
+          node --check chat.js
           node --check scripts/check-progress.mjs
+          node --check scripts/check-adapter.mjs
+          node --check scripts/check-records.mjs
           node scripts/check-progress.mjs
+          node scripts/check-adapter.mjs
+          node scripts/check-records.mjs

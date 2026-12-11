@@ -52,4 +52,6 @@ Start the local server with CORS enabled and make a chat model available. In LM 
 
 On a phone, loopback connects to the phone itself. To use a computer on your local network, configure the model server for trusted LAN access and enter the computer’s private IPv4 address and server port. Browser support for local network requests varies.
 
-Prompts go directly from the browser to the selected server. Select **Disconnect** to return to simulation mode. Local model replies are text responses. GitHub automation, MCP, local files, and device control require their own integrations.
+Prompts go directly from the browser to the selected server. Replies stream into the current thread. **Stop** keeps any partial text. Optional **Project instructions** are sent as a system message on every run. Use **New thread**, **Branch**, **Edit**, and **Regenerate** to keep history in this browser. Select **Disconnect** to return to simulation mode.
+
+Local model replies are text responses. Tool calls, images, and file attachments are rejected. GitHub automation, MCP, local files, and device control require their own integrations.

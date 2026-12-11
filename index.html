@@ -20,7 +20,9 @@
 <link rel="stylesheet" href="style.css">
 <script src="scope.js" defer></script>
 <script src="records.js" defer></script>
+<script src="adapter.js" defer></script>
 <script src="local-models.js" defer></script>
+<script src="chat.js" defer></script>
 <script src="github-repositories.js" defer></script>
 <script src="dashboard.js" defer></script>
 <script src="mind.js" defer></script>
@@ -86,6 +88,7 @@
         <button type="button" id="activate-model">Use model</button>
       </div>
       <p class="model-status" id="model-status" role="status"></p>
+      <div class="model-capabilities" id="model-capabilities" hidden></div>
       <div class="model-active" id="model-active" hidden>
         <span>Active model <strong id="active-model-name"></strong></span>
         <button type="button" id="disconnect-model">Disconnect</button>
@@ -109,6 +112,18 @@
         </button>
       </div>
       <div class="command-target"><span id="command-target">Simulation</span><a href="#models" data-view="models">Manage models</a></div>
+      <details class="project-instructions">
+        <summary>Project instructions</summary>
+        <label class="sr-only" for="project-instructions">Project instructions layered on every local-model run</label>
+        <textarea id="project-instructions" maxlength="4000" rows="3" placeholder="Optional instructions for this project. They are sent as a system message on every local-model run in the current thread."></textarea>
+      </details>
+      <div class="thread-toolbar" id="thread-toolbar" hidden>
+        <label>Thread
+          <select id="thread-id"></select>
+        </label>
+        <button type="button" id="thread-new">New thread</button>
+        <button type="button" id="thread-branch">Branch</button>
+      </div>
       <form id="command-form">
         <label class="sr-only" for="prompt">Command or prompt</label>
         <input id="prompt" placeholder="Give Goliath a command…" aria-describedby="command-target feedback" required maxlength="4000" autocomplete="off">
@@ -121,10 +136,7 @@
         <button type="button" data-prompt="Inspect the MCP connector inventory">Inspect MCP tools</button>
       </div>
       <p id="feedback" role="status">Commands run locally in simulation mode.</p>
-      <section class="model-answer" id="model-answer" aria-labelledby="answer-source" hidden>
-        <h3 id="answer-source"></h3>
-        <div id="answer-text" tabindex="0"></div>
-      </section>
+      <section class="thread" id="thread" aria-live="polite" hidden></section>
       <p id="voice-status" role="status"></p>
       <details class="voice-guide">
         <summary>Voice commands</summary>

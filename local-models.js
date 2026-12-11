@@ -70,10 +70,7 @@ async function requestLocalModel(endpoint, path, signal, body) {
     if (signal.aborted) throw signal.reason ?? error;
     throw new Error('Could not reach the model server. Check the address, server CORS settings, and local network permission.', { cause: error });
   }
-  if (response.status === 401 || response.status === 403) {
-    throw new Error('The model server denied the request. Check its API token and allowed browser origins.');
-  }
-  if (!response.ok) throw new Error('The model server returned HTTP ' + response.status + '. Check its server logs.');
+  if (!response.ok) throw new Error(modelAdapter.mapHttpError(response.status));
   try {
     return await response.json();
   } catch (error) {
@@ -82,16 +79,74 @@ async function requestLocalModel(endpoint, path, signal, body) {
   }
 }
 
-async function generateLocalReply(model, prompt, signal) {
-  const provider = model.endpoint.provider;
-  const data = await requestLocalModel(model.endpoint, provider.chat, signal, {
-    model: model.id,
-    messages: [{ role: 'user', content: prompt }],
-    stream: false
-  });
-  const reply = data && provider.answer(data);
-  if (typeof reply !== 'string' || !reply.trim()) throw new Error('The model returned no text. Choose a chat model and try again.');
-  return reply;
+function providerName(model) {
+  return model.endpoint.provider === modelProviders.ollama ? 'ollama' : 'openai';
+}
+
+async function generateLocalReply(model, messages, signal, onDelta) {
+  const name = providerName(model);
+  const normalized = modelAdapter.normalizeMessages(messages);
+  const headers = { Accept: 'application/json, text/event-stream, application/x-ndjson' };
+  if (model.endpoint.token) headers.Authorization = 'Bearer ' + model.endpoint.token;
+  headers['Content-Type'] = 'application/json';
+  let response;
+  try {
+    response = await fetch(model.endpoint.base + model.endpoint.provider.chat, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ model: model.id, messages: normalized, stream: true }),
+      signal,
+      mode: 'cors',
+      ...(supportsAddressSpaceHints ? { targetAddressSpace: model.endpoint.addressSpace } : {}),
+      credentials: 'omit',
+      redirect: 'error',
+      referrerPolicy: 'no-referrer',
+      cache: 'no-store'
+    });
+  } catch (error) {
+    if (signal.aborted) throw signal.reason ?? error;
+    throw new Error('Could not reach the model server. Check the address, server CORS settings, and local network permission.', { cause: error });
+  }
+  if (!response.ok) throw new Error(modelAdapter.mapHttpError(response.status));
+  if (!response.body) {
+    const data = await response.json();
+    const reply = data && model.endpoint.provider.answer(data);
+    if (typeof reply !== 'string' || !reply.trim()) throw new Error('The model returned no text. Choose a chat model and try again.');
+    onDelta?.(reply);
+    return reply;
+  }
+
+  const consume = name === 'ollama' ? modelAdapter.consumeOllama : modelAdapter.consumeOpenAI;
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let text = '';
+  while (true) {
+    const { value, done } = await reader.read();
+    const piece = decoder.decode(value || new Uint8Array(), { stream: !done });
+    const parsed = consume(buffer, piece + (done && buffer + piece && !(buffer + piece).endsWith('\n') ? '\n' : ''));
+    buffer = parsed.rest;
+    if (parsed.error) throw new Error(parsed.error);
+    if (parsed.deltas.length) {
+      text += parsed.deltas.join('');
+      onDelta?.(text);
+    }
+    if (parsed.done || done) break;
+  }
+  if (!text.trim() && buffer.trim()) {
+    try {
+      const data = JSON.parse(buffer);
+      const reply = model.endpoint.provider.answer(data);
+      if (typeof reply === 'string' && reply.trim()) {
+        onDelta?.(reply);
+        return reply;
+      }
+    } catch {
+      /* Stream did not include a complete JSON object. */
+    }
+  }
+  if (!text.trim()) throw new Error('The model returned no text. Choose a chat model and try again.');
+  return text;
 }
 
 function setupLocalModels(onConnectionChange) {

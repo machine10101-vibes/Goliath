@@ -27,7 +27,7 @@ jobs:
       - name: Stage static site
         run: |
           mkdir -p _site
-          cp index.html 404.html style.css dashboard.js local-models.js github-repositories.js mind.js icon.svg scope.js records.js checklist.html checklist-progress.json _site/
+          cp index.html 404.html style.css dashboard.js local-models.js github-repositories.js mind.js icon.svg scope.js records.js adapter.js chat.js checklist.html checklist-progress.json _site/
           cp .nojekyll _site/
 
       - name: Require GitHub Pages

@@ -1,0 +1,63 @@
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+const context = {};
+vm.runInNewContext(readFileSync('adapter.js', 'utf8') + '\nthis.modelAdapter = modelAdapter;', context);
+const { modelAdapter } = context;
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+assert(modelAdapter.capabilities.ollama.stream && !modelAdapter.capabilities.ollama.tools, 'Ollama must stream and reject tools.');
+assert(modelAdapter.capabilities.openai.unsupported.includes('attachments'), 'OpenAI adapter must document unsupported attachments.');
+
+const messages = modelAdapter.normalizeMessages([
+  { role: 'system', content: 'Be brief.' },
+  { role: 'user', content: 'Hello' },
+  { role: 'assistant', content: 'Hi' },
+  { role: 'user', content: '   ' }
+]);
+assert(messages.length === 3 && messages[0].role === 'system', 'Normalize should keep system/user/assistant text and drop empty users.');
+
+let failed = false;
+try {
+  modelAdapter.normalizeMessages([{ role: 'user', content: 'x', tool_calls: [{}] }]);
+} catch {
+  failed = true;
+}
+assert(failed, 'Tool calls must be rejected before execution.');
+
+failed = false;
+try {
+  modelAdapter.normalizeMessages([{ role: 'user', content: 'x', images: ['data'] }]);
+} catch {
+  failed = true;
+}
+assert(failed, 'Images must be rejected before execution.');
+
+failed = false;
+try {
+  modelAdapter.normalizeMessages([{ role: 'user', content: 'x', attachments: [{}] }]);
+} catch {
+  failed = true;
+}
+assert(failed, 'Attachments must be rejected before execution.');
+
+assert(modelAdapter.mapHttpError(429).includes('rate-limited'), '429 should be an explicit rate-limit error.');
+
+const ollama = modelAdapter.consumeOllama('', '{"message":{"content":"Hel"},"done":false}\n{"message":{"content":"lo"},"done":true,"prompt_eval_count":12,"eval_count":4}\n');
+assert(ollama.deltas.join('') === 'Hello' && ollama.done, 'Ollama NDJSON should concatenate deltas.');
+assert(ollama.usage?.promptTokens === 12 && ollama.usage?.completionTokens === 4, 'Ollama done payload should normalize usage.');
+
+const tools = modelAdapter.consumeOllama('', '{"message":{"content":"","tool_calls":[{"function":{"name":"x"}}]},"done":false}\n');
+assert(tools.error && tools.error.includes('tool calls'), 'Ollama tool_calls must be an explicit unsupported error.');
+
+const openai = modelAdapter.consumeOpenAI('', 'data: {"choices":[{"delta":{"content":"Hi"}}]}\ndata: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":8,"completion_tokens":2}}\ndata: [DONE]\n');
+assert(openai.deltas.join('') === 'Hi' && openai.done, 'OpenAI SSE should read delta content and [DONE].');
+assert(openai.usage?.promptTokens === 8 && openai.usage?.completionTokens === 2, 'OpenAI usage should be normalized.');
+
+const openaiTools = modelAdapter.consumeOpenAI('', 'data: {"choices":[{"delta":{"tool_calls":[{"index":0}]}}]}\n');
+assert(openaiTools.error && openaiTools.error.includes('tool calls'), 'OpenAI tool_calls must be rejected.');
+
+console.log('Adapter checks passed.');
