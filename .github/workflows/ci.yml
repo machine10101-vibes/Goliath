@@ -13,6 +13,7 @@ jobs:
       - name: Parse JavaScript and progress JSON
         run: |
           node --check dashboard.js
+          node --check command-display.js
           node --check mind.js
           node --check local-models.js
           node --check github-repositories.js

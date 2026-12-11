@@ -6,7 +6,7 @@ Live site: [https://machine10101-vibes.github.io/Goliath/](https://machine10101-
 
 ## Android app
 
-The phone app runs the command center and a local llama.cpp server. It does not read models stored inside PocketPal. Download **Qwen 3.5 4B** from the bar in the app, or choose a GGUF you already saved. The engine listens on `127.0.0.1:8080`. Tap **Find models on this device** when the bar says the model is ready.
+The phone app runs the command center and a local llama.cpp server. It does not read models stored inside PocketPal. On the Models tab, choose **Download Qwen 3.5 4B** or a GGUF already saved on the phone. The command display and the status line show download progress, then stay on Loading with the elapsed time while that file is pulled into memory. The engine listens on `127.0.0.1:8080`. Tap **Find models on this device** when the display says the model is ready.
 
 The installed app checks `main` and replaces its interface when that commit changes, so page and script updates do not need a new install. When `android/version.properties` changes, the installed app detects the new `version.json`, downloads `goliath.apk` from the [android release](https://github.com/machine10101-vibes/Goliath/releases/tag/android), and opens Android’s install prompt on its own. Install that build only. The signing key is in this repository so those updates match the app you already installed.
 

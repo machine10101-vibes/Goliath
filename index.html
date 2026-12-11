@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#080d17">
-<meta name="description" content="Explore Goliath’s neural core and run commands with a local AI model.">
+<meta name="description" content="Run commands with Goliath and a local AI model.">
 <title>Goliath — Command Center</title>
 <script>
 (function () {
@@ -16,23 +16,23 @@
 })();
 </script>
 <base href="./">
-<link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=20261211f">
+<link rel="icon" href="logo.png" type="image/png">
+<link rel="stylesheet" href="style.css?v=20261211g">
 <script src="scope.js" defer></script>
 <script src="records.js" defer></script>
 <script src="adapter.js" defer></script>
-<script src="local-models.js?v=20261211f" defer></script>
+<script src="local-models.js?v=20261211g" defer></script>
 <script src="devices.js?v=20261211f" defer></script>
 <script src="chat.js" defer></script>
 <script src="github-repositories.js" defer></script>
-<script src="dashboard.js?v=20261211f" defer></script>
-<script src="mind.js" defer></script>
+<script src="command-display.js?v=20261211g" defer></script>
+<script src="dashboard.js?v=20261211g" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <div class="top-shell">
-    <a class="brand" href="#overview" aria-label="Goliath overview"><img src="icon.svg" width="36" height="36" alt=""><span>GOLIATH<small>COMMAND CENTER</small></span></a>
+    <a class="brand" href="#overview" aria-label="Goliath overview"><img src="logo.png" width="36" height="36" alt=""><span>GOLIATH<small>COMMAND CENTER</small></span></a>
     <nav aria-label="Workspaces">
       <a href="#overview" data-view="overview" aria-current="page">Overview</a>
       <a href="#models" data-view="models">Models</a>
@@ -40,7 +40,7 @@
       <a href="#devices" data-view="devices">Devices</a>
       <a href="#activity" data-view="activity">Activity</a>
     </nav>
-    <div class="session"><a class="checklist-link" id="download-apk" href="goliath.apk?v=21" download="goliath.apk">Download APK</a></div>
+    <div class="session"><a class="checklist-link" id="download-apk" href="goliath.apk?v=3" download="goliath.apk">Download APK</a></div>
   </div>
 </header>
 <main id="main" tabindex="-1">
@@ -50,23 +50,42 @@
   </div>
   <div class="grid" id="dashboard">
     <section class="panel core" id="core" aria-labelledby="core-title">
-      <div class="panel-head core-head"><h2 id="core-title"><span aria-hidden="true">◈</span> Neural core</h2><span class="tag core-state" id="core-state">Standby</span></div>
+      <div class="panel-head core-head"><h2 id="core-title"><img src="logo.png" width="18" height="18" alt=""> Command display</h2><span class="tag core-state" id="core-state">Standby</span></div>
       <div class="stage" id="stage">
-        <canvas id="mind" role="img" tabindex="0" aria-label="Interactive three-dimensional neural network" aria-describedby="orbit-help"></canvas>
-        <span class="axis" id="axis" aria-hidden="true">NEURAL FIELD <b>+</b></span>
-        <p class="scene-fallback" id="scene-fallback" hidden>Neural visualization is unavailable on this browser.</p>
-        <span id="orbit-help" class="sr-only">Drag or use the arrow keys to rotate. Press Home to reset the view.</span>
+        <div class="hud" id="command-display">
+          <div class="hud-stats">
+            <span id="hud-engine">Engine standing by</span>
+            <span id="hud-model">Model · none loaded</span>
+            <span id="hud-link">Link · this device</span>
+          </div>
+          <div class="hud-ring" aria-hidden="true">
+            <i class="ring ring-a"></i>
+            <i class="ring ring-b"></i>
+            <i class="ring ring-c"></i>
+            <div class="hud-core">
+              <b id="hud-phase">STANDBY</b>
+              <strong id="hud-percent"></strong>
+              <small id="hud-detail">Awaiting command</small>
+              <div class="meter" id="hud-meter" hidden><span id="hud-meter-bar"></span></div>
+            </div>
+          </div>
+          <ol class="hud-log" id="hud-log" aria-label="Processes"></ol>
+        </div>
       </div>
       <div class="core-foot">
         <span class="core-caption"><span class="dot" aria-hidden="true"></span> <span id="core-caption">Awaiting command</span></span>
-        <div class="scene-controls" id="scene-controls" hidden>
-          <button id="reset-orbit" type="button" title="Reset view" aria-label="Reset view">↺</button>
-          <button id="motion" type="button" aria-pressed="false">Pause motion</button>
-        </div>
       </div>
     </section>
     <section class="panel detail" id="detail" aria-labelledby="view-title" hidden></section>
     <section class="panel detail model-panel" id="models-panel" aria-labelledby="view-title" hidden>
+      <div id="app-models" hidden>
+        <p class="model-status" id="model-download-status" role="status">Download a model to run it on this phone.</p>
+        <div class="meter" id="model-meter" hidden><span id="model-meter-bar"></span></div>
+        <div class="model-actions">
+          <button type="button" id="download-qwen">Download Qwen 3.5 4B</button>
+          <button type="button" id="choose-gguf">Choose a GGUF file</button>
+        </div>
+      </div>
       <button type="button" id="discover-models">Find models on this device</button>
       <ol class="model-steps" id="model-steps" hidden>
         <li>Tap the lock or tune icon in the address bar, open Site settings, and set <strong>Loopback network</strong> and <strong>Local network</strong> to Allow.</li>
