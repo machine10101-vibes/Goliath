@@ -16,15 +16,12 @@ const views = {
   models: { title: 'Local models' },
   connectors: {
     title: 'Connectors',
-    description: 'Browse GitHub updates and check the status of your workspace and MCP tools.',
-    rows: [
-      ['◇', 'Workspace files', 'Local file tools', 'Demo'],
-      ['⊞', 'MCP servers', 'Transport unconfigured', 'Offline']
-    ]
+    description: 'GitHub repositories for this account.',
+    rows: []
   },
   devices: {
     title: 'Devices',
-    description: 'Find models on this device. On a phone that is PocketPal; on a computer that is Ollama or LM Studio. Desktop companion control is still unpaired.'
+    description: 'This phone and this computer.'
   },
   activity: { title: 'Activity', description: 'The latest events in this session. They stay in this browser after reload.' },
   plan: { title: 'Build plan', description: 'Phase 01 scope for the first working slice. Check a task on the checklist only after its acceptance condition passes.' }
@@ -33,6 +30,8 @@ const dashboard = byId('dashboard');
 const detail = byId('detail');
 const githubRepositories = byId('github-repositories');
 const title = byId('view-title');
+const downloadApk = byId('download-apk');
+if (downloadApk && /GoliathApp/.test(navigator.userAgent)) downloadApk.hidden = true;
 const stored = readRecords();
 const activity = stored.activity;
 const preview = byId('activity-preview');
@@ -322,7 +321,6 @@ function setExecutionModel(model) {
   localModel = model;
   const onDevice = model?.device?.app === 'Goliath';
   const phone = model?.device?.kind === 'android';
-  byId('session-mode').textContent = onDevice ? 'On-device model' : phone ? 'Phone model mode' : model ? 'Local model mode' : 'Simulation mode';
   byId('execution-mode').textContent = onDevice ? 'On-device model' : phone ? 'Phone model' : model ? 'Local model' : 'Simulation';
   byId('command-target').textContent = onDevice
     ? 'Goliath · ' + model.id

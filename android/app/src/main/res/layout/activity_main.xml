@@ -37,13 +37,6 @@
                     android:text="Download Qwen 3.5 4B" />
 
                 <Button
-                    android:id="@+id/download_small"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:text="Small test model" />
-
-                <Button
                     android:id="@+id/choose_gguf"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -56,14 +49,6 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
                     android:text="Start engine"
-                    android:visibility="gone" />
-
-                <Button
-                    android:id="@+id/install_update"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:text="Install update"
                     android:visibility="gone" />
             </LinearLayout>
         </HorizontalScrollView>
