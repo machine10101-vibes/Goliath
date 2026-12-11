@@ -68,23 +68,8 @@
     </section>
     <section class="panel detail" id="detail" aria-labelledby="view-title" hidden></section>
     <section class="panel detail model-panel" id="models-panel" aria-labelledby="view-title" hidden>
-      <p>Connect an AI model running on this device or a trusted local network.</p>
-      <form id="model-form">
-        <label>Provider
-          <select id="model-provider">
-            <option value="ollama">Ollama</option>
-            <option value="openai">OpenAI-compatible (LM Studio, llama.cpp)</option>
-            <option value="pocketpal">PocketPal on Android</option>
-          </select>
-        </label>
-        <label>Server URL
-          <input id="model-url" type="url" value="http://127.0.0.1:11434" required maxlength="240" autocomplete="off" spellcheck="false">
-        </label>
-        <label id="model-token-field" hidden>API token (optional)
-          <input id="model-token" type="password" autocomplete="off" maxlength="4096">
-        </label>
-        <button type="submit" id="discover-models">Find models</button>
-      </form>
+      <p>Find looks on this device. On a phone it checks PocketPal at 127.0.0.1:8080. On a computer it checks Ollama, LM Studio, and PocketPal on this machine. You do not type an address.</p>
+      <button type="button" id="discover-models">Find models on this device</button>
       <div class="model-selection" id="model-selection" hidden>
         <label>Available model <select id="model-id"></select></label>
         <button type="button" id="activate-model">Use model</button>
@@ -96,34 +81,39 @@
         <button type="button" id="disconnect-model">Disconnect</button>
       </div>
       <details class="model-guide">
-        <summary>Local server setup</summary>
+        <summary>Other server or API key</summary>
+        <form id="model-form">
+          <label>Provider
+            <select id="model-provider">
+              <option value="ollama">Ollama</option>
+              <option value="openai">OpenAI-compatible (LM Studio, llama.cpp)</option>
+              <option value="pocketpal">PocketPal</option>
+            </select>
+          </label>
+          <label>Server URL
+            <input id="model-url" type="url" value="http://127.0.0.1:11434" required maxlength="240" autocomplete="off" spellcheck="false">
+          </label>
+          <label id="model-token-field" hidden>API token (optional)
+            <input id="model-token" type="password" autocomplete="off" maxlength="4096">
+          </label>
+          <button type="submit" id="discover-custom-models">Find that server</button>
+        </form>
         <p id="model-setup"></p>
-        <p>Allow local network access if your browser asks. PocketPal on a phone needs the same Wi-Fi, Local API server, Allow other devices on the network, and Allow web apps.</p>
+        <p>Allow local network access if your browser asks.</p>
         <a href="https://github.com/machine10101-vibes/Goliath#connect-a-local-model">Setup instructions</a>
       </details>
     </section>
     <section class="panel detail model-panel" id="devices-panel" aria-labelledby="view-title" hidden>
-      <p>Pair an Android phone on this Wi-Fi and use the chat model already loaded in PocketPal, such as Qwen 3.5 4B on a Red Magic 9 Pro. This uses the phone as a local model server. It does not tap the screen or control other apps.</p>
-      <form id="device-form">
-        <label>Phone address
-          <input id="device-host" required maxlength="240" autocomplete="off" spellcheck="false" placeholder="192.168.1.42" title="Private IPv4 or the http URL PocketPal shows">
-        </label>
-        <label>Port
-          <input id="device-port" type="number" value="8080" min="1024" max="65535" step="1">
-        </label>
-        <label>API key (optional)
-          <input id="device-token" type="password" autocomplete="off" maxlength="4096">
-        </label>
-        <button type="submit" id="discover-device-models">Find phone models</button>
-      </form>
+      <p>Find looks on this device. Open Goliath on the Red Magic to pick up Qwen in PocketPal here. Open it on the computer to pick up Ollama or LM Studio here. This does not tap the phone or control other apps.</p>
+      <button type="button" id="discover-device-models">Find models on this device</button>
       <div class="model-selection" id="device-model-selection" hidden>
         <label>Loaded model <select id="device-model-id"></select></label>
-        <button type="button" id="activate-device-model">Use phone model</button>
+        <button type="button" id="activate-device-model">Use model</button>
       </div>
       <p class="model-status" id="device-status" role="status"></p>
       <div class="model-active" id="device-paired" hidden>
         <span>Paired phone <strong id="device-paired-name"></strong></span>
-        <button type="button" id="disconnect-device">Disconnect phone</button>
+        <button type="button" id="disconnect-device">Disconnect</button>
       </div>
       <div class="entry" id="devices-desktop-row">
         <b class="icon" aria-hidden="true">▱</b>
@@ -136,17 +126,31 @@
         <span class="tag" id="panel-mobile-tag">Unpaired</span>
       </div>
       <details class="model-guide">
-        <summary>PocketPal setup</summary>
+        <summary>PocketPal on this phone</summary>
         <ol class="setup-steps">
-          <li>Put the phone and this computer on the same Wi-Fi. Cellular or public internet will not work.</li>
-          <li>Open PocketPal, load <strong>Qwen 3.5 4B</strong> (or another downloaded chat model), and turn off <strong>Auto Offload/Load</strong> so the model stays in memory.</li>
-          <li>Open <strong>Settings → Local API server</strong>. Enable the server. Set port <strong>8080</strong> unless you changed it.</li>
-          <li>Enable <strong>Allow other devices on the network</strong> and <strong>Allow web apps</strong>. Change those while the server is off, then start it again.</li>
-          <li>Copy the IPv4 URL PocketPal shows (example <code>http://192.168.1.42:8080/v1</code>) into Phone address. Allow Chrome’s local network prompt if it appears.</li>
-          <li>Play Store PocketPal needs PocketPal Plus for the local API server. GitHub APK builds include it. Keep PocketPal in front while Goliath runs a prompt.</li>
+          <li>Open Goliath in Chrome on the same phone that runs PocketPal.</li>
+          <li>In PocketPal, load <strong>Qwen 3.5 4B</strong> (or another downloaded chat model) and turn off <strong>Auto Offload/Load</strong>.</li>
+          <li>Enable <strong>Settings → Local API server</strong> on port <strong>8080</strong> and <strong>Allow web apps</strong>. You do not need Allow other devices on the network when Goliath is on this phone.</li>
+          <li>Return to Goliath and choose <strong>Find models on this device</strong>. Allow Chrome’s local network prompt if it appears.</li>
         </ol>
-        <p>Safari and Firefox often block HTTPS pages from reaching HTTP on the phone. Use Chrome, or open Goliath from a local <code>http://</code> server on the same network.</p>
+        <p>Play Store PocketPal needs PocketPal Plus for the local API server. GitHub APK builds include it. Keep PocketPal in front while a prompt is running.</p>
         <a href="https://github.com/a-ghorbani/pocketpal-ai/blob/main/docs/local-api-server.md">PocketPal local API docs</a>
+      </details>
+      <details class="model-guide">
+        <summary>PocketPal on another phone (Wi-Fi)</summary>
+        <p>Only needed when Goliath is open on a different device than PocketPal.</p>
+        <form id="device-form">
+          <label>Phone address
+            <input id="device-host" required maxlength="240" autocomplete="off" spellcheck="false" placeholder="192.168.1.42" title="Private IPv4 or the http URL PocketPal shows">
+          </label>
+          <label>Port
+            <input id="device-port" type="number" value="8080" min="1024" max="65535" step="1">
+          </label>
+          <label>API key (optional)
+            <input id="device-token" type="password" autocomplete="off" maxlength="4096">
+          </label>
+          <button type="submit" id="discover-lan-device">Find that phone</button>
+        </form>
       </details>
     </section>
     <section class="panel command" aria-labelledby="command-title">

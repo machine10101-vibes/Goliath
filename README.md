@@ -26,7 +26,12 @@ Under **Account and access**, change the public GitHub username or supply a fine
 
 ## Connect a local model
 
-Open [Models](https://machine10101-vibes.github.io/Goliath/#models) in the same browser you use for Goliath. Choose a provider, enter the server address, and select **Find models**. Allow local network access if your browser prompts. Pick a downloaded chat model and choose **Use model**. Type a prompt and press **Run**, or tap **Voice** and say “Run” followed by your prompt.
+Open [Models](https://machine10101-vibes.github.io/Goliath/#models) or [Devices](https://machine10101-vibes.github.io/Goliath/#devices) in the same browser you use for Goliath, then choose **Find models on this device**. Goliath probes this machine only:
+
+- On a phone: PocketPal at `http://127.0.0.1:8080`
+- On a computer: Ollama at `http://127.0.0.1:11434`, LM Studio at `http://127.0.0.1:1234`, then PocketPal if it is running here
+
+Allow local network access if the browser prompts. If one model is found, Goliath selects it. If several are found, pick one and choose **Use model**. Type a prompt and press **Run**, or tap **Voice** and say “Run” followed by your prompt. Use **Other server or API key** only for a non-default port or token.
 
 ### Ollama
 
@@ -50,20 +55,17 @@ ollama serve
 
 Start the local server with CORS enabled and make a chat model available. In LM Studio, use the Developer tab or run `lms server start --cors`. The default address is `http://127.0.0.1:1234/v1`. Enter the API token if the server requires one. Goliath keeps the token in the current page only.
 
-On a phone, loopback connects to the phone itself. To use a computer on your local network, configure the model server for trusted LAN access and enter the computer’s private IPv4 address and server port. Browser support for local network requests varies.
-
 ## Connect an Android phone (PocketPal)
 
-Use a phone such as a Red Magic 9 Pro as the model host. Goliath talks to PocketPal’s OpenAI-compatible local API on Wi-Fi. It does not control the phone’s screen or other apps.
+Open Goliath **on the same phone** as PocketPal (for example a Red Magic 9 Pro with Qwen 3.5 4B). Find uses `127.0.0.1:8080`. You do not type the Wi-Fi IP.
 
-1. Put the phone and the computer on the same private Wi-Fi.
-2. In PocketPal, load **Qwen 3.5 4B** (or another downloaded chat model) and turn off **Auto Offload/Load**.
-3. Open **Settings → Local API server**. Enable it on port **8080** (unless you changed the port).
-4. Enable **Allow other devices on the network** and **Allow web apps**. Those switches can only be changed while the server is off.
-5. Copy the IPv4 URL PocketPal shows, for example `http://192.168.1.42:8080/v1`.
-6. In Goliath, open [Devices](https://machine10101-vibes.github.io/Goliath/#devices), paste the address, choose **Find phone models**, then **Use phone model**.
+1. In PocketPal, load the chat model and turn off **Auto Offload/Load**.
+2. Enable **Settings → Local API server** (port **8080**) and **Allow web apps**.
+3. In Goliath, open Devices or Models and choose **Find models on this device**. Allow Chrome’s local network prompt if it appears.
 
-Allow Chrome’s local network prompt if it appears. Play Store PocketPal needs PocketPal Plus for the local API server; GitHub APK builds include it. Keep PocketPal in front while a prompt is running. Safari and Firefox often block an `https://` page from reaching HTTP on the phone; use Chrome, or serve Goliath over `http://` on the LAN.
+**Allow other devices on the network** is only needed if Goliath is open on a different device than PocketPal. Then use **PocketPal on another phone (Wi-Fi)** and the IPv4 URL PocketPal shows.
+
+Play Store PocketPal needs PocketPal Plus for the local API server; GitHub APK builds include it. Keep PocketPal in front while a prompt is running. Safari and Firefox often block an `https://` page from reaching HTTP on the phone; use Chrome.
 
 [PocketPal local API docs](https://github.com/a-ghorbani/pocketpal-ai/blob/main/docs/local-api-server.md)
 

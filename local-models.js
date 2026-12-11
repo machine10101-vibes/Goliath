@@ -19,7 +19,7 @@ const modelProviders = {
     answer: (data) => data.choices?.[0]?.message?.content || data.choices?.[0]?.message?.reasoning_content
   },
   pocketpal: {
-    url: 'http://192.168.1.1:8080/v1',
+    url: 'http://127.0.0.1:8080/v1',
     list: '/v1/models',
     chat: '/v1/chat/completions',
     models: (data) => Array.isArray(data.data) ? data.data.map((entry) => entry?.id) : null,
@@ -116,6 +116,72 @@ function chatRequestBody(model, messages) {
   return body;
 }
 
+function isMobileDevice() {
+  return typeof navigator === 'object' && /Android|iPhone|iPad/i.test(navigator.userAgent || '');
+}
+
+function thisDeviceTargets() {
+  const pocketpal = {
+    key: 'pocketpal',
+    label: 'PocketPal',
+    url: 'http://127.0.0.1:8080/v1',
+    device: { kind: 'android', app: 'PocketPal' }
+  };
+  const ollama = { key: 'ollama', label: 'Ollama', url: 'http://127.0.0.1:11434', device: null };
+  const openai = { key: 'openai', label: 'LM Studio', url: 'http://127.0.0.1:1234/v1', device: null };
+  return isMobileDevice() ? [pocketpal, ollama, openai] : [ollama, openai, pocketpal];
+}
+
+function modelChoice(hit, id) {
+  return {
+    endpoint: hit.endpoint,
+    id,
+    device: hit.device,
+    source: hit.label,
+    label: hit.label + ' · ' + id
+  };
+}
+
+async function probeThisDeviceTarget(target, token, signal) {
+  const endpoint = readModelEndpoint(target.url, modelProviders[target.key], token);
+  try {
+    const data = await requestLocalModel(endpoint, endpoint.provider.list, signal);
+    const models = data && endpoint.provider.models(data);
+    const ids = Array.isArray(models)
+      ? [...new Set(models.filter((id) => typeof id === 'string' && id.trim()))]
+      : [];
+    return {
+      endpoint,
+      ids,
+      label: target.label,
+      device: target.device,
+      error: ids.length ? null : (target.key === 'pocketpal'
+        ? 'PocketPal answered but no model is loaded. Open Qwen in PocketPal and keep the app in front.'
+        : target.label + ' answered but listed no chat models.')
+    };
+  } catch (error) {
+    return { endpoint, ids: [], label: target.label, device: target.device, error: error.message };
+  }
+}
+
+async function discoverThisDevice(token, signal) {
+  const hits = await Promise.all(thisDeviceTargets().map((target) => probeThisDeviceTarget(target, token, signal)));
+  const choices = hits.flatMap((hit) => hit.ids.map((id) => modelChoice(hit, id)));
+  return { hits, choices };
+}
+
+function discoveryMessage(result) {
+  if (result.choices.length === 1) return 'Found ' + result.choices[0].label + ' on this device.';
+  if (result.choices.length > 1) {
+    return 'Found ' + result.choices.length + ' models on this device. Select one and choose Use model.';
+  }
+  const useful = result.hits.map((hit) => hit.error).find((error) =>
+    error && /Allow web apps|loaded|API key|local network|no chat models/i.test(error)
+  );
+  return useful
+    || 'Nothing answered on this device. On a phone, load a model in PocketPal and enable Local API plus Allow web apps. On a computer, start Ollama or LM Studio.';
+}
+
 function readPhoneEndpoint(host, port, token) {
   const raw = String(host || '').trim();
   if (!raw) throw new Error('Enter the phone’s Wi-Fi IPv4 address or the URL shown in PocketPal.');
@@ -208,25 +274,96 @@ function setupLocalModels(onConnectionChange) {
   const urlInput = element('model-url');
   const tokenInput = element('model-token');
   const findButton = element('discover-models');
+  const deviceFindButton = element('discover-device-models');
   const selection = element('model-selection');
+  const deviceSelection = element('device-model-selection');
   const modelSelect = element('model-id');
+  const deviceModelSelect = element('device-model-id');
   const status = element('model-status');
+  const deviceStatus = element('device-status');
   const listeners = [];
   let pending;
-  let catalog;
+  let catalog = [];
+  let scannedThisDevice = false;
   let active;
 
   function report(message, error = false) {
     status.textContent = message;
     status.dataset.state = error ? 'error' : 'idle';
+    if (deviceStatus) {
+      deviceStatus.textContent = message;
+      deviceStatus.dataset.state = error ? 'error' : 'idle';
+    }
   }
 
   function resetDiscovery() {
     pending?.abort();
     pending = undefined;
     findButton.disabled = false;
-    catalog = undefined;
+    if (deviceFindButton) deviceFindButton.disabled = false;
+    catalog = [];
     selection.hidden = true;
+    if (deviceSelection) deviceSelection.hidden = true;
+  }
+
+  function fillChoices(choices) {
+    catalog = choices;
+    const options = choices.map((choice, index) => new Option(choice.label, String(index)));
+    modelSelect.replaceChildren(...options.map((option) => option.cloneNode(true)));
+    if (deviceModelSelect) {
+      deviceModelSelect.replaceChildren(...choices.map((choice, index) => new Option(choice.label, String(index))));
+    }
+    selection.hidden = !choices.length;
+    if (deviceSelection) deviceSelection.hidden = !choices.length;
+    if (active) {
+      const current = choices.findIndex((choice) =>
+        choice.id === active.id && choice.endpoint.base === active.endpoint.base
+      );
+      if (current >= 0) {
+        modelSelect.value = String(current);
+        if (deviceModelSelect) deviceModelSelect.value = String(current);
+      }
+    }
+  }
+
+  function connectFromSelect(select) {
+    const choice = catalog[Number(select.value)];
+    if (!choice) return;
+    connect(choice);
+    report('Using ' + choice.label + '. Run a prompt from the command interface.');
+  }
+
+  async function scanThisDevice() {
+    pending?.abort();
+    const request = new AbortController();
+    pending = request;
+    findButton.disabled = true;
+    if (deviceFindButton) deviceFindButton.disabled = true;
+    report('Looking for models on this device…');
+    const timer = setTimeout(() => request.abort(new DOMException('Model discovery timed out.', 'TimeoutError')), 8000);
+    try {
+      const result = await discoverThisDevice('', request.signal);
+      if (pending !== request) return;
+      fillChoices(result.choices);
+      report(discoveryMessage(result), !result.choices.length);
+      if (result.choices.length === 1) connect(result.choices[0]);
+    } catch (error) {
+      if (pending === request) report(error.message, true);
+    } finally {
+      clearTimeout(timer);
+      if (pending === request) {
+        pending = undefined;
+        findButton.disabled = false;
+        if (deviceFindButton) deviceFindButton.disabled = false;
+      }
+    }
+  }
+
+  function scanThisDeviceIfNeeded() {
+    const view = location.hash.slice(1);
+    if (scannedThisDevice || (view !== 'models' && view !== 'devices')) return;
+    scannedThisDevice = true;
+    scanThisDevice();
   }
 
   function showActive(model) {
@@ -253,6 +390,7 @@ function setupLocalModels(onConnectionChange) {
     tokenInput.value = '';
     showActive(null);
     resetDiscovery();
+    report('Disconnected. Find models on this device when you want to connect again.');
     notify();
   }
 
@@ -260,10 +398,10 @@ function setupLocalModels(onConnectionChange) {
     const name = providerInput.value;
     element('model-token-field').hidden = name === 'ollama';
     element('model-setup').textContent = name === 'ollama'
-      ? 'Start Ollama with OLLAMA_ORIGINS set to ' + location.origin + ' and download a chat model.'
+      ? 'Start Ollama with OLLAMA_ORIGINS set to ' + location.origin + ' and download a chat model. Find models on this device probes 127.0.0.1:11434.'
       : name === 'pocketpal'
-        ? 'On the phone, load a chat model in PocketPal, enable Local API server, Allow other devices on the network, and Allow web apps. Use the Wi-Fi URL PocketPal shows.'
-        : 'Start your server with CORS enabled. For LM Studio, use the Developer tab or run lms server start --cors. Enter the server’s API token if it requires one.';
+        ? 'On this phone, load a chat model in PocketPal, enable Local API server and Allow web apps. Find models probes 127.0.0.1:8080. Allow other devices on the network only if Goliath is open on a different machine.'
+        : 'Start your server with CORS enabled. For LM Studio, use the Developer tab or run lms server start --cors. Find models on this device probes 127.0.0.1:1234.';
   }
 
   providerInput.addEventListener('change', () => {
@@ -281,9 +419,11 @@ function setupLocalModels(onConnectionChange) {
     });
   }
 
+  findButton.addEventListener('click', () => scanThisDevice());
+
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    resetDiscovery();
+    pending?.abort();
     let endpoint;
     try {
       const provider = modelProviders[providerInput.value];
@@ -296,7 +436,8 @@ function setupLocalModels(onConnectionChange) {
     const request = new AbortController();
     pending = request;
     findButton.disabled = true;
-    report('Looking for models…');
+    if (deviceFindButton) deviceFindButton.disabled = true;
+    report('Looking for models on that server…');
     const timer = setTimeout(() => request.abort(new DOMException('Model discovery timed out.', 'TimeoutError')), 30000);
     try {
       const data = await requestLocalModel(endpoint, endpoint.provider.list, request.signal);
@@ -305,14 +446,17 @@ function setupLocalModels(onConnectionChange) {
       if (!Array.isArray(models)) throw new Error('The server returned an unexpected model list. Check the provider setting.');
       const ids = [...new Set(models.filter((id) => typeof id === 'string' && id.trim()))];
       if (!ids.length) {
-        report('No local models available. Download or load a chat model, then try again.');
+        fillChoices([]);
+        report('No local models available. Download or load a chat model, then try again.', true);
         return;
       }
-      modelSelect.replaceChildren(...ids.map((id) => new Option(id, id)));
-      if (active && ids.includes(active.id)) modelSelect.value = active.id;
-      catalog = endpoint;
-      selection.hidden = false;
-      report('Select a model and choose Use model.');
+      const device = endpoint.provider === modelProviders.pocketpal
+        ? { kind: 'android', app: 'PocketPal' }
+        : null;
+      const hit = { endpoint, ids, label: endpoint.provider === modelProviders.ollama ? 'Ollama' : (device ? 'PocketPal' : 'Local server'), device };
+      fillChoices(ids.map((id) => modelChoice(hit, id)));
+      report(ids.length === 1 ? 'Found ' + ids[0] + '.' : 'Select a model and choose Use model.');
+      if (ids.length === 1) connect(catalog[0]);
     } catch (error) {
       if (pending === request) report(error.message, true);
     } finally {
@@ -320,29 +464,31 @@ function setupLocalModels(onConnectionChange) {
       if (pending === request) {
         pending = undefined;
         findButton.disabled = false;
+        if (deviceFindButton) deviceFindButton.disabled = false;
       }
     }
   });
 
-  element('activate-model').addEventListener('click', () => {
-    if (!catalog || !modelSelect.value) return;
-    const device = catalog.provider === modelProviders.pocketpal
-      ? { kind: 'android', app: 'PocketPal' }
-      : null;
-    connect({ endpoint: catalog, id: modelSelect.value, device });
-    report('Model selected. Run a prompt from the command interface.');
-  });
+  element('activate-model').addEventListener('click', () => connectFromSelect(modelSelect));
 
   element('disconnect-model').addEventListener('click', () => {
     disconnect();
-    report('Disconnected.');
     findButton.focus();
   });
 
   updateSetup();
+  window.addEventListener('hashchange', scanThisDeviceIfNeeded);
+  scanThisDeviceIfNeeded();
   return {
     connect,
     disconnect,
+    connectFromSelect,
+    scanThisDevice,
+    scanThisDeviceIfNeeded,
+    setChoices(choices, message, error = false) {
+      fillChoices(choices);
+      report(message, error);
+    },
     getActive: () => active || null,
     onChange(fn) {
       listeners.push(fn);

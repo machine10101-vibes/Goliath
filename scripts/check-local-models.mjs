@@ -3,6 +3,7 @@ import vm from 'node:vm';
 
 const context = {
   URL,
+  navigator: { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Chrome)' },
   location: { href: 'https://machine10101-vibes.github.io/Goliath/', origin: 'https://machine10101-vibes.github.io' },
   Request: class {
     constructor() {
@@ -15,7 +16,7 @@ const context = {
   }
 };
 vm.runInNewContext(
-  readFileSync('local-models.js', 'utf8') + '\nthis.readPhoneEndpoint = readPhoneEndpoint; this.modelProviders = modelProviders;',
+  readFileSync('local-models.js', 'utf8') + '\nthis.readPhoneEndpoint = readPhoneEndpoint; this.modelProviders = modelProviders; this.thisDeviceTargets = thisDeviceTargets; this.discoverThisDevice = discoverThisDevice; this.discoveryMessage = discoveryMessage;',
   context
 );
 
@@ -47,5 +48,33 @@ try {
   failed = true;
 }
 assert(failed, 'Privileged ports must be rejected');
+
+const targets = context.thisDeviceTargets();
+assert(targets.some((target) => target.url.includes('127.0.0.1:11434')), 'Desktop scan should include Ollama on this device.');
+assert(targets.some((target) => target.url.includes('127.0.0.1:1234')), 'Desktop scan should include LM Studio on this device.');
+assert(targets.some((target) => target.url.includes('127.0.0.1:8080')), 'Scan should include PocketPal on this device.');
+assert(targets[0].key === 'ollama', 'On a computer, Ollama should be probed first.');
+
+context.navigator.userAgent = 'Mozilla/5.0 (Linux; Android 14; NX769J)';
+assert(context.thisDeviceTargets()[0].key === 'pocketpal', 'On a phone, PocketPal on this device should be probed first.');
+
+context.fetch = async (url) => {
+  const href = String(url);
+  if (href.includes(':11434/api/tags')) {
+    return { ok: true, status: 200, json: async () => ({ models: [{ name: 'llama3.2' }] }) };
+  }
+  if (href.includes(':8080/v1/models')) {
+    return { ok: true, status: 200, json: async () => ({ data: [{ id: 'qwen3.5:4b' }] }) };
+  }
+  if (href.includes(':1234/v1/models')) {
+    return { ok: true, status: 200, json: async () => ({ data: [] }) };
+  }
+  throw new Error('unexpected ' + href);
+};
+
+const found = await context.discoverThisDevice('', { aborted: false });
+assert(found.choices.some((choice) => choice.id === 'llama3.2' && choice.source === 'Ollama'), 'Scan should list Ollama models on this device.');
+assert(found.choices.some((choice) => choice.id === 'qwen3.5:4b' && choice.source === 'PocketPal'), 'Scan should list PocketPal models on this device.');
+assert(context.discoveryMessage(found).includes('2 models'), 'Several hits should ask the operator to choose.');
 
 console.log('Local model checks passed.');
