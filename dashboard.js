@@ -116,7 +116,15 @@ function handleNavigation(event) {
   const link = event.target.closest('a[href^="#"]');
   if (!link || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
-  if (location.hash !== link.hash) history.pushState(null, '', link.hash);
+  navigateTo(link.hash);
+}
+
+function navigateTo(hash) {
+  if (location.hash !== hash) {
+    const url = new URL(location.href);
+    url.hash = hash;
+    history.pushState(null, '', url);
+  }
   renderView(true);
 }
 window.addEventListener('hashchange', () => {
@@ -209,3 +217,157 @@ form.addEventListener('keydown', (event) => {
     finishRun('stopped');
   }
 });
+
+function enableVoiceControl() {
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const button = byId('voice');
+  const label = byId('voice-label');
+  const status = byId('voice-status');
+  let listener = null;
+
+  function report(message, state = 'idle') {
+    status.dataset.state = state;
+    status.textContent = message;
+  }
+
+  if (typeof Recognition !== 'function' || !window.isSecureContext) {
+    button.disabled = true;
+    report('Voice input is unavailable in this browser. You can still type a command.');
+    return;
+  }
+
+  function handleSpeech(spoken) {
+    const words = spoken.trim().replace(/\s+/g, ' ');
+    const intent = words.toLowerCase().replace(/[.!?]+$/, '');
+    const route = /^(?:open|show|go to) (?:the )?(overview|connectors|devices|activity)$/.exec(intent);
+    if (route) {
+      const name = route[1];
+      navigateTo('#' + name);
+      report('Opened ' + views[name].title + '.');
+      return;
+    }
+    if (/^(?:stop|cancel)(?: (?:the )?simulation)?$/.test(intent)) {
+      if (activeRun) {
+        finishRun('stopped');
+        report('Stopped the simulation.');
+      } else {
+        report('No simulation is running.');
+      }
+      return;
+    }
+
+    const run = /^(?:run|execute)(?:[,:]?\s+(.+))?$/i.exec(words.replace(/[.!?]+$/, ''));
+    if (run && activeRun) {
+      report('A simulation is already running.');
+      return;
+    }
+    const draft = run ? run[1] : words;
+    const useDraft = run && (!draft || /^(?:the )?(?:command|simulation)$/i.test(draft));
+    if (!useDraft) {
+      promptInput.value = draft.slice(0, promptInput.maxLength);
+      if (draft.length > promptInput.maxLength) {
+        report('The transcript was shortened. Review it before running.');
+        return;
+      }
+    }
+    if (run) {
+      if (!promptInput.value.trim()) {
+        report('Dictate a command first, or say “Run” followed by a request.');
+        return;
+      }
+      form.requestSubmit(runButton);
+      report('Running the voice command.');
+    } else {
+      report('Dictation added to the command box.');
+    }
+  }
+
+  function release() {
+    if (listener) clearTimeout(listener.timeout);
+    listener = null;
+    button.removeAttribute('data-listening');
+    label.textContent = 'Voice';
+  }
+
+  function cancel(message) {
+    if (!listener) return;
+    const { recognition } = listener;
+    release();
+    recognition.abort();
+    report(message);
+  }
+
+  const errors = {
+    'not-allowed': 'Microphone access was denied. Allow it in your browser’s site settings to use voice.',
+    'service-not-allowed': 'The browser blocked its speech recognition service.',
+    'audio-capture': 'No microphone is available. Check your device’s microphone settings.',
+    'no-speech': 'No speech detected. Tap Voice and try again.',
+    network: 'Speech recognition could not reach its service. Try again or type your command.',
+    'language-not-supported': 'This browser cannot recognize English voice commands.'
+  };
+
+  button.addEventListener('click', () => {
+    if (listener) {
+      cancel('Listening canceled.');
+      return;
+    }
+
+    let recognition;
+    try {
+      recognition = new Recognition();
+      recognition.lang = 'en-US';
+      recognition.continuous = false;
+      recognition.interimResults = false;
+    } catch {
+      report('Speech recognition could not start. You can still type a command.', 'error');
+      return;
+    }
+
+    listener = { recognition, timeout: undefined, received: false };
+    button.setAttribute('data-listening', '');
+    label.textContent = 'Stop listening';
+    report('Starting microphone…', 'listening');
+
+    recognition.onstart = () => {
+      if (listener?.recognition !== recognition) return;
+      report('Listening…', 'listening');
+      listener.timeout = setTimeout(() => cancel('Listening timed out. Tap Voice to try again.'), 15000);
+    };
+    recognition.onresult = (event) => {
+      if (listener?.recognition !== recognition || listener.received) return;
+      const result = event.results[event.resultIndex];
+      const words = result?.[0]?.transcript.trim();
+      if (!result?.isFinal || !words) return;
+      listener.received = true;
+      handleSpeech(words);
+    };
+    recognition.onerror = (event) => {
+      if (listener?.recognition !== recognition) return;
+      const received = listener.received;
+      release();
+      if (!received) {
+        const message = errors[event.error] || 'Speech recognition ended. Tap Voice to try again.';
+        report(message, 'error');
+      }
+    };
+    recognition.onend = () => {
+      if (listener?.recognition !== recognition) return;
+      const received = listener.received;
+      release();
+      if (!received) report('No speech captured. Tap Voice to try again.');
+    };
+
+    try {
+      recognition.start();
+    } catch {
+      release();
+      report('Speech recognition could not start. You can still type a command.', 'error');
+    }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) cancel('Listening stopped when you left the dashboard.');
+  });
+  window.addEventListener('pagehide', () => cancel('Listening stopped when you left the dashboard.'));
+}
+
+enableVoiceControl();
