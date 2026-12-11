@@ -30,21 +30,18 @@ jobs:
           cp index.html 404.html style.css dashboard.js mind.js icon.svg _site/
           cp .nojekyll _site/
 
-      - name: Enable GitHub Pages
+      - name: Require GitHub Pages
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api --method POST "repos/${{ github.repository }}/pages" \
-            --input - <<'EOF' || true
-          {
-            "build_type": "workflow"
-          }
-          EOF
+          if gh api "repos/${{ github.repository }}/pages" --jq .html_url; then
+            exit 0
+          fi
+          echo "::error title=GitHub Pages is not enabled::Open https://github.com/${{ github.repository }}/settings/pages , set Source to GitHub Actions, then re-run this workflow. Creating the Pages site requires repository Administration permission, which GITHUB_TOKEN does not have."
+          exit 1
 
       - name: Configure Pages
         uses: actions/configure-pages@v5
-        with:
-          enablement: true
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
