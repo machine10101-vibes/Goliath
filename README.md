@@ -16,6 +16,12 @@ Workspaces use hash routes:
 - [Devices](https://machine10101-vibes.github.io/Goliath/#devices)
 - [Activity](https://machine10101-vibes.github.io/Goliath/#activity)
 
+## Browse GitHub repositories
+
+Expand **GitHub repositories** on [Overview](https://machine10101-vibes.github.io/Goliath/#overview) or [Connectors](https://machine10101-vibes.github.io/Goliath/#connectors). The list starts with the most recently pushed public repositories. Open a repository to see its latest default-branch commits.
+
+Under **Account and access**, change the public GitHub username or supply a fine-grained GitHub personal access token for private repositories. Grant read-only Contents access to the repositories you want to view. Goliath sends the token directly to GitHub's REST API and keeps it in memory for the current page. Choose **Return to public view** to disconnect it.
+
 ## Connect a local model
 
 Open [Models](https://machine10101-vibes.github.io/Goliath/#models) in the same browser you use for Goliath. Choose a provider, enter the server address, and select **Find models**. Allow local network access if your browser prompts. Pick a downloaded chat model and choose **Use model**. Type a prompt and press **Run**, or tap **Voice** and say “Run” followed by your prompt.
@@ -44,4 +50,4 @@ Start the local server with CORS enabled and make a chat model available. In LM 
 
 On a phone, loopback connects to the phone itself. To use a computer on your local network, configure the model server for trusted LAN access and enter the computer’s private IPv4 address and server port. Browser support for local network requests varies.
 
-Prompts go directly from the browser to the selected server. Select **Disconnect** to return to simulation mode. Local model replies are text responses. GitHub, MCP, local files, and device control require their own integrations.
+Prompts go directly from the browser to the selected server. Select **Disconnect** to return to simulation mode. Local model replies are text responses. GitHub automation, MCP, local files, and device control require their own integrations.

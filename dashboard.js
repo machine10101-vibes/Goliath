@@ -16,9 +16,8 @@ const views = {
   models: { title: 'Local models' },
   connectors: {
     title: 'Connectors',
-    description: 'Connector inventory for this simulation. Live connector and MCP access require a backend.',
+    description: 'Browse GitHub updates and check the status of your workspace and MCP tools.',
     rows: [
-      ['⌘', 'GitHub', 'Repository tools', 'Demo'],
       ['◇', 'Workspace files', 'Local file tools', 'Demo'],
       ['⊞', 'MCP servers', 'Transport unconfigured', 'Offline']
     ]
@@ -35,6 +34,7 @@ const views = {
 };
 const dashboard = byId('dashboard');
 const detail = byId('detail');
+const githubRepositories = byId('github-repositories');
 const title = byId('view-title');
 const activity = [{ title: 'Dashboard ready', time: new Date() }];
 const preview = byId('activity-preview');
@@ -105,8 +105,10 @@ function renderView(moveFocus = false) {
   const models = name === 'models';
   byId('models-panel').hidden = !models;
   detail.hidden = overview || models;
+  if (name !== 'connectors') byId('github-overview').append(githubRepositories);
   detail.replaceChildren();
   if (!detail.hidden) renderDetail(view, name);
+  if (name === 'connectors') detail.querySelector('p').after(githubRepositories);
   if (moveFocus) {
     title.focus({ preventScroll: true });
     title.scrollIntoView({ block: 'nearest' });
@@ -204,7 +206,7 @@ function setExecutionModel(model) {
 function resultFor(command) {
   if (/\b(?:mcp|connectors?)\b/i.test(command)) return 'Simulation complete. GitHub and workspace files are examples. MCP transport is unconfigured.';
   if (/\b(?:devices?|phones?|desktops?|mobile)\b/i.test(command)) return 'Simulation complete. Desktop and mobile are unpaired.';
-  if (/\b(?:github|workspace)\b/i.test(command)) return 'Simulation complete. A live workspace summary requires a GitHub connection.';
+  if (/\b(?:github|workspace)\b/i.test(command)) return 'Simulation complete. Open Connectors to browse GitHub repositories and recent commits.';
   return 'Simulation complete. The command was recorded in Activity.';
 }
 
