@@ -1,0 +1,83 @@
+{
+  "format": "ai-command-center-checklist",
+  "version": 1,
+  "exportedAt": "2026-12-11T09:15:00.000Z",
+  "tasks": {
+    "01.01": {
+      "status": "Verified",
+      "note": "CryptoEnforcer · 2026-12-11 · Matrix is on Plan (#plan) and in scope.js. Claude Must: local chat + labeled simulation. Cursor Must: read-only GitHub. Grok Must: empty/honest until sourced fetch. Paid APIs and device writes are Later/Not supported."
+    },
+    "01.02": {
+      "status": "Verified",
+      "note": "Launch user: CryptoEnforcer (local-first engineer). Target jobs: sourced research (06), owned-repo draft PR (05), shareable artifact (03). First-demo scripts on Plan: simulation+Activity, GitHub browse, optional local-model chat."
+    },
+    "01.03": {
+      "status": "Verified",
+      "note": "Read-only: browse, simulate, local chat. Reversible: stop, disconnect, public GitHub. Confirmation required (not built): writes, sends, posts, deploys, deletes, paid calls. First demo forbids production actions."
+    },
+    "01.04": {
+      "status": "Verified",
+      "note": "UI: this static dashboard. Models: Ollama / OpenAI-compatible local servers. Identity/DB/backend/object storage/isolated workers deferred; fallback is browser session + localStorage. Owners listed on Plan."
+    },
+    "01.05": {
+      "status": "Verified",
+      "note": "Starting targets: ≥90% on the three first-demo scripts; zero token leaks; simulation p95 ≤3s; $0/run until a hosted provider is approved. Freeze before beta."
+    },
+    "01.06": {
+      "status": "Verified",
+      "note": "Prompts stay on loopback/LAN. GitHub token is memory-only. Voice may leave via the browser speech service (notice shown). Activity kept in localStorage (40 events). No uploads. No model-weight retention."
+    },
+    "01.07": {
+      "status": "Verified",
+      "note": "Dev: local static files. Public demo: GitHub Pages on main. Rollback: revert main. Pilot: owner only. No production app actions. Incident: disconnect model, public GitHub, close tab."
+    },
+    "02.01": {
+      "status": "In progress",
+      "note": "Static site + Pages workflow exist. This change adds node --check CI on PRs. Preview deploys and typed backend still open."
+    },
+    "02.03": {
+      "status": "In progress",
+      "note": "Activity, completed-run count, and workspace id persist in localStorage (goliath.records.v1). No server schema or multi-user isolation yet."
+    },
+    "03.02": {
+      "status": "In progress",
+      "note": "Ollama and OpenAI-compatible local chat with stop/timeout. Not a hosted first-model SLA. Simulation remains the default."
+    },
+    "03.04": {
+      "status": "In progress",
+      "note": "Single-thread command box + last reply. No branches, project instructions, or regenerate yet."
+    },
+    "09.02": {
+      "status": "In progress",
+      "note": "Activity list shows queued/complete/stopped/error and survives reload. Not a full plan/step/approval timeline."
+    },
+    "11.01": {
+      "status": "In progress",
+      "note": "Routes: overview, models, connectors, devices, activity, plan, plus checklist.html. Live Pages URL still depends on repo Pages enablement. Device smoke not signed off."
+    },
+    "11.02": {
+      "status": "In progress",
+      "note": "Neural core shipped in PRs #1–#2. Needs owner device pass for reduced-motion and phone layout."
+    },
+    "11.03": {
+      "status": "In progress",
+      "note": "Simulation is labeled. Run/stop/HTML-like input handled in dashboard.js. Owner still needs to confirm on a phone."
+    },
+    "11.04": {
+      "status": "In progress",
+      "note": "Push-to-talk shipped in PR #6. Real-mic pass is owner-device only."
+    },
+    "11.06": {
+      "status": "In progress",
+      "note": "Ollama discovery/chat shipped in PR #7. Needs owner PC with Ollama_ORIGINS set."
+    },
+    "11.08": {
+      "status": "In progress",
+      "note": "GitHub dropdown shipped in PR #8, read-only. Owner should confirm collapse/expand on phone."
+    },
+    "11.12": {
+      "status": "In progress",
+      "note": "Local chat, simulation, and GitHub browse are distinct. Tool registry/approvals are not connected."
+    }
+  }
+}

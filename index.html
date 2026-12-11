@@ -18,6 +18,8 @@
 <base href="./">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
+<script src="scope.js" defer></script>
+<script src="records.js" defer></script>
 <script src="local-models.js" defer></script>
 <script src="github-repositories.js" defer></script>
 <script src="dashboard.js" defer></script>
@@ -34,8 +36,9 @@
       <a href="#connectors" data-view="connectors">Connectors</a>
       <a href="#devices" data-view="devices">Devices</a>
       <a href="#activity" data-view="activity">Activity</a>
+      <a href="#plan" data-view="plan">Plan</a>
     </nav>
-    <div class="session"><span class="dot" aria-hidden="true"></span> <span id="session-mode">Simulation mode</span></div>
+    <div class="session"><span class="dot" aria-hidden="true"></span> <span id="session-mode">Simulation mode</span><a class="checklist-link" href="checklist.html">Checklist</a></div>
   </div>
 </header>
 <main id="main" tabindex="-1">

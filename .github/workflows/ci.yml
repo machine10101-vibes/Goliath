@@ -1,0 +1,22 @@
+name: Check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse JavaScript and progress JSON
+        run: |
+          node --check dashboard.js
+          node --check mind.js
+          node --check local-models.js
+          node --check github-repositories.js
+          node --check scope.js
+          node --check records.js
+          node --check scripts/check-progress.mjs
+          node scripts/check-progress.mjs
