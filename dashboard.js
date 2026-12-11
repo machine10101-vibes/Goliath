@@ -74,6 +74,144 @@ function openModelSetup() {
   setModelSetup(true);
 }
 
+function openModelSettings() {
+  setModelSetup(false);
+  const dialog = byId('settings');
+  if (!dialog) return;
+  if (!dialog.open) dialog.showModal();
+  byId('settings-models')?.scrollIntoView({ block: 'start' });
+  renderModelCatalog();
+}
+
+const MODEL_CATALOG = [
+  { file: 'qwen3.5-4b-q4.gguf', name: 'Qwen 3.5 4B', bytes: 2783447104, url: 'https://huggingface.co/Hob-forge/Qwen3.5-4B-Instruct-GGUF/resolve/main/Qwen3.5-4B-Instruct-Q4_K_M.gguf' },
+  { file: 'gemma-3-4b-it-Q4_0.gguf', name: 'Gemma 3 4B', bytes: 2370065536, url: 'https://huggingface.co/unsloth/gemma-3-4b-it-GGUF/resolve/main/gemma-3-4b-it-Q4_0.gguf' },
+  { file: 'gemma-4-E4B-it-Q4_0.gguf', name: 'Gemma 4 E4B', bytes: 4836002944, url: 'https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF/resolve/main/gemma-4-E4B-it-Q4_0.gguf' },
+  { file: 'gemma-4-E2B-it-Q4_0.gguf', name: 'Gemma 4 E2B', bytes: 3041378400, url: 'https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_0.gguf' },
+  { file: 'LFM2.5-8B-A1B-Q4_0.gguf', name: 'LFM2.5 8B-A1B', bytes: 4844678368, url: 'https://huggingface.co/LiquidAI/LFM2.5-8B-A1B-GGUF/resolve/main/LFM2.5-8B-A1B-Q4_0.gguf' },
+  { file: 'LFM3-1.7B-QAD-Q4_0.gguf', name: 'LFM3 1.7B', bytes: 1049615680, url: 'https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF/resolve/main/LFM3-1.7B-QAD-Q4_0.gguf' },
+  { file: 'LFM3-VL-2B-QAD-Q4_0.gguf', name: 'LFM3-VL 2B', bytes: 1049615648, url: 'https://huggingface.co/LiquidAI/LFM3-VL-2B-GGUF/resolve/main/LFM3-VL-2B-QAD-Q4_0.gguf' }
+];
+
+function formatModelSize(bytes) {
+  const gb = Number(bytes) / 1e9;
+  if (!Number.isFinite(gb) || gb <= 0) return '';
+  return gb >= 1 ? gb.toFixed(2) + ' GB' : Math.max(1, Math.round(Number(bytes) / 1e6)) + ' MB';
+}
+
+function installedModels() {
+  const native = window.GoliathNative;
+  if (!native || typeof native.listModels !== 'function') return [];
+  try {
+    const parsed = JSON.parse(native.listModels() || '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function modelStatus(message) {
+  const note = byId('settings-model-status');
+  if (note && message) note.textContent = message;
+}
+
+function downloadCatalogModel(model) {
+  const native = window.GoliathNative;
+  window.goliathDisplay?.push('Download ' + model.name, 'running');
+  modelStatus('Downloading ' + model.name + '…');
+  if (native && typeof native.downloadModel === 'function') {
+    native.downloadModel(model.url, model.file, model.name, String(model.bytes));
+    return;
+  }
+  if (model.file === 'qwen3.5-4b-q4.gguf' && native && typeof native.downloadQwen === 'function') {
+    native.downloadQwen();
+    return;
+  }
+  modelStatus(native
+    ? 'Update Goliath to download ' + model.name + '.'
+    : 'Install the Goliath app to download ' + model.name + ' onto this phone.');
+}
+
+function renderModelCatalog() {
+  const list = byId('model-catalog');
+  if (!list) return;
+  const installed = installedModels();
+  const byFile = new Map(installed.map((item) => [item.file, item]));
+  const rows = MODEL_CATALOG.map((model) => ({ ...model, installed: byFile.get(model.file) || null }));
+  for (const item of installed) {
+    if (!MODEL_CATALOG.some((model) => model.file === item.file)) {
+      const name = String(item.file || '').replace(/\.gguf$/i, '');
+      rows.push({ file: item.file, name, bytes: item.bytes, url: '', installed: item, local: true });
+    }
+  }
+  list.replaceChildren();
+  for (const model of rows) {
+    const item = document.createElement('li');
+    const onPhone = Boolean(model.installed);
+    const active = Boolean(model.installed && model.installed.active);
+    if (active) item.dataset.active = 'true';
+    const copy = document.createElement('div');
+    copy.className = 'model-copy';
+    const title = document.createElement('strong');
+    title.textContent = model.name;
+    const size = document.createElement('span');
+    size.textContent = formatModelSize(onPhone ? model.installed.bytes : model.bytes) + (active ? ' · in use' : onPhone ? ' · on this phone' : '');
+    copy.append(title, size);
+    const actions = document.createElement('div');
+    actions.className = 'model-actions';
+    const primary = document.createElement('button');
+    primary.type = 'button';
+    primary.dataset.name = model.name;
+    if (active) {
+      primary.textContent = 'In use';
+      primary.disabled = true;
+    } else if (onPhone) {
+      primary.textContent = 'Use';
+      primary.addEventListener('click', () => {
+        window.GoliathNative?.useModel(model.file);
+        modelStatus('Loading ' + model.name + '…');
+      });
+    } else {
+      primary.textContent = 'Download';
+      primary.addEventListener('click', () => downloadCatalogModel(model));
+    }
+    actions.append(primary);
+    if (onPhone && !active) {
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.dataset.role = 'remove';
+      remove.textContent = 'Remove';
+      remove.addEventListener('click', () => {
+        if (!window.confirm('Remove ' + model.name + ' from this phone?')) return;
+        window.GoliathNative?.removeModel(model.file);
+        modelStatus('Removing ' + model.name + '…');
+      });
+      actions.append(remove);
+    }
+    item.append(copy, actions);
+    list.append(item);
+  }
+}
+
+function paintModelProgress(status) {
+  const note = byId('settings-model-status');
+  const meter = byId('settings-model-meter');
+  const bar = byId('settings-model-meter-bar');
+  if (!status) return;
+  if (note && status.detail && (status.phase === 'download' || status.phase === 'loading' || status.phase === 'ready' || status.phase === 'error')) {
+    note.textContent = status.detail;
+  }
+  if (meter && bar) {
+    const percent = status.phase === 'download' && typeof status.percent === 'number' ? status.percent : -1;
+    meter.hidden = percent < 0;
+    if (!meter.hidden) bar.style.width = Math.max(0, Math.min(100, percent)) + '%';
+  }
+  if (status.phase === 'download' && status.title) {
+    const button = document.querySelector('.model-catalog button[data-name="' + CSS.escape(status.title) + '"]');
+    if (button && typeof status.percent === 'number' && status.percent >= 0) button.textContent = status.percent + '%';
+  }
+}
+
 setupChip?.addEventListener('click', () => setModelSetup(setupPanel.hidden));
 byId('model-setup-close')?.addEventListener('click', () => {
   setModelSetup(false);
@@ -152,7 +290,7 @@ function setExecutionModel(model) {
   byId('command-manage-label').textContent = model ? 'Change' : 'Set up';
   setupChip?.toggleAttribute('data-connected', Boolean(model));
   if (model && changed) setModelSetup(false);
-  if (!model && goliathAppShell) openModelSetup();
+  if (!model && goliathAppShell) openModelSettings();
   promptInput.placeholder = '';
   chat.showCapabilities(model);
   if (!model && activeRun?.model) {
@@ -738,7 +876,7 @@ document.addEventListener('keydown', (event) => {
 
 const models = setupLocalModels(setExecutionModel);
 setupDevices(models);
-if (location.hash === '#models' || location.hash === '#devices' || (goliathAppShell && !localModel)) openModelSetup();
+if (location.hash === '#models' || location.hash === '#devices' || (goliathAppShell && !localModel)) openModelSettings();
 
 function enginePhase() {
   return window.goliathDisplay?.phase?.() || 'idle';
@@ -1170,6 +1308,20 @@ function enableVoiceControl() {
 
 enableVoiceControl();
 setupSettings();
+renderModelCatalog();
+{
+  const applyStatus = window.goliathApplyStatus;
+  let seenPhase = '';
+  window.goliathApplyStatus = (status) => {
+    if (typeof applyStatus === 'function') applyStatus(status);
+    paintModelProgress(status);
+    const phase = status && status.phase || '';
+    if (phase !== seenPhase) {
+      seenPhase = phase;
+      if (phase === 'ready' || phase === 'error' || phase === 'idle') renderModelCatalog();
+    }
+  };
+}
 
 function setupSettings() {
   const dialog = byId('settings');
@@ -1267,7 +1419,7 @@ function setupSettings() {
           params: {
             protocolVersion: '2025-03-26',
             capabilities: {},
-            clientInfo: { name: 'Goliath', version: '1.4.3' }
+            clientInfo: { name: 'Goliath', version: '1.4.4' }
           }
         }),
         credentials: 'omit',
@@ -1331,7 +1483,19 @@ function setupSettings() {
     checkServer(server.id);
   });
 
-  byId('open-settings')?.addEventListener('click', () => dialog.showModal());
+  byId('open-settings')?.addEventListener('click', () => {
+    dialog.showModal();
+    renderModelCatalog();
+  });
+  byId('add-local-model')?.addEventListener('click', () => {
+    if (window.GoliathNative && typeof window.GoliathNative.chooseModel === 'function') {
+      window.goliathDisplay?.push('Add local model', 'running');
+      window.GoliathNative.chooseModel();
+      return;
+    }
+    modelStatus('Install the Goliath app to add a GGUF from this phone.');
+  });
+  byId('open-model-settings')?.addEventListener('click', openModelSettings);
   byId('settings-close')?.addEventListener('click', () => dialog.close());
   byId('settings-model-setup')?.addEventListener('click', () => {
     dialog.close();

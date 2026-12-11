@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#080d17">
 <meta name="description" content="Run commands with Goliath and a local AI model.">
-<meta name="goliath-latest" content="9">
-<meta name="goliath-latest-name" content="1.4.3">
+<meta name="goliath-latest" content="10">
+<meta name="goliath-latest-name" content="1.4.4">
 <title>Goliath — Command Center</title>
 <script>
 (function () {
@@ -19,14 +19,14 @@
 </script>
 <base href="./">
 <link rel="icon" href="logo.png" type="image/png">
-<link rel="stylesheet" href="style.css?v=20261211u">
+<link rel="stylesheet" href="style.css?v=20261211v">
 <script src="records.js?v=20261211p" defer></script>
 <script src="adapter.js?v=20261211p" defer></script>
-<script src="local-models.js?v=20261211p" defer></script>
+<script src="local-models.js?v=20261211v" defer></script>
 <script src="devices.js?v=20261211p" defer></script>
 <script src="chat.js?v=20261211p" defer></script>
 <script src="command-display.js?v=20261211r" defer></script>
-<script src="dashboard.js?v=20261211u" defer></script>
+<script src="dashboard.js?v=20261211v" defer></script>
 </head>
 <body>
 <a class="skip" href="#prompt">Skip to command box</a>
@@ -104,10 +104,7 @@
             <div id="app-models" hidden>
               <p class="model-status" id="model-download-status" role="status">Download a model to run it on this phone.</p>
               <div class="meter" id="model-meter" hidden><span id="model-meter-bar"></span></div>
-              <div class="model-actions">
-                <button type="button" id="download-qwen">Download Qwen 3.5 4B</button>
-                <button type="button" id="choose-gguf">Choose a GGUF file</button>
-              </div>
+              <button type="button" id="open-model-settings">Manage models</button>
             </div>
             <button type="button" id="discover-models">Find models on this device</button>
             <ol class="model-steps" id="model-steps" hidden></ol>
@@ -161,11 +158,31 @@
       <button type="button" class="panel-close" id="settings-close">Close</button>
     </div>
     <div class="settings-body">
+      <section id="settings-models">
+        <h3>Models</h3>
+        <p class="settings-note">On this phone: <strong id="settings-model">No model yet</strong></p>
+        <p class="settings-note" id="settings-model-status" role="status"></p>
+        <div class="meter" id="settings-model-meter" hidden><span id="settings-model-meter-bar"></span></div>
+        <ul class="model-catalog" id="model-catalog"></ul>
+        <button type="button" id="add-local-model">Add local model</button>
+        <button type="button" id="settings-model-setup">Find a model already running</button>
+      </section>
       <section>
-        <h3>Connectors</h3>
-        <p class="settings-note">The model on this device is <strong id="settings-model">No model yet</strong>.</p>
-        <button type="button" id="settings-model-setup">Set up that model</button>
-        <details class="model-guide" open>
+        <h3>Voice</h3>
+        <div id="voice-options">
+          <p class="settings-note" id="voice-choice-label">Goliath’s voice</p>
+          <div class="voice-choice" role="radiogroup" aria-labelledby="voice-choice-label">
+            <button type="button" id="voice-steady" role="radio" aria-checked="true">Steady</button>
+            <button type="button" id="voice-bright" role="radio" aria-checked="false">Bright</button>
+          </div>
+          <p class="settings-note">Steady is lower and slower. Bright is lighter and quicker.</p>
+        </div>
+        <button type="button" id="settings-speak" aria-pressed="false"><span id="settings-speak-label">Speak replies · off</span></button>
+        <p class="settings-note">Talk, beside the command box, stays on. Goliath listens, answers in the voice above, then listens again.</p>
+      </section>
+      <details class="settings-more">
+        <summary>Connections</summary>
+        <details class="model-guide">
           <summary>Another server</summary>
           <form id="model-form">
             <label>Provider
@@ -203,9 +220,9 @@
             <button type="submit" id="discover-lan-device">Find that phone</button>
           </form>
         </details>
-      </section>
-      <section>
-        <h3>MCP servers</h3>
+      </details>
+      <details class="settings-more">
+        <summary>MCP servers</summary>
         <p class="settings-note">Add a server by its address. Check asks it to answer. The address and token stay on this device.</p>
         <ul class="mcp-list" id="mcp-list"></ul>
         <form id="mcp-form">
@@ -221,20 +238,7 @@
           <button type="submit">Add server</button>
         </form>
         <p class="settings-note" id="mcp-status" role="status"></p>
-      </section>
-      <section>
-        <h3>Customization</h3>
-        <div id="voice-options">
-          <p class="settings-note" id="voice-choice-label">Goliath’s voice</p>
-          <div class="voice-choice" role="radiogroup" aria-labelledby="voice-choice-label">
-            <button type="button" id="voice-steady" role="radio" aria-checked="true">Steady</button>
-            <button type="button" id="voice-bright" role="radio" aria-checked="false">Bright</button>
-          </div>
-          <p class="settings-note">Steady is lower and slower. Bright is lighter and quicker.</p>
-        </div>
-        <button type="button" id="settings-speak" aria-pressed="false"><span id="settings-speak-label">Speak replies · off</span></button>
-        <p class="settings-note">Talk, beside the command box, stays on. Goliath listens, answers in the voice above, then listens again.</p>
-      </section>
+      </details>
     </div>
   </dialog>
 </main>
