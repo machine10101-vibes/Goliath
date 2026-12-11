@@ -59,7 +59,16 @@
     </section>
     <section class="panel detail" id="detail" aria-labelledby="view-title" hidden></section>
     <section class="panel command" aria-labelledby="command-title">
-      <div class="panel-head"><h2 id="command-title"><span aria-hidden="true">›_</span> Command interface</h2></div>
+      <div class="panel-head command-head">
+        <h2 id="command-title"><span aria-hidden="true">›_</span> Command interface</h2>
+        <button type="button" class="voice-button" id="voice" aria-describedby="voice-privacy">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+            <rect x="9" y="3" width="6" height="12" rx="3"/>
+            <path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3m-3 0h6"/>
+          </svg>
+          <span id="voice-label">Voice</span>
+        </button>
+      </div>
       <form id="command-form">
         <label class="sr-only" for="prompt">Simulation command</label>
         <input id="prompt" placeholder="Give Goliath a command…" aria-describedby="feedback" required maxlength="500" autocomplete="off">
@@ -72,6 +81,12 @@
         <button type="button" data-prompt="Inspect the MCP connector inventory">Inspect MCP tools</button>
       </div>
       <p id="feedback" role="status">Commands run locally in simulation mode.</p>
+      <p id="voice-status" role="status"></p>
+      <details class="voice-guide">
+        <summary>Voice commands</summary>
+        <p>Tap Voice and speak one instruction in English. Say “Open activity,” “Run check devices,” or “Stop simulation.” Other speech goes into the command box for review.</p>
+        <p id="voice-privacy">Your browser may send microphone audio to its speech recognition service.</p>
+      </details>
     </section>
     <aside class="stack resources" id="resources" aria-label="Available resources">
       <section class="panel">
