@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Goliath</title>
+<script>
+(function () {
+  var root = '/Goliath/';
+  var path = location.pathname;
+  var prefix = path.indexOf(root) === 0 ? root : path.replace(/[^/]+$/, '');
+  location.replace(prefix + location.search + location.hash);
+})();
+</script>
+<meta http-equiv="refresh" content="0; url=./">
+</head>
+<body>
+<p><a href="./">Return to Goliath</a></p>
+</body>
+</html>
