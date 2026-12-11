@@ -24,6 +24,13 @@ const modelProviders = {
     chat: '/v1/chat/completions',
     models: (data) => Array.isArray(data.data) ? data.data.map((entry) => entry?.id) : null,
     answer: (data) => data.choices?.[0]?.message?.content || data.choices?.[0]?.message?.reasoning_content
+  },
+  goliath: {
+    url: 'http://127.0.0.1:8080/v1',
+    list: '/v1/models',
+    chat: '/v1/chat/completions',
+    models: (data) => Array.isArray(data.data) ? data.data.map((entry) => entry?.id) : null,
+    answer: (data) => data.choices?.[0]?.message?.content || data.choices?.[0]?.message?.reasoning_content
   }
 };
 
@@ -112,6 +119,7 @@ async function readModelHttpError(response) {
 function providerName(model) {
   if (model.endpoint.provider === modelProviders.ollama) return 'ollama';
   if (model.endpoint.provider === modelProviders.pocketpal) return 'pocketpal';
+  if (model.endpoint.provider === modelProviders.goliath) return 'goliath';
   return 'openai';
 }
 
@@ -122,7 +130,7 @@ function chatRequestBody(model, messages) {
     body.max_tokens = 2048;
     body.stream_options = { include_usage: true };
   }
-  if (name === 'pocketpal') body.chat_template_kwargs = { enable_thinking: false };
+  if (name === 'pocketpal' || name === 'goliath') body.chat_template_kwargs = { enable_thinking: false };
   return body;
 }
 
@@ -130,7 +138,17 @@ function isMobileDevice() {
   return typeof navigator === 'object' && /Android|iPhone|iPad/i.test(navigator.userAgent || '');
 }
 
+function inGoliathApp() {
+  return typeof navigator === 'object' && /GoliathApp/.test(navigator.userAgent || '');
+}
+
 function thisDeviceTargets() {
+  const goliath = {
+    key: 'goliath',
+    label: 'Goliath',
+    url: 'http://127.0.0.1:8080/v1',
+    device: { kind: 'android', app: 'Goliath' }
+  };
   const pocketpal = {
     key: 'pocketpal',
     label: 'PocketPal',
@@ -139,6 +157,7 @@ function thisDeviceTargets() {
   };
   const ollama = { key: 'ollama', label: 'Ollama', url: 'http://127.0.0.1:11434', device: null };
   const openai = { key: 'openai', label: 'LM Studio', url: 'http://127.0.0.1:1234/v1', device: null };
+  if (inGoliathApp()) return [goliath, ollama, openai];
   return isMobileDevice() ? [pocketpal, ollama, openai] : [ollama, openai, pocketpal];
 }
 
@@ -154,6 +173,9 @@ function modelChoice(hit, id) {
 
 function explainUnreachable(target, serverUp) {
   const origin = typeof location === 'object' ? location.origin : 'this site';
+  if (serverUp && target.key === 'goliath') {
+    return 'Goliath is running but blocked this page. Close the app and open it again.';
+  }
   if (serverUp && target.key === 'pocketpal') {
     return 'PocketPal is running but blocked this page. Turn the server off, enable Allow web apps, then start it again.';
   }
@@ -162,6 +184,9 @@ function explainUnreachable(target, serverUp) {
   }
   if (serverUp) {
     return target.label + ' is running but blocked this page. Enable CORS for ' + origin + '.';
+  }
+  if (target.key === 'goliath') {
+    return 'No answer from the Goliath engine at 127.0.0.1:8080. Download a model in the bar above, then tap Find again.';
   }
   if (target.key === 'pocketpal') {
     return 'No answer from PocketPal at 127.0.0.1:8080. Load a chat model, enable Local API server and Allow web apps, and keep PocketPal in front.';
@@ -204,7 +229,9 @@ async function probeThisDeviceTarget(target, token, signal) {
       ids,
       label: target.label,
       device: target.device,
-      error: ids.length ? null : (target.key === 'pocketpal'
+      error: ids.length ? null : (target.key === 'goliath'
+        ? 'Goliath answered but no model is loaded. Download a GGUF from the bar above.'
+        : target.key === 'pocketpal'
         ? 'PocketPal answered but no model is loaded. Open Qwen in PocketPal and keep the app in front.'
         : target.label + ' answered but listed no chat models.')
     };
@@ -249,6 +276,13 @@ async function loopbackPermissionState() {
 
 function findSteps() {
   const origin = typeof location === 'object' ? location.origin : 'https://machine10101-vibes.github.io';
+  if (inGoliathApp()) {
+    return [
+      'Wait until the bar above says the on-device model is ready.',
+      'If no model is downloaded yet, choose Download Qwen 3.5 4B or Choose a GGUF file.',
+      'Then tap Find models on this device. This app runs the model on the phone.'
+    ];
+  }
   return [
     'Tap the lock or tune icon in the address bar, open Site settings, and set Loopback network and Local network to Allow.',
     'On this phone, install the PocketPal release APK from GitHub over the Play Store app. It is the same app, it does not need Plus, and the model you already downloaded stays. Load that model, turn on Local API server (port 8080) and Allow web apps, and leave PocketPal in front.',
@@ -354,7 +388,23 @@ async function generateLocalReply(model, messages, signal, onDelta) {
   return text;
 }
 
+function renderFindSteps() {
+  if (typeof document === 'undefined' || !inGoliathApp()) return;
+  const steps = findSteps();
+  for (const id of ['model-steps', 'device-steps']) {
+    const list = document.getElementById(id);
+    if (!list) continue;
+    list.replaceChildren();
+    for (const text of steps) {
+      const item = document.createElement('li');
+      item.textContent = text;
+      list.appendChild(item);
+    }
+  }
+}
+
 function setupLocalModels(onConnectionChange) {
+  renderFindSteps();
   const element = (id) => document.getElementById(id);
   const form = element('model-form');
   const providerInput = element('model-provider');
@@ -517,7 +567,9 @@ function setupLocalModels(onConnectionChange) {
       ? 'Start Ollama with OLLAMA_ORIGINS set to ' + location.origin + ' and download a chat model. Find models on this device probes 127.0.0.1:11434.'
       : name === 'pocketpal'
         ? 'On this phone, load a chat model in PocketPal, enable Local API server and Allow web apps. Find models probes 127.0.0.1:8080. Allow other devices on the network only if Goliath is open on a different machine.'
-        : 'Start your server with CORS enabled. For LM Studio, use the Developer tab or run lms server start --cors. Find models on this device probes 127.0.0.1:1234.';
+        : name === 'goliath'
+          ? 'The Goliath app serves this model at 127.0.0.1:8080. Download a GGUF from the bar above if Find does not see one.'
+          : 'Start your server with CORS enabled. For LM Studio, use the Developer tab or run lms server start --cors. Find models on this device probes 127.0.0.1:1234.';
   }
 
   providerInput.addEventListener('change', () => {
@@ -571,8 +623,17 @@ function setupLocalModels(onConnectionChange) {
       }
       const device = endpoint.provider === modelProviders.pocketpal
         ? { kind: 'android', app: 'PocketPal' }
-        : null;
-      const hit = { endpoint, ids, label: endpoint.provider === modelProviders.ollama ? 'Ollama' : (device ? 'PocketPal' : 'Local server'), device };
+        : endpoint.provider === modelProviders.goliath
+          ? { kind: 'android', app: 'Goliath' }
+          : null;
+      const hit = {
+        endpoint,
+        ids,
+        label: endpoint.provider === modelProviders.ollama
+          ? 'Ollama'
+          : device ? device.app : 'Local server',
+        device
+      };
       fillChoices(ids.map((id) => modelChoice(hit, id)));
       report(ids.length === 1 ? 'Found ' + ids[0] + '.' : 'Select a model and choose Use model.');
       if (ids.length === 1) connect(catalog[0]);

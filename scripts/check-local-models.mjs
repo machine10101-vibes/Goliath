@@ -105,4 +105,11 @@ const blocked = await context.discoverThisDevice('', { aborted: false });
 const pocketpalHit = blocked.hits.find((hit) => hit.label === 'PocketPal');
 assert(pocketpalHit && pocketpalHit.error.includes('Allow web apps'), 'A server that answers without CORS should be reported as blocked, not missing.');
 
+context.navigator.userAgent = 'Mozilla/5.0 (Linux; Android 14; NX769J) GoliathApp';
+const appTargets = context.thisDeviceTargets();
+assert(appTargets[0].key === 'goliath', 'Inside the Goliath app, the on-device engine should be probed first.');
+assert(!appTargets.some((target) => target.key === 'pocketpal'), 'The Goliath app should not also probe PocketPal on the same port.');
+assert(context.findSteps()[1].includes('GGUF'), 'The in-app steps should point at a GGUF download.');
+assert(context.findSteps()[2].includes('on the phone'), 'The in-app steps should say the model runs on the phone.');
+
 console.log('Local model checks passed.');

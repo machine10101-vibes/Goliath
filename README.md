@@ -4,6 +4,22 @@ AI command center.
 
 Live site: [https://machine10101-vibes.github.io/Goliath/](https://machine10101-vibes.github.io/Goliath/)
 
+## Android app
+
+The phone app runs the command center and a local llama.cpp server. It does not read models stored inside PocketPal. Download **Qwen 3.5 4B** from the bar in the app, or choose a GGUF you already saved. The engine listens on `127.0.0.1:8080`. Tap **Find models on this device** when the bar says the model is ready.
+
+The installed app checks `main` and replaces its interface when that commit changes, so page and script updates do not need a new install. When `android/version.properties` changes, the app downloads `goliath.apk` from the [android release](https://github.com/machine10101-vibes/Goliath/releases/tag/android) and opens the Android installer. Install that build only. The signing key is in this repository so those updates match the app you already installed.
+
+The APK is arm64 (a phone such as the Red Magic 9 Pro). After this change is on `main`, the Android workflow publishes the release. To build it yourself:
+
+```sh
+export ANDROID_HOME=/opt/android-sdk
+export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+cd android && ./gradlew assembleRelease
+```
+
+The release APK is `android/app/build/outputs/apk/release/app-release.apk`.
+
 This is a static dashboard. GitHub Pages serves it from `main` through `.github/workflows/pages.yml`.
 
 If that URL 404s, enable Pages once: [repository Pages settings](https://github.com/machine10101-vibes/Goliath/settings/pages) → Source **GitHub Actions** → Actions → **Deploy GitHub Pages** → Run workflow. Creating the Pages site needs Administration permission, so it cannot be turned on by the deploy token.

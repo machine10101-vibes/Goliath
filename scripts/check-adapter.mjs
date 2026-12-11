@@ -45,6 +45,7 @@ try {
 assert(failed, 'Attachments must be rejected before execution.');
 
 assert(modelAdapter.capabilities.pocketpal.stream && !modelAdapter.capabilities.pocketpal.tools, 'PocketPal must stream text and reject tools.');
+assert(modelAdapter.capabilities.goliath.stream && !modelAdapter.capabilities.goliath.tools, 'The on-device Goliath adapter must stream text and reject tools.');
 assert(modelAdapter.mapHttpError(429).includes('rate-limited'), '429 should be an explicit rate-limit error.');
 assert(modelAdapter.mapHttpError(503, 'no_model').includes('loaded'), '503 no_model should tell the operator to load a chat model.');
 assert(modelAdapter.mapHttpError(403, 'web_apps_off').includes('Allow web apps'), '403 web_apps_off should name the PocketPal switch.');
