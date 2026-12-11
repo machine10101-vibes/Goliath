@@ -19,14 +19,14 @@
 </script>
 <base href="./">
 <link rel="icon" href="logo.png" type="image/png">
-<link rel="stylesheet" href="style.css?v=20261211v">
+<link rel="stylesheet" href="style.css?v=20261211w">
 <script src="records.js?v=20261211p" defer></script>
 <script src="adapter.js?v=20261211p" defer></script>
 <script src="local-models.js?v=20261211v" defer></script>
 <script src="devices.js?v=20261211p" defer></script>
 <script src="chat.js?v=20261211p" defer></script>
 <script src="command-display.js?v=20261211r" defer></script>
-<script src="dashboard.js?v=20261211v" defer></script>
+<script src="dashboard.js?v=20261211w" defer></script>
 </head>
 <body>
 <a class="skip" href="#prompt">Skip to command box</a>
@@ -75,28 +75,30 @@
       <div class="work-mode">
         <div class="mode-switch" role="tablist" aria-label="Where this conversation goes">
           <button type="button" id="mode-chat" role="tab" aria-selected="true">Chat</button>
+          <div id="project-chip" class="project-chip" hidden>
+            <span id="project-chip-name">Untitled</span>
+            <button type="button" id="project-chip-close" aria-label="Leave this project">×</button>
+          </div>
           <button type="button" id="chat-clear" hidden>Clear</button>
         </div>
         <div class="project-bar" id="project-bar" hidden>
-          <label>Name
-            <input id="project-name" maxlength="80" autocomplete="off" placeholder="Name this project">
-          </label>
+          <input id="project-name" maxlength="80" autocomplete="off" aria-label="Project name" placeholder="Name this project">
           <label class="sr-only" for="project-id">Saved projects</label>
           <select id="project-id"></select>
           <button type="button" id="project-new">New</button>
         </div>
-        <details class="project-instructions" id="project-instructions-panel" hidden>
-          <summary>Instructions</summary>
+        <details class="project-options" id="project-instructions-panel" hidden>
+          <summary>Options</summary>
+          <div class="thread-toolbar" id="thread-toolbar">
+            <label class="sr-only" for="thread-id">Conversation</label>
+            <select id="thread-id"></select>
+            <button type="button" id="thread-new">New</button>
+            <button type="button" id="thread-branch">Branch</button>
+            <button type="button" id="thread-delete">Delete</button>
+          </div>
           <label class="sr-only" for="project-instructions">Instructions sent with every message in this project</label>
-          <textarea id="project-instructions" maxlength="4000" rows="3" placeholder="Optional instructions for this project. They are sent with every message."></textarea>
+          <textarea id="project-instructions" maxlength="4000" rows="2" placeholder="Instructions for this project. They are sent with every message."></textarea>
         </details>
-      </div>
-      <div class="thread-toolbar" id="thread-toolbar" hidden>
-        <label class="sr-only" for="thread-id">Thread</label>
-        <select id="thread-id"></select>
-        <button type="button" id="thread-new">New</button>
-        <button type="button" id="thread-branch">Branch</button>
-        <button type="button" id="thread-delete">Delete</button>
       </div>
       <div class="console-body" id="console-body">
         <div class="model-panel" id="model-setup-panel" hidden>

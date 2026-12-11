@@ -223,18 +223,35 @@ h2 span { margin-right: 6px; color: var(--cyan); font-family: var(--mono); }
   background: transparent; color: var(--muted); font-weight: 700;
 }
 .mode-switch button[aria-selected="true"] { background: var(--cyan); color: var(--cyan-ink); border-color: var(--cyan); }
-.project-bar { display: flex; gap: 6px; align-items: end; }
-.project-bar label { flex: 1.2 1 140px; min-width: 0; display: flex; flex-direction: column; gap: 3px; color: var(--dim); font: 600 11px/1.2 var(--mono); letter-spacing: .04em; text-transform: uppercase; }
+.project-chip {
+  display: inline-flex; align-items: center; gap: 2px; min-width: 0; max-width: min(240px, 62%);
+  min-height: 36px; padding: 2px 4px 2px 12px; border: 1px solid var(--cyan); border-radius: 99px;
+  background: var(--cyan); color: var(--cyan-ink); font-weight: 700;
+}
+.project-chip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mode-switch .project-chip button {
+  flex: none; width: 28px; min-height: 28px; padding: 0; border: 0; border-radius: 99px;
+  background: transparent; color: inherit; font-size: 18px; line-height: 1; font-weight: 500;
+}
+.mode-switch .project-chip button:hover { background: #ffffff33; }
+.project-bar { display: flex; gap: 6px; align-items: center; }
 .project-bar input, .project-bar select {
-  width: 100%; min-height: 36px; padding: 4px 8px; text-transform: none; letter-spacing: 0;
+  min-width: 0; min-height: 36px; padding: 4px 8px; text-transform: none; letter-spacing: 0;
   color: var(--ink); background: var(--well); border: 1px solid #3a536c; border-radius: 8px; font: 14px/1.3 system-ui, sans-serif;
 }
-.project-bar select { flex: 1 1 120px; width: auto; }
+.project-bar input { flex: 1.4 1 120px; }
+.project-bar select { flex: 1 1 96px; width: auto; }
 .project-bar button {
   flex: none; min-height: 36px; padding: 4px 11px; color: var(--cyan); background: #102238;
   border: 1px solid var(--edge-2); border-radius: 8px; font-size: 12.5px; font-weight: 600;
 }
-.work-mode .project-instructions { margin-top: 0; }
+.project-options { margin: 0; }
+.project-options summary { cursor: pointer; color: var(--cyan); width: fit-content; padding: 2px 0; font-size: 13px; }
+.project-options .thread-toolbar { border: 0; background: transparent; padding: 8px 0 0; }
+.project-options textarea {
+  width: 100%; min-height: 64px; margin-top: 8px; padding: 8px; resize: vertical;
+  color: var(--ink); background: var(--well); border: 1px solid #3a536c; border-radius: 8px; font: 14px/1.4 system-ui, sans-serif;
+}
 .model-chip {
   align-self: flex-start; min-width: 0; max-width: 100%; display: inline-flex; align-items: center; gap: 8px;
   min-height: 32px; margin: 0 2px 4px; padding: 4px 6px 4px 10px; border: 1px solid var(--edge-2); border-radius: 99px; background: #0d1c2e;

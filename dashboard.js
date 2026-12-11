@@ -688,11 +688,20 @@ function currentProject() {
   return session.projects.find((project) => project.id === session.currentProjectId) || session.projects[0];
 }
 
+function paintProjectChip() {
+  const chip = byId('project-chip');
+  const label = byId('project-chip-name');
+  const projectMode = session.mode === 'project';
+  if (chip) chip.hidden = !projectMode;
+  if (label && projectMode) label.textContent = currentProject().name || 'Untitled';
+}
+
 function paintMode() {
   const projectMode = session.mode === 'project';
   modeChat?.setAttribute('aria-selected', String(!projectMode));
   modeProject?.setAttribute('aria-selected', String(projectMode));
   modeProject?.setAttribute('aria-pressed', String(projectMode));
+  paintProjectChip();
   if (projectBar) projectBar.hidden = !projectMode;
   if (projectMode && projectSelect && projectName) {
     projectSelect.replaceChildren(...session.projects.map((project) => new Option(project.name, project.id)));
@@ -704,13 +713,16 @@ function paintMode() {
   chat.refresh();
 }
 
-modeChat?.addEventListener('click', () => {
+function leaveProject() {
   if (activeRun || session.mode === 'chat') return;
   session.mode = 'chat';
   persist();
   paintMode();
   setFeedback('idle', localModel ? idleHint(localModel) : 'Chat answers what you say and is not saved.');
-});
+}
+
+modeChat?.addEventListener('click', leaveProject);
+byId('project-chip-close')?.addEventListener('click', leaveProject);
 
 modeProject?.addEventListener('click', () => {
   if (activeRun || session.mode === 'project') return;
@@ -725,6 +737,7 @@ projectName?.addEventListener('input', () => {
   if (session.mode !== 'project') return;
   const name = projectName.value.trim().slice(0, 80);
   currentProject().name = name || 'Untitled';
+  paintProjectChip();
   const option = [...projectSelect.options].find((item) => item.value === currentProject().id);
   if (option) option.textContent = currentProject().name;
   persist();
