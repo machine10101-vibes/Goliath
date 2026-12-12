@@ -531,46 +531,76 @@ body[data-core="error"] .hud-core b { color: var(--rose); text-shadow: 0 0 14px 
 .code pre { margin: 0; padding: 11px 12px; overflow-x: auto; }
 .code pre code { padding: 0; background: none; font: 12.5px/1.5 var(--mono); white-space: pre; }
 
-/* Composer */
+/* Composer: one glowing pill. + on the left opens the tray, then the text, the mic and the round send key. */
 .composer {
-  flex: none; display: flex; flex-direction: column; align-items: stretch; gap: 2px; margin: 0 10px; padding: 6px;
-  border: 1px solid #3a536c; border-radius: 14px; background: var(--well);
+  flex: none; display: flex; flex-direction: column; align-items: stretch; gap: 8px; margin: 0 10px;
+  padding: 0; border: 0; background: transparent;
 }
-.composer-row { display: flex; align-items: flex-end; gap: 4px; min-width: 0; }
-.composer:focus-within { border-color: var(--cyan); box-shadow: 0 0 0 3px #73e6ff22; }
+.composer-tray {
+  display: none; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px 6px;
+  border: 1px solid var(--edge); border-radius: 20px;
+  background: linear-gradient(180deg, #0c1828ee, #080f1cee); box-shadow: 0 8px 28px #0008;
+}
+.composer[data-tray] .composer-tray,
+.composer:has(.model-chip:not([data-connected])) .composer-tray,
+.composer:has(#mode-project[aria-selected="true"]) .composer-tray { display: flex; }
+.composer[data-tray] .composer-tray { animation: tray-in .18s ease-out; }
+@keyframes tray-in { from { opacity: 0; transform: translateY(6px); } }
+.composer-tray .chip-row { flex: 1 1 auto; }
+.tray-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.composer-row {
+  position: relative; display: flex; align-items: flex-end; gap: 8px; min-width: 0; padding: 8px;
+  border: 1px solid #2c4660; border-radius: 34px;
+  background: radial-gradient(120% 160% at 50% 120%, #0f2236 0%, #0a1422 55%, #080f1c 100%);
+  box-shadow: inset 0 1px 0 #ffffff0d, 0 10px 30px #0009;
+  transition: border-color .2s ease, box-shadow .2s ease;
+}
+.composer-row::before {
+  /* A thin scan line of light along the top edge. */
+  content: ""; position: absolute; left: 28px; right: 28px; top: -1px; height: 1px; pointer-events: none;
+  background: linear-gradient(90deg, transparent, #73e6ff88, transparent); opacity: .5;
+}
+.composer:focus-within .composer-row { border-color: #4fb8d6; box-shadow: inset 0 1px 0 #ffffff12, 0 0 0 3px #73e6ff1c, 0 0 28px #73e6ff22; }
+.composer-more, .composer-row .voice-button, #run, #stop {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 50%;
+}
+.composer-more, .composer-row .voice-button {
+  color: var(--ink); background: #14243a; border: 1px solid #24405a;
+}
+.composer-more:hover, .composer-row .voice-button:hover:not(:disabled) { color: var(--cyan); background: #182d47; border-color: var(--edge-2); box-shadow: 0 0 14px #73e6ff2a; }
+.composer-more svg { transition: transform .2s ease; }
+.composer-more[aria-expanded="true"] { color: var(--cyan); border-color: #3f7c99; }
+.composer-more[aria-expanded="true"] svg { transform: rotate(45deg); }
 #prompt {
-  flex: 1; min-width: 0; min-height: 36px; max-height: 168px; padding: 8px 6px; resize: none;
-  border: 0; background: transparent; line-height: 1.45; outline: none;
+  flex: 1; min-width: 0; min-height: 44px; max-height: 168px; padding: 11px 4px; resize: none;
+  border: 0; background: transparent; line-height: 1.45; font-size: 17px; outline: none; align-self: center;
 }
 #prompt::placeholder { color: var(--dim); }
 .voice-button {
   flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
-  min-width: 32px; min-height: 32px; padding: 2px 6px; color: var(--cyan); background: transparent;
-  border: 1px solid transparent; border-radius: 8px; font-size: 11px; white-space: nowrap;
+  min-width: 32px; min-height: 32px; padding: 2px 10px; color: var(--cyan); background: transparent;
+  border: 1px solid var(--edge); border-radius: 99px; font-size: 12px; white-space: nowrap;
 }
 .voice-button:hover:not(:disabled) { background: #102238; border-color: var(--edge-2); }
 .voice-button[data-listening] { color: #ffcae4; background: #3a2236; border-color: #8b536e; }
 .voice-button[data-listening] svg { animation: blink 1.2s ease-in-out infinite; }
 .voice-button:disabled { color: var(--dim); }
-.voice-button:not([data-listening]) #voice-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.voice-button:not([data-listening]) #voice-label, #voice-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .voice-chat[aria-pressed="true"] { color: var(--cyan-ink); background: var(--cyan); border-color: var(--cyan); }
 .voice-chat[data-listening] { color: #ffcae4; background: #3a2236; border-color: #8b536e; }
 #mode-project {
-  flex: none; min-height: 32px; padding: 2px 8px; border: 1px solid transparent; border-radius: 8px;
-  background: transparent; color: var(--muted); font-size: 11px; font-weight: 700;
+  flex: none; min-height: 32px; padding: 2px 12px; border: 1px solid var(--edge); border-radius: 99px;
+  background: transparent; color: var(--muted); font-size: 12px; font-weight: 700;
 }
 #mode-project:hover { background: #102238; border-color: var(--edge-2); color: var(--ink); }
 #mode-project[aria-selected="true"] { color: var(--cyan-ink); background: var(--cyan); border-color: var(--cyan); }
-#run, #stop {
-  flex: none; min-height: 32px; border: 1px solid transparent; border-radius: 8px; font-weight: 750;
-}
-#run {
-  display: inline-flex; align-items: center; justify-content: center; width: 32px; min-width: 32px;
-  padding: 0; background: var(--cyan); color: var(--cyan-ink); font-size: 16px; line-height: 1;
-}
-#run:hover { background: #b3f4ff; }
-#stop { min-width: 52px; padding: 4px 10px; background: #3a2236; color: #ffd1e5; border-color: #8b536e; }
+#run { border: 0; background: radial-gradient(circle at 35% 30%, #c8f7ff, var(--cyan) 55%, #36b8d8); color: var(--cyan-ink); box-shadow: 0 0 18px #73e6ff55; }
+#run:hover { box-shadow: 0 0 26px #73e6ff88; }
+.composer:has(#prompt:invalid) #run:not(:hover):not(:focus-visible) { opacity: 1; background: #2a3a4c; color: #6f8ba3; box-shadow: none; }
+#stop { background: #3a2236; color: #ffd1e5; border: 1px solid #8b536e; }
 #stop:hover { background: #532d49; }
+.stop-square { width: 13px; height: 13px; border-radius: 3px; background: currentColor; }
 .console-foot { flex: none; min-height: 34px; padding: 7px 14px 9px; font-size: 12.5px; }
 #feedback, #voice-status { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
 #feedback { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
@@ -669,7 +699,7 @@ body[data-core="error"] .hud-core b { color: var(--rose); text-shadow: 0 0 14px 
   .thread { padding: 18px 16px 22px; }
   .model-panel { padding: 16px; }
   .dock { width: 100%; max-width: 780px; justify-self: center; }
-  .composer { margin: 0; border-radius: 18px; }
+  .composer { margin: 0; }
   .console-foot { padding-inline: 8px; text-align: center; }
 }
 @media (min-width: 1280px) {
@@ -709,7 +739,6 @@ button, .checklist-link, input, select, textarea {
 .project-bar button:not(:disabled):hover { background: #19304a; border-color: var(--cyan); }
 .model-chip:hover { border-color: var(--cyan); box-shadow: 0 0 14px #73e6ff22; }
 .voice-button:hover:not(:disabled), #mode-project:hover { box-shadow: 0 0 12px #73e6ff1f; }
-#run:hover { box-shadow: 0 0 16px #73e6ff66; }
 .md a { text-decoration-color: #73e6ff66; text-underline-offset: 2px; transition: color .16s ease, text-decoration-color .16s ease; }
 .md a:hover { color: #b3f4ff; text-decoration-color: currentColor; }
 
@@ -731,8 +760,7 @@ button, .checklist-link, input, select, textarea {
 button:not(:disabled):active { transform: translateY(1px) scale(.97); }
 
 /* The command box: the run key waits until there is something to run; the box turns violet while Goliath works. */
-.composer:has(#prompt:invalid) #run:not(:hover):not(:focus-visible) { opacity: .45; }
-.processing .composer { border-color: #7464c4; box-shadow: 0 0 0 3px #c6b7ff1c, 0 0 26px #8f7cff26; }
+.processing .composer-row { border-color: #7464c4; box-shadow: 0 0 0 3px #c6b7ff1c, 0 0 26px #8f7cff26; }
 #stop { animation: stop-pulse 1.8s ease-in-out infinite; }
 @keyframes stop-pulse { 50% { box-shadow: 0 0 0 3px #ffc5df1f, 0 0 16px #ff8fc033; } }
 .voice-button[data-listening] { animation: listen-ring 1.5s ease-out infinite; }
