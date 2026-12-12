@@ -19,14 +19,14 @@
 </script>
 <base href="./">
 <link rel="icon" href="logo.png" type="image/png">
-<link rel="stylesheet" href="style.css?v=20261212w">
+<link rel="stylesheet" href="style.css?v=20261212ag">
 <script src="records.js?v=20261211x" defer></script>
 <script src="adapter.js?v=20261212u" defer></script>
-<script src="local-models.js?v=20261212u" defer></script>
+<script src="local-models.js?v=20261212ag" defer></script>
 <script src="devices.js?v=20261211p" defer></script>
-<script src="chat.js?v=20261212w" defer></script>
+<script src="chat.js?v=20261212ag" defer></script>
 <script src="command-display.js?v=20261212w" defer></script>
-<script src="dashboard.js?v=20261212w" defer></script>
+<script src="dashboard.js?v=20261212ag" defer></script>
 </head>
 <body>
 <a class="skip" href="#prompt">Skip to command box</a>
@@ -142,9 +142,15 @@
     </section>
     <div class="dock">
       <form id="command-form" class="composer">
+        <div class="chip-row">
         <button type="button" class="model-chip" id="command-manage" aria-expanded="false" aria-controls="model-setup-panel">
           <i class="dot" aria-hidden="true"></i><span id="command-target">No model yet</span><span class="chip-action" id="command-manage-label">Set up</span>
         </button>
+        <label class="agent-chip" id="agent-chip" title="Run the command as an agent">
+          <span class="agent-glyph" aria-hidden="true">◇</span><span class="sr-only">Agent</span>
+          <select id="agent-pick"><option value="">No agent</option></select>
+        </label>
+        </div>
         <div class="composer-row">
           <label class="sr-only" for="prompt">Command or prompt</label>
           <textarea id="prompt" rows="1" placeholder="" aria-describedby="command-target feedback" required maxlength="4000" autocomplete="off" enterkeyhint="send"></textarea>
@@ -232,6 +238,40 @@
           <button type="submit">Add key</button>
         </form>
         <p class="settings-note" id="cloud-status" role="status"></p>
+      </section>
+      <section id="settings-agents" class="agents">
+        <h3>Agents</h3>
+        <p class="settings-note">An agent takes your command as a goal and works through it in steps: it plans, calls its MCP tools, checks the results and reports back. Pick one beside the model under the command box. Agents are saved in this browser only.</p>
+        <ul class="mcp-list agent-list" id="agent-list"></ul>
+        <form id="agent-form">
+          <input type="hidden" id="agent-edit-id">
+          <label>Name
+            <input id="agent-name" required maxlength="60" autocomplete="off" placeholder="Researcher">
+          </label>
+          <label>Instructions
+            <textarea id="agent-instructions" maxlength="4000" rows="4" placeholder="What this agent is for, how it should work, and what a good result looks like."></textarea>
+          </label>
+          <label>Model
+            <select id="agent-model"><option value="">The model chosen under the command box</option></select>
+          </label>
+          <label>Tools
+            <select id="agent-tools">
+              <option value="all">Every MCP server</option>
+              <option value="pick">Only the servers ticked below</option>
+              <option value="none">No MCP tools (plan only)</option>
+            </select>
+          </label>
+          <div class="agent-servers" id="agent-servers" hidden></div>
+          <label>Most steps per run
+            <input id="agent-steps" type="number" min="1" max="30" step="1" value="12">
+          </label>
+          <label class="mcp-auto"><input type="checkbox" id="agent-auto"> Run this agent’s tools without asking</label>
+          <div class="agent-form-actions">
+            <button type="submit" id="agent-save">Save agent</button>
+            <button type="button" id="agent-cancel" hidden>Cancel</button>
+          </div>
+        </form>
+        <p class="settings-note" id="agent-status" role="status"></p>
       </section>
       <section>
         <h3>Voice</h3>
