@@ -830,6 +830,42 @@ body[data-core="error"] .core-state { color: var(--rose); border-color: #8b536e;
 .settings label.mcp-auto { flex-direction: row; align-items: center; gap: 10px; margin: 4px 0 2px; color: var(--text, #e6f1ff); font: 600 14px/1.3 inherit; font-family: inherit; letter-spacing: 0; text-transform: none; cursor: pointer; }
 .settings .mcp-auto input { width: 20px; height: 20px; min-height: 0; margin: 0; padding: 0; accent-color: var(--cyan); flex: none; }
 
+/* GitHub: changes shown for approval, with their diffs */
+.approval-title { font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
+.approval-text { color: var(--ink); overflow-wrap: anywhere; }
+.approval-note { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.approval-note[data-warn] { color: var(--amber); }
+.approval-note a { color: var(--cyan); }
+.github-edit .change-files { list-style: none; margin: 6px 0 8px; padding: 0; display: grid; gap: 2px; }
+.change-files li { min-width: 0; }
+.change-files li > .change-name { display: inline-block; padding: 3px 0; }
+.change-files summary { display: flex; align-items: baseline; gap: 8px; min-height: 28px; padding: 3px 0; cursor: pointer; list-style: none; }
+.change-files summary::-webkit-details-marker { display: none; }
+.change-files summary::before {
+  content: ""; flex: none; align-self: center; width: 5px; height: 5px; margin: 0 2px 2px 1px;
+  border-right: 1.5px solid var(--dim); border-bottom: 1.5px solid var(--dim);
+  transform: rotate(-45deg); transition: transform .2s ease;
+}
+.change-files details[open] > summary::before { transform: rotate(45deg); }
+.change-name { min-width: 0; color: var(--ink); font: 12px/1.4 var(--mono); overflow-wrap: anywhere; }
+.change-stat { flex: none; margin-left: 6px; color: var(--muted); font: 11px/1.4 var(--mono); }
+.change-files summary .change-stat { margin-left: auto; }
+.change-stat[data-kind="new"] { color: var(--green); }
+.change-stat[data-kind="delete"] { color: var(--rose); }
+.change-diff {
+  margin: 2px 0 6px; max-height: 280px; overflow: auto; padding: 6px 8px; border-radius: 8px;
+  background: #08121f; font: 12px/1.45 var(--mono); white-space: pre-wrap; word-break: break-word;
+}
+.change-diff [data-sign="add"] { color: var(--green); background: rgba(125, 240, 184, .08); }
+.change-diff [data-sign="del"] { color: #ff9fb6; background: rgba(255, 120, 150, .08); }
+.change-diff [data-sign="at"] { color: var(--dim); }
+.github-steps { margin: 0 0 8px; padding-left: 20px; color: var(--muted); font-size: 13px; }
+.github-steps li { margin-bottom: 4px; }
+.github-steps a, #github-connection .settings-note a { color: var(--cyan); }
+@media (prefers-reduced-motion: reduce) {
+  .change-files summary::before { transition: none !important; }
+}
+
 /* Agents: a violet chip beside the model chip, and their editor in Settings. */
 .chip-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
 .chip-row .model-chip { flex: 0 1 auto; }
@@ -861,4 +897,23 @@ body.processing .agent-chip[data-active] .agent-glyph { animation: agent-spin 1.
 .agent-form-actions { display: flex; gap: 8px; }
 @media (prefers-reduced-motion: reduce) {
   .agent-chip .agent-glyph { animation: none !important; }
+}
+
+/* Repository chip: the repository Goliath works in, beside the agent chip. */
+.repo-chip {
+  position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; max-width: 250px;
+  margin: 0 2px 4px; padding: 0 4px 0 10px; border: 1px solid #2c5446; border-radius: 99px; background: #0c1a18;
+  color: var(--muted); font-size: 13px; cursor: pointer;
+}
+.repo-chip:hover, .repo-chip:focus-within { border-color: var(--green); color: var(--green); box-shadow: 0 0 14px #7df0b822; }
+.repo-chip[data-active] { color: var(--green); border-color: #3c8a6e; background: #0f2620; }
+.repo-chip select {
+  min-width: 0; max-width: 200px; min-height: 30px; padding: 0 4px; border: 0; background: transparent;
+  color: inherit; font: 600 13px/1.2 system-ui, sans-serif; text-overflow: ellipsis; cursor: pointer; outline: none;
+  field-sizing: content;
+}
+.repo-chip select option, .repo-chip select optgroup { color: var(--ink); background: var(--panel); }
+.repo-glyph { flex: none; opacity: .9; }
+@media (max-width: 520px) {
+  .repo-chip select { max-width: 130px; }
 }

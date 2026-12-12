@@ -368,7 +368,7 @@ const goliathAgents = {
       instructions: String(raw.instructions || '').slice(0, 4000),
       /* '' follows the model chosen under the command box; cloud:<provider>:<model id> pins a cloud model. */
       model: /^cloud:[a-z]+:.+/.test(model) ? model.slice(0, 300) : '',
-      /* all: every MCP server; none: no MCP tools; pick: only the servers listed. */
+      /* all: GitHub and every MCP server; none: no tools; pick: only the servers listed ('github' for GitHub). */
       tools: ['all', 'none', 'pick'].includes(raw.tools) ? raw.tools : 'all',
       servers: Array.isArray(raw.servers) ? raw.servers.map(String).slice(0, 12) : [],
       steps: Number.isFinite(steps) ? Math.min(goliathAgents.maxSteps, Math.max(1, steps)) : goliathAgents.defaultSteps,
@@ -412,7 +412,7 @@ const goliathAgents = {
   usesTool(agent, tool) {
     if (tool.builtin) return true;
     if (agent.tools === 'none') return false;
-    if (agent.tools === 'pick') return Boolean(tool.server && agent.servers.includes(tool.server.id));
+    if (agent.tools === 'pick') return tool.github ? agent.servers.includes('github') : Boolean(tool.server && agent.servers.includes(tool.server.id));
     return true;
   },
 
@@ -496,7 +496,17 @@ const goliathAgents = {
 };
 
 const toolProviders = new Set(['anthropic', 'cloud', 'ollama', 'openai']);
-const maxToolRounds = 8;
+/* Reading, committing, opening a pull request, merging and checking the deploy takes several rounds. */
+const maxToolRounds = 16;
+
+/* Adds a note to the system turn, or starts one. */
+function withSystemNote(messages, note) {
+  if (!note) return messages.slice();
+  const out = messages.slice();
+  if (out[0]?.role === 'system') out[0] = { role: 'system', content: out[0].content + '\n\n' + note };
+  else out.unshift({ role: 'system', content: note });
+  return out;
+}
 
 function toolDefinitions(name, tools) {
   if (name === 'anthropic') {
@@ -674,19 +684,25 @@ async function generateLocalReply(model, messages, signal, onDelta, info) {
   const name = providerName(model);
   const agent = info?.agent ? goliathAgents.normalize(info.agent) : null;
   const plan = [];
+  const github = typeof goliathGitHub !== 'undefined' && goliathGitHub.connected() ? goliathGitHub : null;
   let tools = [];
-  if (toolProviders.has(name) && typeof goliathMcp !== 'undefined' && goliathMcp.servers().length && agent?.tools !== 'none') {
-    try {
-      const found = await goliathMcp.tools(signal);
-      tools = agent ? found.tools.filter((tool) => goliathAgents.usesTool(agent, tool)) : found.tools;
-      if (found.failed.length && info) info.toolNote = 'Could not reach ' + found.failed.join(', ') + '.';
-    } catch (error) {
-      if (signal.aborted) throw signal.reason ?? error;
+  if (toolProviders.has(name) && agent?.tools !== 'none') {
+    if (github) tools = github.tools().filter((tool) => !agent || goliathAgents.usesTool(agent, tool));
+    if (typeof goliathMcp !== 'undefined' && goliathMcp.servers().length) {
+      try {
+        const found = await goliathMcp.tools(signal);
+        tools = tools.concat(agent ? found.tools.filter((tool) => goliathAgents.usesTool(agent, tool)) : found.tools);
+        if (found.failed.length && info) info.toolNote = 'Could not reach ' + found.failed.join(', ') + '.';
+      } catch (error) {
+        if (signal.aborted) throw signal.reason ?? error;
+      }
     }
   }
   if (agent && toolProviders.has(name)) tools.unshift(goliathAgents.planTool(plan));
   const maxRounds = agent ? agent.steps : maxToolRounds;
-  const convo = modelAdapter.normalizeMessages(agent ? goliathAgents.withPrompt(agent, messages, tools.length > 0) : messages);
+  const prompt = (canUseTools) => modelAdapter.normalizeMessages(agent ? goliathAgents.withPrompt(agent, messages, canUseTools) : messages);
+  /* A model with the GitHub tools is told how to use them; one without them gets the edit block instead. */
+  let convo = withSystemNote(prompt(tools.length > 0), github ? github.note(tools.some((tool) => tool.github)) : '');
   /* Tool activity stays in the reply above the answer, so the thread shows what ran. An agent's plan sits on top. */
   let shown = '';
   const view = (extra = '') => goliathAgents.planText(plan) + shown + extra;
@@ -702,7 +718,8 @@ async function generateLocalReply(model, messages, signal, onDelta, info) {
     } catch (error) {
       if (error?.toolsRejected && round === 0) {
         tools = [];
-        if (info) info.toolNote = 'This model does not support tools, so ' + (agent ? 'the agent ran without them.' : 'MCP tools were left out.');
+        convo = withSystemNote(prompt(false), github ? github.note(false) : '');
+        if (info) info.toolNote = 'This model does not support tools, so ' + (agent ? 'the agent ran without them.' : 'tools were left out.');
         round -= 1;
         continue;
       }
@@ -729,6 +746,19 @@ async function generateLocalReply(model, messages, signal, onDelta, info) {
         results.push({ call, result });
         continue;
       }
+      else if (entry.github) {
+        info?.onTool?.(label);
+        /* GitHub reads run at once. A change is checked first, then shown with its diff for Allow or Deny. */
+        if (entry.write && github.ask()) onDelta?.(view('> Preparing **' + label + '**…'));
+        result = await github.run(entry, call.args, signal, {
+          approve: info?.approve ? (request) => {
+            onDelta?.(view('> Waiting for you to allow **' + label + '**…'));
+            return info.approve(request);
+          } : null,
+          progress: (text) => onDelta?.(view('> ' + text))
+        });
+        declined = Boolean(result.declined);
+      }
       else {
         info?.onTool?.(label);
         /* Each call waits for the user's yes unless Settings, or this agent, allows tools to run without asking. */
@@ -745,7 +775,8 @@ async function generateLocalReply(model, messages, signal, onDelta, info) {
           result = { text: 'The user declined this tool call. Do not try it again; answer without it or ask the user what to do.', isError: true };
         }
       }
-      shown += '> ' + (declined ? 'Declined' : result.isError ? 'Tried' : 'Used') + ' **' + label + '**' + (result.isError && !declined ? ': ' + result.text.split('\n')[0].slice(0, 160) : '') + '\n\n';
+      shown += '> ' + (declined ? 'Declined' : result.isError ? 'Tried' : 'Used') + ' **' + label + '**'
+        + (result.isError && !declined ? ': ' + result.text.split('\n')[0].slice(0, 160) : result.note && !declined ? ' · ' + result.note : '') + '\n\n';
       onDelta?.(view());
       results.push({ call, result });
     }

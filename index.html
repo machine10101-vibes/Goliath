@@ -19,14 +19,15 @@
 </script>
 <base href="./">
 <link rel="icon" href="logo.png" type="image/png">
-<link rel="stylesheet" href="style.css?v=20261212ah">
-<script src="records.js?v=20261211x" defer></script>
+<link rel="stylesheet" href="style.css?v=20261212aj">
+<script src="records.js?v=20261212aj" defer></script>
 <script src="adapter.js?v=20261212ah" defer></script>
-<script src="local-models.js?v=20261212ag" defer></script>
+<script src="github-repositories.js?v=20261212aj" defer></script>
+<script src="local-models.js?v=20261212aj" defer></script>
 <script src="devices.js?v=20261211p" defer></script>
-<script src="chat.js?v=20261212ag" defer></script>
+<script src="chat.js?v=20261212aj" defer></script>
 <script src="command-display.js?v=20261212w" defer></script>
-<script src="dashboard.js?v=20261212ah" defer></script>
+<script src="dashboard.js?v=20261212aj" defer></script>
 </head>
 <body>
 <a class="skip" href="#prompt">Skip to command box</a>
@@ -150,6 +151,11 @@
           <span class="agent-glyph" aria-hidden="true">◇</span><span class="sr-only">Agent</span>
           <select id="agent-pick"><option value="">No agent</option></select>
         </label>
+        <label class="repo-chip" id="repo-chip" title="Connect GitHub to work on your repositories">
+          <svg class="repo-glyph" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M2 2.5A2.5 2.5 0 0 1 4.5 0h8.75a.75.75 0 0 1 .75.75v12.5a.75.75 0 0 1-.75.75h-2.5a.75.75 0 0 1 0-1.5h1.75v-2h-8a1 1 0 0 0-.71 1.71.75.75 0 0 1-1.07 1.05A2.5 2.5 0 0 1 2 11.5Zm10.5-1h-8a1 1 0 0 0-1 1v6.71A2.5 2.5 0 0 1 4.5 9h8ZM5 12.25a.25.25 0 0 1 .25-.25h3.5a.25.25 0 0 1 .25.25v3.25a.25.25 0 0 1-.4.2l-1.45-1.09a.25.25 0 0 0-.3 0L5.4 15.7a.25.25 0 0 1-.4-.2Z"/></svg>
+          <span class="sr-only">Repository</span>
+          <select id="repo-pick"><option value="">GitHub</option></select>
+        </label>
         </div>
         <div class="composer-row">
           <label class="sr-only" for="prompt">Command or prompt</label>
@@ -256,9 +262,9 @@
           </label>
           <label>Tools
             <select id="agent-tools">
-              <option value="all">Every MCP server</option>
-              <option value="pick">Only the servers ticked below</option>
-              <option value="none">No MCP tools (plan only)</option>
+              <option value="all">All tools: GitHub and every MCP server</option>
+              <option value="pick">Only the ones ticked below</option>
+              <option value="none">No tools (plan only)</option>
             </select>
           </label>
           <div class="agent-servers" id="agent-servers" hidden></div>
@@ -339,19 +345,27 @@
         <summary>Connections</summary>
         <details class="model-guide" id="github-connection">
           <summary>GitHub</summary>
-          <p class="settings-note">Connect a repository so a command can change its files. Goliath asks before it commits. The token stays on this device.</p>
+          <p class="settings-note">Goliath can read your repositories, commit changes on a branch, open pull requests, merge them and check that they published. It shows you each change and waits for Allow. Connect one account or several; pick the repository from the chip under the command box. Tokens stay on this device.</p>
+          <ol class="github-steps" id="github-steps">
+            <li><a href="https://github.com/settings/personal-access-tokens/new?name=Goliath&amp;description=Lets+Goliath+change%2C+merge+and+publish+your+repositories&amp;expires_in=90&amp;contents=write&amp;pull_requests=write&amp;actions=write&amp;workflows=write&amp;pages=read" target="_blank" rel="noopener noreferrer">Create a token on GitHub</a>. The permissions are filled in for you.</li>
+            <li>Under Repository access, choose All repositories (or only the ones Goliath may change), then Generate token.</li>
+            <li>Copy the token, paste it below and choose Connect.</li>
+          </ol>
           <p class="settings-note" id="github-account">Not connected</p>
+          <ul class="mcp-list" id="github-accounts" hidden></ul>
           <form id="github-connect-form">
-            <label>Token
+            <label><span id="github-token-label">Token</span>
               <input id="github-token" type="password" autocomplete="off" maxlength="256" spellcheck="false" placeholder="github_pat_…">
             </label>
             <button type="submit" id="github-connect">Connect</button>
           </form>
-          <label id="github-repo-field" hidden>Repository
+          <label id="github-repo-field" hidden>Repository Goliath works in
             <select id="github-repo"></select>
           </label>
-          <button type="button" id="github-disconnect" hidden>Disconnect</button>
+          <label class="mcp-auto" id="github-ask-field" hidden><input type="checkbox" id="github-ask" checked> Ask before each change</label>
+          <p class="settings-note" id="github-ask-note" hidden>When this is off, Goliath commits, opens pull requests and merges without asking. Reading never asks. A model that cannot use tools, such as the one inside the Android app, shows a change as a card with buttons instead.</p>
           <p class="settings-note" id="github-status" role="status"></p>
+          <p class="settings-note">Prefer a classic token? <a href="https://github.com/settings/tokens/new?scopes=repo,workflow&amp;description=Goliath" target="_blank" rel="noopener noreferrer">Create one</a> with the repo and workflow scopes.</p>
         </details>
         <details class="model-guide">
           <summary>Another server</summary>
