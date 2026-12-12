@@ -562,13 +562,27 @@ async function generateLocalReply(model, messages, signal, onDelta, info) {
     for (const call of turn.calls) {
       const entry = tools.find((tool) => tool.name === call.name);
       const label = entry ? entry.label : call.name || 'unknown tool';
-      onDelta?.(shown + '> Running **' + label + '**…');
       info?.onTool?.(label);
       let result;
+      let declined = false;
       if (!entry) result = { text: 'There is no tool named ' + call.name + '.', isError: true };
       else if (call.invalid) result = { text: 'The tool input was not valid JSON, so the tool did not run: ' + call.invalid.slice(0, 2000), isError: true };
-      else result = await goliathMcp.call(entry, call.args, signal);
-      shown += '> ' + (result.isError ? 'Tried' : 'Used') + ' **' + label + '**' + (result.isError ? ': ' + result.text.split('\n')[0].slice(0, 160) : '') + '\n\n';
+      else {
+        /* Each call waits for the user's yes unless Settings allows tools to run without asking. */
+        const auto = goliathMcp.autoApprove();
+        if (!auto) onDelta?.(shown + '> Waiting for you to allow **' + label + '**…');
+        const allowed = auto || (info?.approve ? await info.approve({ label, args: call.args }) : false);
+        if (signal.aborted) throw signal.reason ?? new DOMException('Stopped', 'AbortError');
+        if (allowed) {
+          onDelta?.(shown + '> Running **' + label + '**…');
+          result = await goliathMcp.call(entry, call.args, signal);
+        }
+        else {
+          declined = true;
+          result = { text: 'The user declined this tool call. Do not try it again; answer without it or ask the user what to do.', isError: true };
+        }
+      }
+      shown += '> ' + (declined ? 'Declined' : result.isError ? 'Tried' : 'Used') + ' **' + label + '**' + (result.isError && !declined ? ': ' + result.text.split('\n')[0].slice(0, 160) : '') + '\n\n';
       onDelta?.(shown);
       results.push({ call, result });
     }

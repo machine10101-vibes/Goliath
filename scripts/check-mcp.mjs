@@ -70,6 +70,7 @@ function sse(lines) {
   return new Response(lines.join(''), { headers: { 'Content-Type': 'text/event-stream' } });
 }
 
+store.set('goliath.mcp.auto', '1');
 context.fetch = async (url, options) => mcpServer(String(url), options);
 const checkText = await goliathMcp.check(goliathMcp.servers()[0]).catch((error) => error.message);
 assert(checkText === 'Connected · notes-server · 1 tool', 'Check should list the server tools. Got: ' + checkText);
@@ -168,6 +169,54 @@ context.fetch = async (url, options) => {
 };
 const phone = { id: 'qwen.gguf', endpoint: { token: '', addressSpace: 'loopback', base: 'http://127.0.0.1:8080', provider: context.modelProviders.goliath } };
 assert(await context.generateLocalReply(phone, [{ role: 'user', content: 'hi' }], new AbortController().signal, () => {}, {}) === 'Hi', 'The phone engine should answer without tools.');
+
+/* With auto-approve off, a tool runs only after the user allows it, and a denial is sent back to the model. */
+store.set('goliath.mcp.auto', '0');
+for (const allow of [true, false]) {
+  goliathMcp.reset();
+  const asked = [];
+  const sent = [];
+  let called = false;
+  context.fetch = async (url, options) => {
+    if (String(url).startsWith('https://mcp.example')) {
+      if (JSON.parse(options.body).method === 'tools/call') called = true;
+      return mcpServer(String(url), options);
+    }
+    const body = JSON.parse(options.body);
+    sent.push(body);
+    return sent.length === 1
+      ? sse(['data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"Notes__read_note","arguments":"{\\"title\\":\\"groceries\\"}"}}]},"finish_reason":"tool_calls"}]}\n', 'data: [DONE]\n'])
+      : sse(['data: {"choices":[{"delta":{"content":"Done."},"finish_reason":"stop"}]}\n', 'data: [DONE]\n']);
+  };
+  const reply = await context.generateLocalReply(openaiModel, [{ role: 'user', content: 'note?' }], new AbortController().signal, () => {}, {
+    approve: async (request) => {
+      asked.push(request);
+      return allow;
+    }
+  });
+  assert(asked.length === 1 && asked[0].label === 'Notes › read note' && asked[0].args.title === 'groceries', 'The user should be asked once, with the tool and its input.');
+  assert(called === allow, allow ? 'An allowed tool should run.' : 'A denied tool must not run.');
+  if (!allow) {
+    assert(/^> Declined \*\*Notes › read note\*\*/.test(reply), 'A denied tool should show as declined. Got: ' + reply);
+    assert(/declined/.test(sent[1].messages.at(-1).content), 'The model should be told the user declined.');
+  }
+}
+
+/* Without a way to ask, a tool never runs on its own. */
+goliathMcp.reset();
+let ranUnasked = false;
+context.fetch = async (url, options) => {
+  if (String(url).startsWith('https://mcp.example')) {
+    if (JSON.parse(options.body).method === 'tools/call') ranUnasked = true;
+    return mcpServer(String(url), options);
+  }
+  const first = !JSON.parse(options.body).messages.some((item) => item.role === 'tool');
+  return first
+    ? sse(['data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c","function":{"name":"Notes__read_note","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}\n'])
+    : sse(['data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n']);
+};
+await context.generateLocalReply(openaiModel, [{ role: 'user', content: 'x' }], new AbortController().signal, () => {}, {});
+assert(!ranUnasked, 'A tool must not run without approval.');
 
 assert(goliathMcp.toolName('My Files!', 'read/file', new Set()) === 'My_Files__read_file', 'Tool names should be made safe for every provider.');
 

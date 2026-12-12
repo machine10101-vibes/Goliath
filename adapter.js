@@ -377,6 +377,17 @@ const goliathMcp = {
     }
   },
 
+  /* Tools ask before they run unless this is turned on in Settings. */
+  autoKey: 'goliath.mcp.auto',
+  autoApprove(value) {
+    try {
+      if (value !== undefined) localStorage.setItem(goliathMcp.autoKey, value ? '1' : '0');
+      return localStorage.getItem(goliathMcp.autoKey) === '1';
+    } catch {
+      return false;
+    }
+  },
+
   /* Drop sessions and the tool list, after a server is added or removed. */
   reset() {
     goliathMcp.sessions.clear();

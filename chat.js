@@ -279,6 +279,7 @@ function setupChat(hooks) {
   let pendingEdit = null;
   let paintQueued = false;
   let streaming = null;
+  let approval = null;
   let confirmTimer;
 
   const toolbar = document.getElementById('thread-toolbar');
@@ -453,6 +454,7 @@ function setupChat(hooks) {
         if (foot.childElementCount) article.append(foot);
       }
       if (message.role === 'assistant' && message.edit && !isStreaming) article.append(renderGitHubEdit(message));
+      if (approval && approval.messageId === message.id) article.append(renderApproval());
       list.append(article);
     });
     if (stick) scrollToEnd();
@@ -614,6 +616,59 @@ function setupChat(hooks) {
     return card;
   }
 
+  /* A tool call waiting for the user's answer, shown under the reply that made it. */
+  function renderApproval() {
+    const card = document.createElement('div');
+    card.className = 'github-edit tool-approval';
+    const title = document.createElement('p');
+    title.textContent = 'Run ' + approval.label + '?';
+    card.append(title);
+    const input = JSON.stringify(approval.args || {}, null, 2);
+    if (input !== '{}') {
+      const pre = document.createElement('pre');
+      pre.textContent = input.length > 800 ? input.slice(0, 800) + '\n…' : input;
+      card.append(pre);
+    }
+    const row = document.createElement('div');
+    row.className = 'tool-approval-actions';
+    const allow = action('Allow', () => approval?.answer(true));
+    allow.dataset.primary = '';
+    row.append(
+      allow,
+      action('Always allow', () => {
+        goliathMcp.autoApprove(true);
+        approval?.answer(true);
+      }),
+      action('Deny', () => approval?.answer(false))
+    );
+    card.append(row);
+    queueMicrotask(() => allow.focus({ preventScroll: true }));
+    return card;
+  }
+
+  function askApproval(run, assistant, request) {
+    return new Promise((resolve) => {
+      /* Waiting on the user is not the model going silent, so keep the stall timer from ending the run. */
+      const keepAlive = setInterval(() => run.touch?.(), 30000);
+      const onAbort = () => answer(false);
+      function answer(allowed) {
+        if (!approval || approval.answer !== answer) return;
+        clearInterval(keepAlive);
+        run.controller.signal.removeEventListener('abort', onAbort);
+        approval = null;
+        run.touch?.();
+        hooks.setFeedback('running', allowed ? 'Running ' + request.label + '…' : 'Declined ' + request.label + '.');
+        renderThread(true);
+        resolve(allowed);
+      }
+      approval = { messageId: assistant.id, label: request.label, args: request.args, answer };
+      run.controller.signal.addEventListener('abort', onAbort);
+      hooks.setFeedback('running', 'Allow ' + request.label + '? Choose Allow or Deny under the reply.');
+      window.goliathDisplay?.push('Waiting for approval · ' + request.label, 'queued');
+      renderThread(true);
+    });
+  }
+
   function describe(startedAt, firstAt, usage) {
     const end = performance.now();
     const seconds = (end - startedAt) / 1000;
@@ -645,7 +700,10 @@ function setupChat(hooks) {
     renderThread();
     const startedAt = performance.now();
     let firstAt = 0;
-    const info = { onTool: (label) => window.goliathDisplay?.push(label, 'running') };
+    const info = {
+      onTool: (label) => window.goliathDisplay?.push(label, 'running'),
+      approve: (request) => askApproval(run, assistant, request)
+    };
     try {
       const text = await generateLocalReply(run.model, request, run.controller.signal, (partial) => {
         if (!firstAt) firstAt = performance.now();

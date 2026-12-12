@@ -102,9 +102,9 @@ Replies from local and cloud models are text. Images and file attachments are no
 
 ## Use tools from MCP servers
 
-Open **Settings → MCP servers**, enter the server's address (and a token if it needs one) and choose **Add server**. Goliath connects over Streamable HTTP and shows how many tools the server offers. From then on, chat offers those tools to the active model, runs each tool call against the server, and sends the result back so the model can finish its answer. Each reply lists the tools that ran above the answer.
+Open **Settings → MCP servers**, enter the server's address (and a token if it needs one) and choose **Add server**. Goliath connects over Streamable HTTP and shows how many tools the server offers. From then on, chat offers those tools to the active model, runs each tool call against the server, and sends the result back so the model can finish its answer. Each reply lists the tools that ran, or that you declined, above the answer.
 
 - Cloud models (Anthropic, OpenAI, Gemini, OpenRouter), Ollama and LM Studio can use tools. The phone engine and PocketPal run small models without tools, so they are never offered any.
 - If a local model does not support tools, Goliath asks again without them and notes it under the reply.
-- A tool runs as soon as the model calls it, so add only servers whose tools you are happy for the model to use. A reply can make up to eight rounds of tool calls.
+- Each tool call waits under the reply with **Allow**, **Always allow** and **Deny**, showing the tool and its input. A denied call does not run, and the model is told you declined. **Run tools without asking** in Settings → MCP servers (or **Always allow**) skips the question. A reply can make up to eight rounds of tool calls.
 - The server must allow this page's origin (CORS) and expose the `Mcp-Session-Id` header.
