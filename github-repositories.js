@@ -9,23 +9,56 @@ const goliathGitHub = {
   watched: new Map(),
   onActivity: null,
 
-  /* ---------- Saved connection ---------- */
+  /* ---------- Saved connection: one or more accounts, and the repository chosen in chat ---------- */
 
+  cleanRepo(repo) {
+    if (!repo || typeof repo.full_name !== 'string' || !/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(repo.full_name)) return null;
+    return {
+      full_name: repo.full_name,
+      branch: typeof repo.branch === 'string' && repo.branch ? repo.branch.slice(0, 200) : 'main',
+      private: Boolean(repo.private),
+      pushed: typeof repo.pushed === 'string' ? repo.pushed.slice(0, 10) : ''
+    };
+  },
+
+  cleanAccount(account) {
+    if (!account || typeof account.token !== 'string' || !account.token) return null;
+    return {
+      token: account.token,
+      login: typeof account.login === 'string' ? account.login.slice(0, 39) : '',
+      scopes: typeof account.scopes === 'string' ? account.scopes.slice(0, 300) : '',
+      repos: (Array.isArray(account.repos) ? account.repos : []).map(goliathGitHub.cleanRepo).filter(Boolean).slice(0, 300)
+    };
+  },
+
+  /* The saved accounts, every repository they can change, and the chosen one. Older saves held one token. */
   read() {
     try {
       const raw = JSON.parse(localStorage.getItem(goliathGitHub.storageKey) || 'null');
-      if (!raw || typeof raw.token !== 'string' || !raw.token) return null;
-      const repos = Array.isArray(raw.repos)
-        ? raw.repos.filter((repo) => repo && typeof repo.full_name === 'string' && typeof repo.branch === 'string').slice(0, 100)
-        : [];
+      if (!raw || typeof raw !== 'object') return null;
+      const list = Array.isArray(raw.accounts) ? raw.accounts : raw.token ? [{ token: raw.token, login: raw.login, scopes: raw.scopes, repos: raw.repos }] : [];
+      const accounts = list.map(goliathGitHub.cleanAccount).filter(Boolean).slice(0, 8);
+      if (!accounts.length) return null;
+      const repos = [];
+      const seen = new Set();
+      for (const account of accounts) {
+        for (const repo of account.repos) {
+          const key = repo.full_name.toLowerCase();
+          if (seen.has(key)) continue;
+          seen.add(key);
+          repos.push({ ...repo, account: account.login });
+        }
+      }
+      const repo = typeof raw.repo === 'string' ? raw.repo : '';
+      const known = repos.find((item) => item.full_name.toLowerCase() === repo.toLowerCase());
       return {
-        token: raw.token,
-        login: typeof raw.login === 'string' ? raw.login : '',
-        repo: typeof raw.repo === 'string' ? raw.repo : '',
-        branch: typeof raw.branch === 'string' ? raw.branch : '',
+        accounts,
         repos,
-        files: Array.isArray(raw.files) ? raw.files.filter((name) => typeof name === 'string').slice(0, 40) : [],
-        scopes: typeof raw.scopes === 'string' ? raw.scopes : ''
+        repo: known ? known.full_name : '',
+        branch: known ? (typeof raw.branch === 'string' && raw.branch ? raw.branch : known.branch) : '',
+        files: known && Array.isArray(raw.files) ? raw.files.filter((name) => typeof name === 'string').slice(0, 40) : [],
+        login: accounts[0].login,
+        logins: accounts.map((account) => account.login).filter(Boolean)
       };
     } catch {
       return null;
@@ -34,23 +67,123 @@ const goliathGitHub = {
 
   write(value) {
     goliathGitHub.repos.clear();
-    if (!value) {
+    const accounts = (value?.accounts || []).map(goliathGitHub.cleanAccount).filter(Boolean).slice(0, 8);
+    if (!accounts.length) {
       localStorage.removeItem(goliathGitHub.storageKey);
-      return;
+    } else {
+      localStorage.setItem(goliathGitHub.storageKey, JSON.stringify({
+        accounts,
+        repo: value.repo || '',
+        branch: value.branch || '',
+        files: (value.files || []).slice(0, 40)
+      }));
     }
-    localStorage.setItem(goliathGitHub.storageKey, JSON.stringify({
-      token: value.token,
-      login: value.login || '',
-      repo: value.repo || '',
-      branch: value.branch || '',
-      repos: (value.repos || []).slice(0, 100),
-      files: (value.files || []).slice(0, 40),
-      scopes: value.scopes || ''
-    }));
+    goliathGitHub.changed();
+  },
+
+  /* Lets the page repaint the repository chip and Settings after any change. */
+  onChange: null,
+  changed() {
+    try {
+      goliathGitHub.onChange?.();
+    } catch {
+      /* A paint error must not break a GitHub call. */
+    }
   },
 
   connected() {
     return Boolean(goliathGitHub.read());
+  },
+
+  /* The token for a repository: the account that lists it, else the account named like its owner, else the first. */
+  tokenFor(full) {
+    const saved = goliathGitHub.read();
+    if (!saved) return '';
+    const lower = String(full || '').toLowerCase();
+    const owner = lower.split('/')[0];
+    const holder = lower && saved.accounts.find((account) => account.repos.some((repo) => repo.full_name.toLowerCase() === lower));
+    const named = owner && saved.accounts.find((account) => account.login.toLowerCase() === owner);
+    return (holder || named || saved.accounts[0]).token;
+  },
+
+  /* The repository Goliath works in when the user names none. '' clears it. */
+  async select(full) {
+    const saved = goliathGitHub.read();
+    if (!saved) throw new Error('Connect GitHub first, in Settings under Connections › GitHub.');
+    if (!full) {
+      goliathGitHub.write({ ...saved, repo: '', branch: '', files: [] });
+      return null;
+    }
+    const repo = saved.repos.find((item) => item.full_name.toLowerCase() === String(full).toLowerCase());
+    if (!repo) throw new Error(full + ' is not in your connected GitHub accounts.');
+    goliathGitHub.write({ ...saved, repo: repo.full_name, branch: repo.branch, files: [] });
+    /* The top-level files help a model without tools write paths that exist. */
+    goliathGitHub.rootFiles(goliathGitHub.tokenFor(repo.full_name), repo.full_name, repo.branch).then((files) => {
+      const now = goliathGitHub.read();
+      if (now && now.repo === repo.full_name && files.length) {
+        localStorage.setItem(goliathGitHub.storageKey, JSON.stringify({ accounts: now.accounts, repo: now.repo, branch: now.branch, files }));
+      }
+    });
+    return repo;
+  },
+
+  /* Finds a connected repository from a spoken or typed name: owner/name, name, or words like "monster gate". */
+  match(text) {
+    const saved = goliathGitHub.read();
+    if (!saved) return { repo: null, options: [] };
+    const squash = (value) => String(value || '').toLowerCase().replace(/^https?:\/\/(?:www\.)?github\.com\//, '').replace(/\.git$/, '').replace(/[^a-z0-9/]+/g, '');
+    const wanted = squash(text).replace(/\/+$/, '');
+    if (!wanted) return { repo: null, options: [] };
+    const exact = saved.repos.filter((repo) => squash(repo.full_name) === wanted || squash(repo.full_name.split('/')[1]) === wanted);
+    if (exact.length) return { repo: exact.length === 1 ? exact[0] : null, options: exact };
+    const partial = saved.repos.filter((repo) => squash(repo.full_name.split('/')[1]).includes(wanted) || squash(repo.full_name).includes(wanted));
+    return { repo: partial.length === 1 ? partial[0] : null, options: partial.slice(0, 8) };
+  },
+
+  /* Lists what an account can change, newest push first, up to three pages. */
+  async accountRepos(token, signal) {
+    const repos = [];
+    for (let page = 1; page <= 3; page += 1) {
+      const listed = await goliathGitHub.api('/user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member&page=' + page, { token, signal });
+      if (!Array.isArray(listed)) throw new Error('GitHub returned an unexpected repository list.');
+      for (const repo of listed) {
+        if (!repo || repo.archived || repo.disabled || !repo.full_name) continue;
+        if (repo.permissions && repo.permissions.push === false) continue;
+        const clean = goliathGitHub.cleanRepo({ full_name: String(repo.full_name), branch: String(repo.default_branch || 'main'), private: repo.private, pushed: repo.pushed_at || '' });
+        if (clean) repos.push(clean);
+      }
+      if (listed.length < 100) break;
+    }
+    return repos;
+  },
+
+  /* Reloads every account's repositories. Accounts that fail keep their last list. */
+  async refresh(signal) {
+    const saved = goliathGitHub.read();
+    if (!saved) return { saved: null, failed: [] };
+    const failed = [];
+    const accounts = [];
+    for (const account of saved.accounts) {
+      try {
+        accounts.push({ ...account, repos: await goliathGitHub.accountRepos(account.token, signal) });
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        failed.push(account.login || 'an account');
+        accounts.push(account);
+      }
+    }
+    const next = goliathGitHub.read();
+    goliathGitHub.write({ ...(next || saved), accounts });
+    return { saved: goliathGitHub.read(), failed };
+  },
+
+  removeAccount(login) {
+    const saved = goliathGitHub.read();
+    if (!saved) return null;
+    const accounts = saved.accounts.filter((account) => account.login !== login);
+    const keeps = accounts.some((account) => account.repos.some((repo) => repo.full_name === saved.repo));
+    goliathGitHub.write({ ...saved, accounts, repo: keeps ? saved.repo : '', branch: keeps ? saved.branch : '', files: keeps ? saved.files : [] });
+    return goliathGitHub.read();
   },
 
   /* Ask before each change. On unless the user turns it off in Settings. */
@@ -66,7 +199,8 @@ const goliathGitHub = {
   /* ---------- HTTP ---------- */
 
   async api(path, options = {}) {
-    const token = options.token || goliathGitHub.read()?.token;
+    const inRepo = /^\/repos\/([^/]+)\/([^/?#]+)/.exec(path);
+    const token = options.token || goliathGitHub.tokenFor(inRepo ? decodeURIComponent(inRepo[1]) + '/' + decodeURIComponent(inRepo[2]) : '');
     if (!token) throw new Error('GitHub is not connected. Add a token in Settings under Connections › GitHub.');
     const headers = {
       Accept: options.accept || 'application/vnd.github+json',
@@ -148,10 +282,14 @@ const goliathGitHub = {
       .replace(/\.git$/i, '')
       .replace(/\/+$/, '');
     if (!text) text = saved?.repo || '';
-    if (!text) throw new Error('Name the repository as owner/name.');
+    if (!text) throw new Error('No repository is selected. Name one as owner/name, or pick one with the repository chip under the command box.');
     if (!text.includes('/')) {
-      const match = saved?.repos.find((repo) => repo.full_name.split('/')[1].toLowerCase() === text.toLowerCase());
-      text = match ? match.full_name : (saved?.login ? saved.login + '/' + text : text);
+      const matches = (saved?.repos || []).filter((repo) => repo.full_name.split('/')[1].toLowerCase() === text.toLowerCase());
+      if (matches.length > 1) throw new Error('More than one connected repository is called ' + text + ': ' + matches.map((repo) => repo.full_name).join(', ') + '. Say which one.');
+      text = matches.length ? matches[0].full_name : (saved?.login ? saved.login + '/' + text : text);
+    } else {
+      const known = (saved?.repos || []).find((repo) => repo.full_name.toLowerCase() === text.toLowerCase());
+      if (known) text = known.full_name;
     }
     if (!/^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/.test(text)) throw new Error('“' + value + '” is not a repository name like owner/name.');
     return text;
@@ -758,16 +896,38 @@ const goliathGitHub = {
   /* ---------- Reads ---------- */
 
   async listRepos(args, signal) {
-    const saved = goliathGitHub.read();
-    const listed = await goliathGitHub.api('/user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member', { signal });
-    if (!Array.isArray(listed)) throw new Error('GitHub returned an unexpected repository list.');
-    const repos = listed.filter((repo) => repo && repo.full_name && !repo.archived && (!repo.permissions || repo.permissions.push !== false));
-    if (saved && repos.length) {
-      saved.repos = repos.map((repo) => ({ full_name: String(repo.full_name), branch: String(repo.default_branch || 'main') }));
-      goliathGitHub.write(saved);
+    const { saved, failed } = await goliathGitHub.refresh(signal);
+    if (!saved) throw new Error('GitHub is not connected.');
+    const lines = [];
+    for (const account of saved.accounts) {
+      lines.push((account.login || 'Account') + ':');
+      if (!account.repos.length) lines.push('  (no repositories this token can change)');
+      for (const repo of account.repos) {
+        lines.push('  ' + repo.full_name + ' — ' + repo.branch + (repo.private ? ' · private' : '') + (repo.pushed ? ' · pushed ' + repo.pushed : '') + (repo.full_name === saved.repo ? ' · selected' : ''));
+      }
     }
-    const lines = repos.map((repo) => repo.full_name + ' — ' + (repo.default_branch || 'main') + (repo.private ? ' · private' : '') + (repo.has_pages ? ' · has a Pages site' : '') + (repo.pushed_at ? ' · pushed ' + String(repo.pushed_at).slice(0, 10) : '') + (repo.description ? ' · ' + String(repo.description).slice(0, 80) : ''));
-    return { text: lines.length ? 'Repositories this token can change (newest first):\n' + lines.join('\n') : 'This token cannot change any repository.' };
+    const head = 'Repositories the connected accounts can change, newest push first. Selected in chat: ' + (saved.repo || 'none') + '.';
+    return { text: head + '\n' + lines.join('\n') + (failed.length ? '\nCould not refresh: ' + failed.join(', ') + '.' : '') };
+  },
+
+  async selectRepo(args) {
+    const wanted = String(args.repo ?? '').trim();
+    if (!wanted) {
+      await goliathGitHub.select('');
+      return { text: 'No repository is selected now. Name one when you need it.', note: 'none' };
+    }
+    const found = goliathGitHub.match(wanted);
+    const repo = found.repo || (found.options.length === 1 ? found.options[0] : null);
+    if (!repo) {
+      return {
+        text: found.options.length
+          ? '“' + wanted + '” could mean ' + found.options.map((item) => item.full_name).join(', ') + '. Ask the user which one.'
+          : 'No connected repository matches “' + wanted + '”. Call github_list_repos to see them.',
+        isError: true
+      };
+    }
+    await goliathGitHub.select(repo.full_name);
+    return { text: 'Selected ' + repo.full_name + ' (default branch ' + repo.branch + '). Goliath now works in it when no other repository is named.', note: repo.full_name };
   },
 
   async listFiles(args, signal) {
@@ -969,9 +1129,22 @@ const goliathGitHub = {
     {
       name: 'github_list_repos',
       label: 'GitHub › Repositories',
-      description: 'List the repositories this GitHub connection can change, newest first, with their default branches.',
+      description: 'List the repositories every connected GitHub account can change, newest first, with their default branches and which one is selected.',
       schema: { type: 'object', properties: {} },
       read: 'listRepos'
+    },
+    {
+      name: 'github_select_repo',
+      label: 'GitHub › Select repository',
+      description: 'Switch the repository Goliath works in, shown on the repository chip under the command box. Use it when the user asks to switch to, use or work in a repository. Empty repo clears the choice.',
+      schema: {
+        type: 'object',
+        properties: {
+          repo: { type: 'string', description: 'owner/name or just the name, as the user said it.' }
+        },
+        required: ['repo']
+      },
+      read: 'selectRepo'
     },
     {
       name: 'github_list_files',
@@ -1142,9 +1315,13 @@ const goliathGitHub = {
   note(withTools) {
     const saved = goliathGitHub.read();
     if (!saved) return '';
-    const chosen = saved.repo ? saved.repo + (saved.branch ? ' (default branch ' + saved.branch + ')' : '') : 'none chosen';
+    const chosen = saved.repo ? saved.repo + (saved.branch ? ' (default branch ' + saved.branch + ')' : '') : '';
     if (withTools) {
-      return 'GitHub is connected as ' + (saved.login || 'the user') + '. The repository chosen in Settings is ' + chosen + '; use it when the user names none. '
+      const accounts = saved.logins.length > 1 ? 'GitHub accounts ' + saved.logins.join(' and ') + ' are connected. ' : 'GitHub is connected as ' + (saved.login || 'the user') + '. ';
+      return accounts + (chosen
+        ? 'The repository selected in chat is ' + chosen + '; use it when the user names none. '
+        : 'No repository is selected in chat; when the user does not name one, ask which, or call github_list_repos. ')
+        + 'If the user asks to switch or work in another repository, call github_select_repo. '
         + 'You can work on any of their repositories with the github_* tools. To change code: find and read the files first, then call github_commit on a new branch named goliath/<short-topic> (it is created for you), then github_open_pull_request. '
         + 'For an existing file, prefer edits (exact find and replace) over rewriting the whole file. '
         + 'Merge with github_merge only when the user asks to merge, ship or publish; merging into the default branch publishes it. After a merge, call github_status with wait_seconds 90 to confirm the deploy. '
@@ -1208,21 +1385,25 @@ const goliathGitHub = {
     }
     if (!data || typeof data.login !== 'string' || !data.login) throw new Error('GitHub returned an unexpected account.');
     const scopes = user.headers.get('x-oauth-scopes') || '';
-    const listed = await goliathGitHub.api('/user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member', { token });
-    if (!Array.isArray(listed)) throw new Error('GitHub returned an unexpected repository list.');
-    const repos = [];
-    for (const repo of listed) {
-      if (!repo || repo.archived || repo.disabled || !repo.full_name || !repo.default_branch) continue;
-      if (repo.permissions && repo.permissions.push === false) continue;
-      repos.push({ full_name: String(repo.full_name), branch: String(repo.default_branch) });
-    }
-    if (!repos.length) throw new Error('That token cannot change any repository. On GitHub, give it access to your repositories with Contents set to Read and write.');
+    const repos = await goliathGitHub.accountRepos(token);
+    if (!repos.length) throw new Error('The token for ' + data.login + ' cannot change any repository. On GitHub, give it access to your repositories with Contents set to Read and write.');
     const current = goliathGitHub.read();
-    const kept = repos.find((repo) => repo.full_name === current?.repo) || repos[0];
-    const files = await goliathGitHub.rootFiles(token, kept.full_name, kept.branch);
-    const value = { token, login: data.login, repo: kept.full_name, branch: kept.branch, repos, files, scopes };
-    goliathGitHub.write(value);
-    return value;
+    const account = { token, login: data.login, scopes, repos };
+    const others = (current?.accounts || []).filter((item) => item.login.toLowerCase() !== data.login.toLowerCase());
+    const replaced = Boolean(current && others.length < current.accounts.length);
+    const accounts = replaced
+      ? current.accounts.map((item) => item.login.toLowerCase() === data.login.toLowerCase() ? account : item)
+      : others.concat(account);
+    const keep = current?.repo && accounts.some((item) => item.repos.some((repo) => repo.full_name === current.repo));
+    const chosen = keep ? null : repos[0];
+    goliathGitHub.write({
+      accounts,
+      repo: keep ? current.repo : chosen.full_name,
+      branch: keep ? current.branch : chosen.branch,
+      files: keep ? current.files : []
+    });
+    if (chosen) await goliathGitHub.select(chosen.full_name);
+    return { account, saved: goliathGitHub.read(), replaced };
   },
 
   /* Classic tokens list their scopes. Fine-grained tokens do not, so nothing can be checked up front. */

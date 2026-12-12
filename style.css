@@ -898,3 +898,22 @@ body.processing .agent-chip[data-active] .agent-glyph { animation: agent-spin 1.
 @media (prefers-reduced-motion: reduce) {
   .agent-chip .agent-glyph { animation: none !important; }
 }
+
+/* Repository chip: the repository Goliath works in, beside the agent chip. */
+.repo-chip {
+  position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; max-width: 250px;
+  margin: 0 2px 4px; padding: 0 4px 0 10px; border: 1px solid #2c5446; border-radius: 99px; background: #0c1a18;
+  color: var(--muted); font-size: 13px; cursor: pointer;
+}
+.repo-chip:hover, .repo-chip:focus-within { border-color: var(--green); color: var(--green); box-shadow: 0 0 14px #7df0b822; }
+.repo-chip[data-active] { color: var(--green); border-color: #3c8a6e; background: #0f2620; }
+.repo-chip select {
+  min-width: 0; max-width: 200px; min-height: 30px; padding: 0 4px; border: 0; background: transparent;
+  color: inherit; font: 600 13px/1.2 system-ui, sans-serif; text-overflow: ellipsis; cursor: pointer; outline: none;
+  field-sizing: content;
+}
+.repo-chip select option, .repo-chip select optgroup { color: var(--ink); background: var(--panel); }
+.repo-glyph { flex: none; opacity: .9; }
+@media (max-width: 520px) {
+  .repo-chip select { max-width: 130px; }
+}

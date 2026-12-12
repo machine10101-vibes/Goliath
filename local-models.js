@@ -368,7 +368,7 @@ const goliathAgents = {
       instructions: String(raw.instructions || '').slice(0, 4000),
       /* '' follows the model chosen under the command box; cloud:<provider>:<model id> pins a cloud model. */
       model: /^cloud:[a-z]+:.+/.test(model) ? model.slice(0, 300) : '',
-      /* all: every MCP server; none: no MCP tools; pick: only the servers listed. */
+      /* all: GitHub and every MCP server; none: no tools; pick: only the servers listed ('github' for GitHub). */
       tools: ['all', 'none', 'pick'].includes(raw.tools) ? raw.tools : 'all',
       servers: Array.isArray(raw.servers) ? raw.servers.map(String).slice(0, 12) : [],
       steps: Number.isFinite(steps) ? Math.min(goliathAgents.maxSteps, Math.max(1, steps)) : goliathAgents.defaultSteps,
@@ -412,7 +412,7 @@ const goliathAgents = {
   usesTool(agent, tool) {
     if (tool.builtin) return true;
     if (agent.tools === 'none') return false;
-    if (agent.tools === 'pick') return Boolean(tool.server && agent.servers.includes(tool.server.id));
+    if (agent.tools === 'pick') return tool.github ? agent.servers.includes('github') : Boolean(tool.server && agent.servers.includes(tool.server.id));
     return true;
   },
 

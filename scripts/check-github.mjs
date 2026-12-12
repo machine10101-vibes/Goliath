@@ -127,18 +127,31 @@ async function github(url, options = {}) {
   const address = new URL(String(url));
   const method = options.method || 'GET';
   const body = options.body ? JSON.parse(options.body) : null;
-  requests.push({ method, path: address.pathname + address.search, body, headers: options.headers });
-  assert(options.headers.Authorization === 'Bearer ghp_test', 'Every GitHub request should carry the saved token.');
+  const who = { 'Bearer ghp_test': 'ada', 'Bearer ghp_bob': 'bob' }[options.headers.Authorization];
+  requests.push({ method, path: address.pathname + address.search, body, headers: options.headers, who });
+  assert(who, 'Every GitHub request should carry a saved token.');
   assert(options.credentials === 'omit', 'GitHub requests should not send cookies.');
   const path = decodeURIComponent(address.pathname);
-  if (path === '/user') return json({ login: 'ada' }, 200, { 'X-OAuth-Scopes': 'repo, workflow' });
+  if (path === '/user') return json({ login: who }, 200, who === 'ada' ? { 'X-OAuth-Scopes': 'repo, workflow' } : {});
   if (path === '/user/repos') {
-    return json([
+    if (address.searchParams.get('page') !== '1') return json([]);
+    return json(who === 'ada' ? [
       { full_name: 'ada/tools', default_branch: 'main', permissions: { push: true }, has_pages: true, pushed_at: '2026-12-12T00:00:00Z' },
+      { full_name: 'ada/monster-gate', default_branch: 'main', permissions: { push: true }, private: true, pushed_at: '2026-12-10T00:00:00Z' },
       { full_name: 'ada/old', default_branch: 'main', archived: true, permissions: { push: true } },
       { full_name: 'bob/lib', default_branch: 'main', permissions: { push: false } }
+    ] : [
+      { full_name: 'bob/lib', default_branch: 'trunk', permissions: { push: true }, private: true, pushed_at: '2026-12-11T00:00:00Z' },
+      { full_name: 'bob/tools', default_branch: 'main', permissions: { push: true }, pushed_at: '2026-11-01T00:00:00Z' }
     ]);
   }
+  if (path.startsWith('/repos/bob/')) {
+    assert(who === 'bob', 'A repository of the second account should use that account\'s token.');
+    if (path === '/repos/bob/lib') return json({ full_name: 'bob/lib', default_branch: 'trunk', private: true, html_url: 'https://github.com/bob/lib', permissions: { push: true } });
+    if (path === '/repos/bob/lib/contents') return json([{ name: 'lib.js', path: 'lib.js', type: 'file', size: 10, _links: {} }]);
+    return missing();
+  }
+  if (path.startsWith('/repos/ada/')) assert(who === 'ada', 'A repository of the first account should use that account\'s token.');
   const base = '/repos/ada/tools';
   if (!path.startsWith(base)) return missing();
   const rest = path.slice(base.length);
@@ -323,11 +336,15 @@ assert(longDiff.added === 1 && longDiff.removed === 1, 'A one-line change in a l
 assert(gh.tools().length === 0 && gh.note(true) === '', 'Without a token there should be no GitHub tools.');
 
 /* Connecting checks the token and lists only repositories it can change. */
-const saved = await gh.connect('ghp_test');
-assert(saved.login === 'ada' && saved.repos.length === 1 && saved.repos[0].full_name === 'ada/tools', 'Connect should keep only writable, active repositories.');
-assert(gh.missingScopes(saved.scopes, 'ghp_test').length === 0, 'repo and workflow scopes should be enough.');
+const changes = [];
+gh.onChange = () => changes.push(gh.read()?.repo ?? null);
+const connected = await gh.connect('ghp_test');
+const saved = connected.saved;
+assert(saved.login === 'ada' && saved.repos.map((repo) => repo.full_name).join() === 'ada/tools,ada/monster-gate', 'Connect should keep only writable, active repositories. Got ' + saved.repos.map((repo) => repo.full_name).join());
+assert(saved.repo === 'ada/tools' && saved.branch === 'main' && changes.length > 0, 'Connecting should pick the newest repository and tell the page.');
+assert(gh.missingScopes(connected.account.scopes, 'ghp_test').length === 0, 'repo and workflow scopes should be enough.');
 assert(gh.missingScopes('repo', 'ghp_x').join() === 'workflow', 'A classic token without workflow should be flagged.');
-assert(gh.tools().length === 9 && gh.tools().every((tool) => /^github_[a-z_]+$/.test(tool.name)), 'Nine GitHub tools should be offered once connected.');
+assert(gh.tools().length === 10 && gh.tools().every((tool) => /^github_[a-z_]+$/.test(tool.name)), 'Ten GitHub tools should be offered once connected.');
 assert(/github_commit/.test(gh.note(true)) && /goliath-edit/.test(gh.note(false)), 'The note should match whether the model can use tools.');
 
 const tool = (name) => gh.tools().find((item) => item.name === name);
@@ -351,7 +368,7 @@ assert(result.isError && /folder/.test(result.text), 'A folder should not read a
 result = await gh.run(tool('github_read_file'), { path: 'logo.bin' }, undefined, { approve: allow });
 assert(result.isError && /binary/.test(result.text), 'A binary file should be refused.');
 result = await gh.run(tool('github_list_repos'), {}, undefined, { approve: allow });
-assert(/ada\/tools — main/.test(result.text) && !/bob\/lib/.test(result.text), 'Repositories should be listed. Got: ' + result.text);
+assert(/ada\/tools — main · pushed 2026-12-12 · selected/.test(result.text) && /ada\/monster-gate — main · private/.test(result.text) && !/bob\/lib/.test(result.text), 'Repositories should be listed. Got: ' + result.text);
 assert(asked.length === 0, 'Reads should never ask.');
 
 /* A bad edit is caught before the user is asked. */
@@ -441,6 +458,46 @@ result = await gh.run(tool('github_commit'), { branch: 'main', message: 'Direct'
 assert(!result.isError && asked.length === quiet && /default branch, so it is publishing/.test(result.text), 'With asking off a change should run at once.');
 gh.ask(true);
 
+/* An older save with one token is read as one account. */
+const before2 = store.get('goliath.github');
+store.set('goliath.github', JSON.stringify({ token: 'ghp_test', login: 'ada', repo: 'ada/tools', branch: 'main', repos: [{ full_name: 'ada/tools', branch: 'main' }], files: ['README.md'] }));
+const legacy = gh.read();
+assert(legacy.accounts.length === 1 && legacy.accounts[0].token === 'ghp_test' && legacy.repo === 'ada/tools' && legacy.repos[0].account === 'ada', 'A one-token save should still load.');
+store.set('goliath.github', before2);
+
+/* A second account adds its repositories; each repository uses its own account's token. */
+const second = await gh.connect('ghp_bob');
+assert(!second.replaced && second.saved.accounts.length === 2 && second.saved.logins.join() === 'ada,bob', 'A second token should add an account.');
+assert(second.saved.repo === 'ada/tools', 'Adding an account should keep the repository already chosen.');
+assert(second.saved.repos.map((repo) => repo.full_name + '@' + repo.account).join() === 'ada/tools@ada,ada/monster-gate@ada,bob/lib@bob,bob/tools@bob', 'Repositories from both accounts should be listed by account. Got ' + second.saved.repos.map((repo) => repo.full_name + '@' + repo.account).join());
+assert(gh.tokenFor('bob/lib') === 'ghp_bob' && gh.tokenFor('ada/tools') === 'ghp_test' && gh.tokenFor('someone/else') === 'ghp_test', 'Each repository should get its account\'s token.');
+assert(/accounts ada and bob are connected/.test(gh.note(true)) && /selected in chat is ada\/tools/.test(gh.note(true)), 'The model should hear about both accounts and the chosen repository.');
+let ambiguous = '';
+try { gh.repoName('tools'); } catch (error) { ambiguous = error.message; }
+assert(/More than one connected repository is called tools: ada\/tools, bob\/tools/.test(ambiguous), 'A name both accounts use should be refused. Got: ' + ambiguous);
+assert(gh.repoName('lib') === 'bob/lib' && gh.repoName('ADA/Tools') === 'ada/tools', 'Names should resolve across accounts.');
+assert(gh.match('monster gate').repo?.full_name === 'ada/monster-gate' && gh.match('Monster-Gate').repo?.full_name === 'ada/monster-gate', 'Spoken names should match.');
+assert(!gh.match('tools').repo && gh.match('tools').options.length === 2, 'An ambiguous spoken name should list the choices.');
+
+/* The select tool switches the repository the chat works in. */
+result = await gh.run(tool('github_select_repo'), { repo: 'lib' }, undefined, { approve: allow });
+assert(!result.isError && /Selected bob\/lib \(default branch trunk\)/.test(result.text), 'Selecting should succeed. Got: ' + result.text);
+assert(gh.read().repo === 'bob/lib' && gh.read().branch === 'trunk' && changes.at(-1) === 'bob/lib', 'The choice should be saved and the page told.');
+result = await gh.run(tool('github_list_files'), {}, undefined, { approve: allow });
+assert(/bob\/lib at trunk, root:\nlib\.js/.test(result.text), 'Tools should default to the selected repository with its token. Got: ' + result.text);
+result = await gh.run(tool('github_select_repo'), { repo: 'tools' }, undefined, { approve: allow });
+assert(result.isError && /could mean ada\/tools, bob\/tools/.test(result.text), 'An ambiguous choice should be sent back. Got: ' + result.text);
+result = await gh.run(tool('github_list_repos'), {}, undefined, { approve: allow });
+assert(/^ada:$/m.test(result.text) && /^bob:$/m.test(result.text) && /bob\/lib — trunk · private · pushed 2026-12-11 · selected/.test(result.text), 'Listing should group by account. Got: ' + result.text);
+
+/* Removing an account drops its token and any choice that belonged to it. */
+gh.removeAccount('bob');
+assert(gh.read().accounts.length === 1 && gh.read().repo === '' && !gh.read().repos.some((repo) => repo.account === 'bob'), 'Removing an account should drop it and clear its repository.');
+assert(/No repository is selected in chat/.test(gh.note(true)), 'With nothing chosen the model should be told to ask.');
+const again = await gh.connect('ghp_test');
+assert(again.replaced && again.saved.accounts.length === 1 && again.saved.repo === 'ada/tools', 'The same account again should replace its token and choose a repository.');
+await gh.select('ada/tools');
+
 /* A publish being followed stops when GitHub cannot be reached. */
 gh.watched.clear();
 let failing = 0;
@@ -485,12 +542,25 @@ const answer = await context.generateLocalReply(model, [{ role: 'user', content:
     return true;
   }
 });
-assert(sent[0].tools.some((item) => item.function.name === 'github_commit') && sent[0].tools.length === 9, 'The model should be offered the GitHub tools.');
+assert(sent[0].tools.some((item) => item.function.name === 'github_commit') && sent[0].tools.length === 10, 'The model should be offered the GitHub tools.');
 assert(sent[0].messages[0].role === 'system' && /github_commit/.test(sent[0].messages[0].content) && !/goliath-edit/.test(sent[0].messages[0].content), 'A tool model should get the tool guidance, not the edit block.');
 assert(approvals.length === 2 && approvals[0].view.files[0].name === 'app.js', 'Each change should be shown for approval with its diff.');
 assert(/Used \*\*GitHub › Commit\*\* · \[[0-9a-f]{7}\]/.test(answer) && /Used \*\*GitHub › Open pull request\*\* · \[#43\]/.test(answer), 'The reply should show what ran, with links. Got: ' + answer);
 assert(sent[1].messages.at(-1).role === 'tool' && /Committed/.test(sent[1].messages.at(-1).content), 'The commit result should go back to the model.');
 assert(/Opened the pull request\./.test(answer), 'The model should answer after the tools.');
+
+/* Agents: GitHub is one of the tool sources an agent can be given. */
+for (const [mode, servers, expected] of [['all', [], true], ['pick', ['github'], true], ['pick', ['other'], false], ['none', [], false]]) {
+  const bodies = [];
+  context.fetch = async (url, options) => {
+    if (String(url).startsWith('https://api.github.com')) return github(url, options);
+    bodies.push(JSON.parse(options.body));
+    return sse(['data: {"choices":[{"delta":{"content":"Done."},"finish_reason":"stop"}]}\n', 'data: [DONE]\n']);
+  };
+  await context.generateLocalReply(model, [{ role: 'user', content: 'Ship it' }], new AbortController().signal, () => {}, { agent: { name: 'Shipper', tools: mode, servers } });
+  const names = (bodies[0].tools || []).map((item) => item.function.name);
+  assert(names.includes('github_commit') === expected, 'An agent with tools ' + mode + ' ' + servers.join() + ' should ' + (expected ? '' : 'not ') + 'get GitHub. Got ' + names.join());
+}
 
 /* A phone engine cannot use tools: it gets the edit block instead. */
 context.fetch = async (url, options) => {

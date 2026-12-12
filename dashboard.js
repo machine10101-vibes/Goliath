@@ -1023,30 +1023,149 @@ function githubTarget() {
   return { repo: saved.repo, branch: saved.branch };
 }
 
+/* A repository list: one group per account, newest push first, then the list's own actions. */
+function fillRepoSelect(select, saved, { none = 'No repository', actions = false } = {}) {
+  if (!select) return;
+  select.replaceChildren();
+  if (!saved) {
+    select.append(new Option('GitHub', ''));
+    if (actions) select.append(new Option('Connect GitHub…', '__manage'));
+    select.value = '';
+    return;
+  }
+  select.append(new Option(none, ''));
+  for (const account of saved.accounts) {
+    const group = document.createElement('optgroup');
+    group.label = account.login || 'GitHub';
+    for (const repo of saved.repos) {
+      if (repo.account !== account.login) continue;
+      const [owner, name] = repo.full_name.split('/');
+      const option = new Option(owner.toLowerCase() === (account.login || '').toLowerCase() ? name : repo.full_name, repo.full_name);
+      option.title = repo.full_name + (repo.private ? ' · private' : '') + (repo.pushed ? ' · pushed ' + repo.pushed : '');
+      group.append(option);
+    }
+    if (group.children.length) select.append(group);
+  }
+  if (actions) {
+    const more = document.createElement('optgroup');
+    more.label = 'GitHub';
+    more.append(new Option('Refresh repositories', '__refresh'), new Option('Add or manage accounts…', '__manage'));
+    select.append(more);
+  }
+  select.value = saved.repo || '';
+}
+
 function paintGitHub() {
   const saved = goliathGitHub.read();
   const account = byId('github-account');
-  const select = byId('github-repo');
   const ask = byId('github-ask');
-  if (account) account.textContent = saved?.login ? saved.login + ' · Connected' : 'Not connected';
-  for (const id of ['github-repo-field', 'github-ask-field', 'github-ask-note', 'github-disconnect']) {
+  if (account) {
+    account.textContent = !saved ? 'Not connected'
+      : saved.accounts.length === 1 ? (saved.login || 'GitHub') + ' · Connected'
+        : saved.accounts.length + ' accounts connected';
+  }
+  for (const id of ['github-repo-field', 'github-ask-field', 'github-ask-note', 'github-accounts']) {
     const node = byId(id);
     if (node) node.hidden = !saved;
   }
   const steps = byId('github-steps');
   if (steps) steps.hidden = Boolean(saved);
   const connect = byId('github-connect');
-  if (connect) connect.textContent = saved ? 'Replace token' : 'Connect';
+  if (connect) connect.textContent = saved ? 'Add account' : 'Connect';
+  const tokenLabel = byId('github-token-label');
+  if (tokenLabel) tokenLabel.textContent = saved ? 'Token for another account' : 'Token';
   if (ask) ask.checked = goliathGitHub.ask();
-  if (!select) return;
-  select.replaceChildren();
-  if (!saved) return;
-  for (const repo of saved.repos) {
-    const option = new Option(repo.full_name, repo.full_name);
-    option.dataset.branch = repo.branch;
-    select.append(option);
+
+  const list = byId('github-accounts');
+  if (list) {
+    list.replaceChildren();
+    for (const item of saved?.accounts || []) {
+      const row = document.createElement('li');
+      const name = document.createElement('strong');
+      name.textContent = item.login || 'GitHub account';
+      const detail = document.createElement('span');
+      detail.textContent = item.repos.length + (item.repos.length === 1 ? ' repository' : ' repositories') + (item.scopes ? ' · classic token' : '');
+      const actions = document.createElement('div');
+      actions.className = 'mcp-actions';
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = 'Remove';
+      remove.addEventListener('click', () => {
+        goliathGitHub.removeAccount(item.login);
+        githubStatus('Removed ' + (item.login || 'that account') + '. Its token was deleted from this device.');
+      });
+      actions.append(remove);
+      row.append(name, detail, actions);
+      list.append(row);
+    }
   }
-  if (saved.repo && [...select.options].some((option) => option.value === saved.repo)) select.value = saved.repo;
+  fillRepoSelect(byId('github-repo'), saved, { none: 'None' });
+
+  const pick = byId('repo-pick');
+  const chip = byId('repo-chip');
+  fillRepoSelect(pick, saved, { actions: true });
+  if (chip) {
+    const repo = saved?.repos.find((item) => item.full_name === saved.repo);
+    chip.toggleAttribute('data-active', Boolean(repo));
+    chip.title = !saved ? 'Connect GitHub to work on your repositories'
+      : repo ? 'Goliath works in ' + repo.full_name + ' (' + repo.branch + ') unless you name another repository'
+        : 'Pick the repository Goliath works in';
+  }
+}
+
+function openGitHubSettings() {
+  byId('settings')?.showModal();
+  byId('settings-connections')?.setAttribute('open', '');
+  const section = byId('github-connection');
+  section?.setAttribute('open', '');
+  section?.scrollIntoView({ block: 'nearest' });
+  byId('github-token')?.focus({ preventScroll: true });
+}
+
+async function refreshGitHubRepos() {
+  setFeedback('running', 'Refreshing your repositories…');
+  try {
+    const { saved, failed } = await goliathGitHub.refresh();
+    const count = saved?.repos.length || 0;
+    setFeedback(failed.length ? 'error' : 'complete', failed.length
+      ? 'Could not refresh ' + failed.join(', ') + '. The other lists are up to date.'
+      : count + (count === 1 ? ' repository' : ' repositories') + ' from ' + (saved?.logins.join(', ') || 'GitHub') + '.');
+  } catch (error) {
+    setFeedback('error', error.message || 'Could not refresh the repositories.');
+  }
+}
+
+async function chooseRepo(fullName) {
+  try {
+    const repo = await goliathGitHub.select(fullName);
+    const message = repo ? 'Goliath works in ' + repo.full_name + ' unless you name another repository.' : 'No repository selected. Name one in your command when you need it.';
+    setFeedback('complete', message);
+    githubStatus(message);
+  } catch (error) {
+    setFeedback('error', error.message);
+    paintGitHub();
+  }
+}
+
+/* "use the monster gate repo", "switch to repository Goliath": picks it here, without asking the model. */
+function repoCommand(text) {
+  const words = String(text || '').trim().replace(/[.!?]+$/, '');
+  const asked = /^(?:please\s+)?(?:use|switch to|change to|select|pick|choose|work (?:in|on))\s+(?:the\s+)?(?:(?:repo|repository)\s+(.+?)|(.+?)\s+(?:repo|repository))$/i.exec(words)
+    || /^(?:switch|change|set)\s+(?:the\s+)?(?:repo|repository)\s+to\s+(?:the\s+)?(.+?)(?:\s+(?:repo|repository))?$/i.exec(words);
+  if (!asked) return null;
+  const name = (asked[1] || asked[2] || '').trim();
+  if (!goliathGitHub.connected()) return { ok: false, message: 'Connect GitHub first, in Settings under Connections › GitHub.' };
+  const found = goliathGitHub.match(name);
+  if (!found.repo) {
+    return {
+      ok: false,
+      message: found.options.length
+        ? '“' + name + '” could be ' + found.options.map((repo) => repo.full_name).join(', ') + '. Say the full name.'
+        : 'None of your connected repositories is called “' + name + '”. Pick one from the repository chip, or refresh the list there.'
+    };
+  }
+  chooseRepo(found.repo.full_name);
+  return { ok: true, message: 'Now working in ' + found.repo.full_name + ' (' + found.repo.branch + ').' };
 }
 
 /* Shows a commit's workflows on its card until they finish. */
@@ -1135,6 +1254,7 @@ async function commitGitHub(message, mode = 'pull') {
 }
 
 goliathGitHub.onActivity = (title, state) => window.goliathDisplay?.push(title, state);
+goliathGitHub.onChange = paintGitHub;
 paintGitHub();
 byId('github-connect-form')?.addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -1147,38 +1267,33 @@ byId('github-connect-form')?.addEventListener('submit', async (event) => {
   if (input) input.value = '';
   githubStatus('Checking the token…');
   try {
-    const saved = await goliathGitHub.connect(token);
-    paintGitHub();
-    const missing = goliathGitHub.missingScopes(saved.scopes, token);
-    const count = saved.repos.length;
-    githubStatus('Connected as ' + saved.login + '. Goliath can change ' + count + (count === 1 ? ' repository' : ' repositories') + '.'
-      + (missing.length ? ' This classic token lacks the ' + missing.join(' and ') + ' scope, so some changes will be refused.' : '')
-      + (goliathGitHub.ask() ? ' Each change asks you first.' : ''), missing.length > 0);
+    const { account, saved, replaced } = await goliathGitHub.connect(token);
+    const missing = goliathGitHub.missingScopes(account.scopes, token);
+    const count = account.repos.length;
+    const total = saved.repos.length;
+    githubStatus((replaced ? 'Updated the token for ' : 'Connected ') + account.login + '. It can change ' + count + (count === 1 ? ' repository' : ' repositories')
+      + (saved.accounts.length > 1 ? ' (' + total + ' across your accounts)' : '') + '. Pick one from the repository chip under the command box.'
+      + (missing.length ? ' This classic token lacks the ' + missing.join(' and ') + ' scope, so some changes will be refused.' : ''), missing.length > 0);
   } catch (error) {
     githubStatus(error.message, true);
   }
 });
-byId('github-repo')?.addEventListener('change', async () => {
-  const saved = goliathGitHub.read();
-  const select = byId('github-repo');
-  const option = select?.selectedOptions[0];
-  if (!saved || !option) return;
-  saved.repo = option.value;
-  saved.branch = option.dataset.branch || saved.branch;
-  saved.files = await goliathGitHub.rootFiles(saved.token, saved.repo, saved.branch);
-  goliathGitHub.write(saved);
-  githubStatus('Goliath works in ' + saved.repo + ' unless you name another repository.');
+byId('github-repo')?.addEventListener('change', (event) => chooseRepo(event.target.value));
+byId('repo-pick')?.addEventListener('change', (event) => {
+  const value = event.target.value;
+  if (value === '__manage' || value === '__refresh') {
+    paintGitHub();
+    if (value === '__manage') openGitHubSettings();
+    else refreshGitHubRepos();
+    return;
+  }
+  chooseRepo(value);
 });
 byId('github-ask')?.addEventListener('change', (event) => {
   goliathGitHub.ask(event.target.checked);
   githubStatus(event.target.checked
     ? 'Goliath shows each change and waits for Allow.'
     : 'Goliath now commits, opens pull requests and merges without asking. Turn this back on to review each change.');
-});
-byId('github-disconnect')?.addEventListener('click', () => {
-  goliathGitHub.write(null);
-  paintGitHub();
-  githubStatus('Disconnected. The token was removed from this device.');
 });
 
 const chat = setupChat({
@@ -1331,6 +1446,16 @@ form.addEventListener('submit', async (event) => {
     setFeedback('error', 'Enter a command.');
     promptInput.focus();
     settleVoiceTurn();
+    return;
+  }
+  const picked = repoCommand(command);
+  if (picked) {
+    promptInput.value = '';
+    sizePrompt();
+    chat.recordExchange(command, picked.message);
+    setFeedback(picked.ok ? 'complete' : 'error', picked.message);
+    if (speaker.conversation()) speaker.complete(picked.message);
+    else settleVoiceTurn();
     return;
   }
   if (!runModel()) {
@@ -1507,6 +1632,13 @@ function enableVoiceControl() {
     const intent = words.toLowerCase().replace(/[.!?]+$/, '');
     if (fromTalk && /^(?:(?:stop|end|cancel) (?:the )?(?:voice chat|talk|talking|conversation)|stop talking)$/.test(intent)) {
       return 'stop-talk';
+    }
+    if (!fromTalk) {
+      const picked = repoCommand(words);
+      if (picked) {
+        report(picked.message);
+        return 'stay';
+      }
     }
     const route = /^(?:open|show|go to) (?:the )?(overview|(?:local )?models|connectors|devices|settings|github|activity|plan|checklist)$/.exec(intent);
     if (route) {
@@ -2247,12 +2379,23 @@ function setupAgents() {
     const servers = goliathMcp.servers();
     serverBox.replaceChildren();
     serverBox.hidden = toolsSelect.value !== 'pick';
-    if (!servers.length) {
+    const github = goliathGitHub.connected();
+    if (!servers.length && !github) {
       const empty = document.createElement('p');
       empty.className = 'settings-note';
-      empty.textContent = 'No MCP servers yet. Add one under MCP servers.';
+      empty.textContent = 'No tools yet. Connect GitHub under Connections, or add an MCP server.';
       serverBox.append(empty);
       return;
+    }
+    if (github) {
+      const label = document.createElement('label');
+      label.className = 'mcp-auto';
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.value = 'github';
+      box.checked = chosen.includes('github');
+      label.append(box, ' GitHub (your repositories)');
+      serverBox.append(label);
     }
     for (const server of servers) {
       const label = document.createElement('label');
