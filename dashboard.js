@@ -443,8 +443,6 @@ const speaker = (() => {
     const spec = goliathVoices.engines[settings.engine];
     const engineNote = byId('tts-engine-note');
     if (engineNote) engineNote.textContent = spec?.note || '';
-    const eleven = byId('tts-eleven');
-    if (eleven) eleven.hidden = settings.engine !== 'elevenlabs';
     const local = byId('tts-local');
     if (local) local.hidden = settings.engine !== 'local';
     const key = byId('tts-eleven-key');
@@ -453,6 +451,27 @@ const speaker = (() => {
     if (url && document.activeElement !== url) url.value = settings.localUrl;
     const names = byId('tts-local-voices');
     if (names && document.activeElement !== names) names.value = settings.localVoices;
+    const listen = byId('listen-engine');
+    if (listen && listen.value !== settings.listen) listen.value = settings.listen;
+    const listenNote = byId('listen-engine-note');
+    if (listenNote) listenNote.textContent = goliathVoices.ears[settings.listen]?.note || '';
+    const listenLocal = byId('listen-local');
+    if (listenLocal) listenLocal.hidden = settings.listen !== 'local';
+    const listenUrl = byId('listen-url');
+    if (listenUrl && document.activeElement !== listenUrl) listenUrl.value = settings.listenUrl;
+    const listenModel = byId('listen-model');
+    if (listenModel && document.activeElement !== listenModel) listenModel.value = settings.listenModel;
+    const eleven = byId('tts-eleven');
+    if (eleven) eleven.hidden = settings.engine !== 'elevenlabs' && settings.listen !== 'elevenlabs';
+    const listenStatus = byId('listen-status');
+    if (listenStatus) {
+      const missing = settings.listen === 'openai' && !cloudKeys().openai ? 'Add an OpenAI key under Cloud models first.'
+        : settings.listen === 'gemini' && !cloudKeys().gemini ? 'Add a Gemini key under Cloud models first.'
+          : settings.listen === 'elevenlabs' && !settings.elevenKey ? 'Paste your ElevenLabs API key above first.'
+            : settings.listen !== 'device' && !(navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') ? 'This browser cannot record audio, so the built-in recognition listens instead.' : '';
+      listenStatus.textContent = missing ? missing + ' Until then the built-in recognition listens.' : '';
+      listenStatus.dataset.state = missing ? 'error' : 'idle';
+    }
     if (settings.engine === 'openai' && !cloudKeys().openai) report('Add an OpenAI key under Cloud models first. Until then the device voice speaks.', true);
     else if (settings.engine === 'gemini' && !cloudKeys().gemini) report('Add a Gemini key under Cloud models first. Until then the device voice speaks.', true);
     else if (settings.engine === 'elevenlabs' && !settings.elevenKey) report('Paste your ElevenLabs API key. Until then the device voice speaks.', true);
@@ -839,6 +858,24 @@ const speaker = (() => {
   });
   byId('tts-local-voices')?.addEventListener('change', (event) => saveSettings({ localVoices: event.target.value.trim().slice(0, 200) }));
   byId('tts-test')?.addEventListener('click', sample);
+  byId('listen-engine')?.addEventListener('change', (event) => {
+    if (goliathVoices.ears[event.target.value]) saveSettings({ listen: event.target.value });
+  });
+  byId('listen-url')?.addEventListener('change', (event) => {
+    const value = event.target.value.trim();
+    try {
+      if (value) goliathVoices.localBase(value, goliathVoices.ears.local.url);
+    } catch (error) {
+      const status = byId('listen-status');
+      if (status) {
+        status.textContent = error.message;
+        status.dataset.state = 'error';
+      }
+      return;
+    }
+    saveSettings({ listenUrl: value });
+  });
+  byId('listen-model')?.addEventListener('change', (event) => saveSettings({ listenModel: event.target.value.trim().slice(0, 120) }));
   let warmed = false;
   /* Browsers only let a page start audio after a tap, so the first tap unlocks every way Goliath speaks. */
   function warmWebSpeech() {
@@ -1484,7 +1521,10 @@ function enableVoiceControl() {
 
   const inApp = /GoliathApp/.test(navigator.userAgent || '');
   const nativeVoice = inApp && window.GoliathNative && typeof window.GoliathNative.requestMicrophone === 'function';
-  if ((typeof Recognition !== 'function' || !window.isSecureContext) && !nativeVoice) {
+  const webRecognition = typeof Recognition === 'function' && window.isSecureContext;
+  const canRecord = window.isSecureContext && Boolean(navigator.mediaDevices) && typeof navigator.mediaDevices.getUserMedia === 'function'
+    && typeof (window.AudioContext || window.webkitAudioContext) === 'function';
+  if (!webRecognition && !nativeVoice && !canRecord) {
     button.disabled = true;
     if (talkButton) talkButton.disabled = true;
     report('Voice input is unavailable in this browser. You can still type a command.');
@@ -1599,6 +1639,11 @@ function enableVoiceControl() {
 
   function stopListen() {
     if (!listener) return;
+    if (listener.recorder) {
+      listener.cancel();
+      release();
+      return;
+    }
     if (listener.native && window.GoliathNative && typeof window.GoliathNative.stopVoice === 'function') {
       window.GoliathNative.stopVoice();
     }
@@ -1759,11 +1804,159 @@ function enableVoiceControl() {
     }
   }
 
+  /* The listening engine to record for, or null to use the built-in recognizer. */
+  function recordEngine() {
+    if (!canRecord) return null;
+    const settings = goliathVoices.readSettings(window.localStorage);
+    const engine = settings.listen;
+    if (!engine || engine === 'device' || !goliathVoices.ears[engine]) return null;
+    let keys = {};
+    try {
+      const store = typeof readCloudStore === 'function' ? readCloudStore() : null;
+      keys = { openai: store?.keys?.openai || '', gemini: store?.keys?.gemini || '' };
+    } catch { /* No cloud keys. */ }
+    if (engine === 'openai' && !keys.openai) return null;
+    if (engine === 'gemini' && !keys.gemini) return null;
+    if (engine === 'elevenlabs' && !settings.elevenKey) return null;
+    return { engine, settings, keys };
+  }
+
+  /* Records with the microphone, ends the turn when the speaker goes quiet, then asks the chosen engine for the words. */
+  async function beginRecorder(conversation, choice) {
+    const mine = {
+      recorder: true, conversation, timeout: undefined, received: false, heard: false, transcribing: false,
+      cancel() {},
+      finish() {
+        mine.cancel();
+        release();
+        report('Listening canceled.');
+      }
+    };
+    listener = mine;
+    const target = conversation && talkButton ? talkButton : button;
+    target.setAttribute('data-listening', '');
+    if (!conversation) label.textContent = 'Stop listening';
+    report(conversation ? 'Listening… tap Talk to stop.' : 'Starting microphone…', 'listening');
+    const engineLabel = goliathVoices.ears[choice.engine].label;
+    let stream = null;
+    let context = null;
+    let processor = null;
+    let closed = false;
+    const aborter = new AbortController();
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      try { processor?.disconnect(); } catch { /* Already disconnected. */ }
+      if (processor) processor.onaudioprocess = null;
+      for (const track of stream?.getTracks?.() || []) track.stop();
+      context?.close?.().catch?.(() => {});
+    };
+    mine.cancel = () => {
+      close();
+      aborter.abort();
+    };
+    const fail = (message, hard) => {
+      if (listener === mine) release();
+      if (conversation && talking && !hard) {
+        report(message, 'error');
+        scheduleListen();
+      } else if (conversation && talking) endTalk(message);
+      else report(message, 'error');
+    };
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    } catch (error) {
+      if (listener !== mine) return;
+      const denied = error?.name === 'NotAllowedError' || error?.name === 'SecurityError';
+      fail(denied ? errors['not-allowed'] : errors['audio-capture'], true);
+      return;
+    }
+    if (listener !== mine) {
+      for (const track of stream.getTracks()) track.stop();
+      return;
+    }
+    let gate;
+    try {
+      const Context = window.AudioContext || window.webkitAudioContext;
+      context = new Context();
+      if (context.state === 'suspended') await context.resume().catch(() => {});
+      const source = context.createMediaStreamSource(stream);
+      processor = context.createScriptProcessor(4096, 1, 1);
+      gate = goliathVoices.speechGate(context.sampleRate, {
+        endSilence: conversation ? 900 : 1300,
+        waitLimit: conversation ? 20000 : 15000
+      });
+      source.connect(processor);
+      processor.connect(context.destination);
+    } catch {
+      close();
+      fail('The microphone could not start. You can still type a command.', true);
+      return;
+    }
+    report(conversation ? 'Listening… tap Talk to stop.' : 'Listening… tap Stop when you’re done.', 'listening');
+    let lastPulse = 0;
+    const transcribe = async () => {
+      if (mine.transcribing) return;
+      mine.transcribing = true;
+      close();
+      if (listener !== mine) return;
+      label.textContent = 'Voice';
+      report('Understanding…', 'listening');
+      let words = '';
+      try {
+        words = await goliathVoices.transcribe(choice.engine, gate.wav(16000), choice.settings, choice.keys, aborter.signal);
+      } catch (error) {
+        if (aborter.signal.aborted || listener !== mine) return;
+        fail(error?.message || engineLabel + ' could not transcribe that.', false);
+        return;
+      }
+      if (listener !== mine) return;
+      mine.received = true;
+      release();
+      finishUtterance(words, conversation);
+    };
+    mine.finish = () => {
+      if (mine.transcribing) return;
+      if (gate.heard) transcribe();
+      else {
+        mine.cancel();
+        release();
+        report('Listening canceled.');
+      }
+    };
+    processor.onaudioprocess = (event) => {
+      if (closed || listener !== mine) return;
+      const samples = event.inputBuffer.getChannelData(0);
+      const state = gate.push(samples);
+      mine.heard = gate.heard;
+      const now = performance.now();
+      if (now - lastPulse > 90) {
+        lastPulse = now;
+        const level = gate.level(samples);
+        if (level > 0.02) window.goliathDisplay?.pulse(Math.min(0.4, level * 2));
+      }
+      if (state === 'done') transcribe();
+      else if (state === 'timeout') {
+        close();
+        release();
+        if (conversation && talking) scheduleListen();
+        else report('No speech detected. Tap Voice and try again.');
+      }
+    };
+  }
+
   function beginListen(conversation) {
     if (listener || activeRun || connecting) return;
     if (conversation && (!talking || byId('settings')?.open)) return;
-    if (nativeVoice) beginNative(conversation);
-    else beginWeb(conversation);
+    const choice = recordEngine();
+    if (choice) beginRecorder(conversation, choice);
+    else if (nativeVoice) beginNative(conversation);
+    else if (webRecognition) beginWeb(conversation);
+    else {
+      const message = 'This browser has no built-in speech recognition. Choose a listening engine under Settings → Voice.';
+      if (conversation && talking) endTalk(message);
+      else report(message, 'error');
+    }
   }
 
   window.goliathVoicePermission = (granted) => {
@@ -1806,6 +1999,10 @@ function enableVoiceControl() {
   button.addEventListener('click', () => {
     if (talking || button.disabled) return;
     if (listener) {
+      if (listener.recorder) {
+        listener.finish();
+        return;
+      }
       stopListen();
       report('Listening canceled.');
       return;

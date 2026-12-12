@@ -645,7 +645,7 @@ const goliathVoices = {
   },
 
   defaults() {
-    return { engine: 'device', elevenKey: '', localUrl: '', localVoices: '' };
+    return { engine: 'device', elevenKey: '', localUrl: '', localVoices: '', listen: 'device', listenUrl: '', listenModel: '' };
   },
 
   readSettings(storage) {
@@ -654,7 +654,8 @@ const goliathVoices = {
       const raw = JSON.parse(storage?.getItem(goliathVoices.storageKey) || 'null');
       if (raw && typeof raw === 'object') {
         if (typeof raw.engine === 'string' && goliathVoices.engines[raw.engine]) settings.engine = raw.engine;
-        for (const key of ['elevenKey', 'localUrl', 'localVoices']) {
+        if (typeof raw.listen === 'string' && goliathVoices.ears[raw.listen]) settings.listen = raw.listen;
+        for (const key of ['elevenKey', 'localUrl', 'localVoices', 'listenUrl', 'listenModel']) {
           if (typeof raw[key] === 'string') settings[key] = raw[key].trim().slice(0, 512);
         }
       }
@@ -681,18 +682,213 @@ const goliathVoices = {
     return preset;
   },
 
-  localBase(address) {
-    const raw = String(address || '').trim() || goliathVoices.engines.local.url;
+  localBase(address, fallback) {
+    const raw = String(address || '').trim() || fallback || goliathVoices.engines.local.url;
     const url = new URL(raw);
     const ipv4 = /^\d{1,3}(?:\.\d{1,3}){3}$/.test(url.hostname);
     const ip = url.hostname.split('.').map(Number);
     const loopback = url.hostname === 'localhost' || url.hostname === '[::1]' || (ipv4 && ip[0] === 127);
     const privateNetwork = ipv4 && (ip[0] === 10 || (ip[0] === 172 && ip[1] >= 16 && ip[1] <= 31) || (ip[0] === 192 && ip[1] === 168));
     if ((!loopback && !privateNetwork) || !['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
-      throw new Error('Use a local voice server address such as http://localhost:8880/v1.');
+      throw new Error('Use a local server address such as ' + (fallback || goliathVoices.engines.local.url) + '.');
     }
     const path = url.pathname.replace(/\/+$/, '');
     return { base: url.origin + (/\/v1$/.test(path) ? path : path + '/v1'), addressSpace: loopback ? 'loopback' : 'local' };
+  },
+
+  /* Engines that listen: each turns a recorded WAV into text. "device" is the browser's or phone's own recognizer. */
+  ears: {
+    device: { label: 'This device', note: 'Free. Uses the browser’s or phone’s built-in recognition.' },
+    openai: { label: 'OpenAI', note: 'Uses your OpenAI key from Cloud models. Very accurate, handles accents and noise well.', models: ['gpt-transcribe', 'gpt-4o-mini-transcribe'] },
+    elevenlabs: { label: 'ElevenLabs Scribe', note: 'Uses the ElevenLabs key above. Very accurate.', models: ['scribe_v2', 'scribe_v1'] },
+    gemini: { label: 'Google Gemini', note: 'Uses your Gemini key from Cloud models.', model: 'gemini-3.8-flash' },
+    local: { label: 'Local Whisper server', note: 'Free and private. Runs Whisper on your own computer.', url: 'http://localhost:8000/v1', model: 'Systran/faster-whisper-small' }
+  },
+
+  /* Words that steer recognition toward this app's vocabulary. */
+  hint: 'Goliath, an AI command center. Commands like run, stop, new thread, open settings, open models.',
+
+  /* Builds the transcription requests for one recording, best first. */
+  hearRequests(engine, wav, settings, keys) {
+    const file = () => new Blob([wav], { type: 'audio/wav' });
+    if (engine === 'openai') {
+      if (!keys?.openai) throw new Error('Add an OpenAI key under Cloud models to use OpenAI listening.');
+      return goliathVoices.ears.openai.models.map((model) => {
+        const form = new FormData();
+        form.append('file', file(), 'speech.wav');
+        form.append('model', model);
+        form.append('prompt', goliathVoices.hint);
+        return { url: 'https://api.openai.com/v1/audio/transcriptions', init: { method: 'POST', headers: { Authorization: 'Bearer ' + keys.openai }, body: form }, kind: 'text-json', model };
+      });
+    }
+    if (engine === 'elevenlabs') {
+      if (!settings?.elevenKey) throw new Error('Add your ElevenLabs API key under Voice to use Scribe.');
+      return goliathVoices.ears.elevenlabs.models.map((model) => {
+        const form = new FormData();
+        form.append('file', file(), 'speech.wav');
+        form.append('model_id', model);
+        form.append('tag_audio_events', 'false');
+        return { url: 'https://api.elevenlabs.io/v1/speech-to-text', init: { method: 'POST', headers: { 'xi-api-key': settings.elevenKey }, body: form }, kind: 'text-json', model };
+      });
+    }
+    if (engine === 'gemini') {
+      if (!keys?.gemini) throw new Error('Add a Gemini key under Cloud models to use Gemini listening.');
+      let binary = '';
+      for (let i = 0; i < wav.length; i += 0x8000) binary += String.fromCharCode.apply(null, wav.subarray(i, i + 0x8000));
+      const body = {
+        contents: [{ role: 'user', parts: [
+          { text: 'Transcribe the speech in this audio exactly as spoken. Reply with only the words, no labels, quotes or notes. If nobody speaks, reply with nothing. Context: ' + goliathVoices.hint },
+          { inline_data: { mime_type: 'audio/wav', data: btoa(binary) } }
+        ] }],
+        generationConfig: { temperature: 0 }
+      };
+      return [{
+        url: 'https://generativelanguage.googleapis.com/v1beta/models/' + goliathVoices.ears.gemini.model + ':generateContent',
+        init: { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': keys.gemini }, body: JSON.stringify(body) },
+        kind: 'gemini-text'
+      }];
+    }
+    if (engine === 'local') {
+      const spec = goliathVoices.ears.local;
+      const local = goliathVoices.localBase(settings?.listenUrl, spec.url);
+      const form = new FormData();
+      form.append('file', file(), 'speech.wav');
+      form.append('model', settings?.listenModel || spec.model);
+      form.append('response_format', 'json');
+      return [{ url: local.base + '/audio/transcriptions', init: { method: 'POST', body: form, targetAddressSpace: local.addressSpace }, kind: 'text-json', local: true }];
+    }
+    throw new Error('This listening engine does not transcribe recordings.');
+  },
+
+  /* Whisper-style models sometimes invent a phrase for near-silence; treat those as nothing heard. */
+  cleanTranscript(text) {
+    const words = String(text || '').replace(/\s+/g, ' ').trim().replace(/^["“]|["”]$/g, '');
+    if (/^(?:\.+|thanks for watching[.!]?|\[[^\]]*\]|\([^)]*\))$/i.test(words)) return '';
+    return words;
+  },
+
+  /* Sends one recording to a listening engine and returns the words, trying fallbacks on malformed-request answers. */
+  async transcribe(engine, wav, settings, keys, signal, fetcher = fetch) {
+    const label = goliathVoices.ears[engine]?.label || 'Listening';
+    const attempts = goliathVoices.hearRequests(engine, wav, settings, keys);
+    let failure = null;
+    for (const attempt of attempts) {
+      const init = { ...attempt.init, signal, mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' };
+      let response;
+      try {
+        response = await fetcher(attempt.url, init);
+      } catch (error) {
+        if (signal?.aborted) throw signal.reason ?? error;
+        if (attempt.local && init.targetAddressSpace) {
+          delete init.targetAddressSpace;
+          try {
+            response = await fetcher(attempt.url, init);
+          } catch {
+            throw new Error('Could not reach the local Whisper server. Check that it is running and allows this page (CORS).');
+          }
+        } else {
+          throw new Error(attempt.local ? 'Could not reach the local Whisper server.' : 'Could not reach ' + label + '. Check the internet connection.');
+        }
+      }
+      if (response.ok) {
+        const data = await response.json();
+        if (attempt.kind === 'gemini-text') {
+          const parts = data?.candidates?.[0]?.content?.parts || [];
+          return goliathVoices.cleanTranscript(parts.map((part) => part?.text || '').join(' '));
+        }
+        return goliathVoices.cleanTranscript(typeof data?.text === 'string' ? data.text : '');
+      }
+      failure = await goliathVoices.errorText(response, label);
+      if (![400, 404, 422].includes(response.status)) break;
+    }
+    throw new Error((failure || label + ' failed.').replace(' voice failed', ' failed'));
+  },
+
+  /* Decides when someone has started and finished speaking, from microphone levels, and keeps the audio. */
+  speechGate(rate, { endSilence = 900, waitLimit = 15000, maxLength = 30000 } = {}) {
+    const chunks = [];
+    let total = 0;
+    let floor = 0.004;
+    let heard = 0;
+    let quiet = 0;
+    let started = -1;
+    let elapsed = 0;
+    let state = 'waiting';
+    const preroll = rate * 0.4;
+    return {
+      get state() { return state; },
+      get heard() { return started >= 0; },
+      push(samples) {
+        if (state === 'done' || state === 'timeout') return state;
+        const copy = Float32Array.from(samples);
+        chunks.push(copy);
+        total += copy.length;
+        let sum = 0;
+        for (const value of copy) sum += value * value;
+        const level = Math.sqrt(sum / Math.max(1, copy.length));
+        const ms = (copy.length / rate) * 1000;
+        elapsed += ms;
+        const threshold = Math.max(0.012, floor * 3);
+        if (state === 'waiting') {
+          if (level > threshold) heard += ms;
+          else {
+            heard = Math.max(0, heard - ms / 2);
+            floor = floor * 0.9 + level * 0.1;
+          }
+          if (heard >= 120) {
+            state = 'speaking';
+            started = Math.max(0, total - copy.length - heard / 1000 * rate - preroll);
+          } else if (elapsed >= waitLimit) {
+            state = 'timeout';
+          } else {
+            /* Only the last moment before speech is kept. */
+            let kept = 0;
+            for (let i = chunks.length - 1; i >= 0; i -= 1) {
+              kept += chunks[i].length;
+              if (kept > preroll + rate) {
+                const drop = chunks.splice(0, i);
+                for (const chunk of drop) total -= chunk.length;
+                break;
+              }
+            }
+          }
+          return state;
+        }
+        if (level < threshold * 0.7) quiet += ms;
+        else quiet = 0;
+        if (quiet >= endSilence || (total - started) / rate * 1000 >= maxLength) state = 'done';
+        return state;
+      },
+      level(samples) {
+        let sum = 0;
+        for (const value of samples) sum += value * value;
+        return Math.sqrt(sum / Math.max(1, samples.length));
+      },
+      /* The speech as 16 kHz mono 16-bit WAV, which every engine accepts. */
+      wav(target = 16000) {
+        const all = new Float32Array(total);
+        let at = 0;
+        for (const chunk of chunks) {
+          all.set(chunk, at);
+          at += chunk.length;
+        }
+        const from = Math.max(0, Math.floor(started));
+        const source = all.subarray(from);
+        const step = rate / target;
+        const count = Math.floor(source.length / step);
+        const pcm = new Uint8Array(count * 2);
+        const view = new DataView(pcm.buffer);
+        for (let i = 0; i < count; i += 1) {
+          const start = Math.floor(i * step);
+          const end = Math.max(start + 1, Math.floor((i + 1) * step));
+          let sum = 0;
+          for (let j = start; j < end && j < source.length; j += 1) sum += source[j];
+          const value = Math.max(-1, Math.min(1, sum / (end - start)));
+          view.setInt16(i * 2, value < 0 ? value * 0x8000 : value * 0x7fff, true);
+        }
+        return goliathVoices.wav(pcm, target);
+      }
+    };
   },
 
   /* Builds the HTTP requests for one clip, best first. Later entries are fallbacks for older APIs. */

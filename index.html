@@ -19,14 +19,14 @@
 </script>
 <base href="./">
 <link rel="icon" href="logo.png" type="image/png">
-<link rel="stylesheet" href="style.css?v=20261212x">
+<link rel="stylesheet" href="style.css?v=20261212y">
 <script src="records.js?v=20261211x" defer></script>
-<script src="adapter.js?v=20261212v" defer></script>
+<script src="adapter.js?v=20261212w" defer></script>
 <script src="local-models.js?v=20261212u" defer></script>
 <script src="devices.js?v=20261211p" defer></script>
 <script src="chat.js?v=20261212w" defer></script>
 <script src="command-display.js?v=20261212w" defer></script>
-<script src="dashboard.js?v=20261212x" defer></script>
+<script src="dashboard.js?v=20261212y" defer></script>
 </head>
 <body>
 <a class="skip" href="#prompt">Skip to command box</a>
@@ -269,6 +269,28 @@
           </div>
           <button type="button" id="tts-test">Play a sample</button>
           <p class="settings-note" id="tts-status" role="status"></p>
+        </div>
+        <div id="listen-options">
+          <label>Listening engine
+            <select id="listen-engine">
+              <option value="device">This device (built-in recognition)</option>
+              <option value="openai">OpenAI (your OpenAI key)</option>
+              <option value="elevenlabs">ElevenLabs Scribe (your ElevenLabs key)</option>
+              <option value="gemini">Google Gemini (your Gemini key)</option>
+              <option value="local">Local Whisper server</option>
+            </select>
+          </label>
+          <p class="settings-note" id="listen-engine-note"></p>
+          <div id="listen-local" hidden>
+            <label>Whisper server address
+              <input id="listen-url" type="url" autocomplete="off" maxlength="200" spellcheck="false" placeholder="http://localhost:8000/v1">
+            </label>
+            <label>Model
+              <input id="listen-model" type="text" autocomplete="off" maxlength="120" spellcheck="false" placeholder="Systran/faster-whisper-small">
+            </label>
+            <p class="settings-note">Any OpenAI-compatible transcription server works. For Speaches run: <code>docker run -p 8000:8000 ghcr.io/speaches-ai/speaches:latest-cpu</code></p>
+          </div>
+          <p class="settings-note" id="listen-status" role="status"></p>
         </div>
         <button type="button" id="settings-speak" aria-pressed="false"><span id="settings-speak-label">Speak replies · off</span></button>
         <p class="settings-note">Talk, beside the command box, stays on. Goliath listens, answers in the voice above, then listens again.</p>

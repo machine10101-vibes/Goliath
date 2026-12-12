@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-const context = { URL, Blob, atob, btoa, TextEncoder, DataView, Uint8Array, navigator: { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Chrome)' }, location: { origin: 'https://machine10101-vibes.github.io' } };
+const context = { URL, Blob, FormData, atob, btoa, TextEncoder, DataView, Uint8Array, navigator: { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Chrome)' }, location: { origin: 'https://machine10101-vibes.github.io' } };
 vm.runInNewContext(readFileSync('adapter.js', 'utf8') + '\nthis.goliathVoices = goliathVoices;', context);
 const { goliathVoices } = context;
 
@@ -109,5 +109,59 @@ assert(/Ava/.test(goliathVoices.bestDeviceVoice(voices, 'bright').name), 'Bright
 assert(goliathVoices.bestDeviceVoice([{ name: 'Thomas', lang: 'fr-FR' }], 'steady') === null, 'Non-English voices must not be chosen.');
 const apple = [{ name: 'Samantha', lang: 'en-US' }, { name: 'Ava (Premium)', lang: 'en-US' }, { name: 'Zarvox', lang: 'en-US' }];
 assert(goliathVoices.bestDeviceVoice(apple, 'bright').name === 'Ava (Premium)', 'Premium voices must win on Apple devices.');
+
+/* Listening engines: request shapes, parsing and fallbacks. */
+const listenDefaults = goliathVoices.readSettings(storage);
+assert(listenDefaults.listen === 'device', 'Built-in recognition must be the default listening engine.');
+memory.set(goliathVoices.storageKey, JSON.stringify({ listen: 'local', listenUrl: 'http://localhost:9000/v1', listenModel: 'tiny.en' }));
+const listenSaved = goliathVoices.readSettings(storage);
+assert(listenSaved.listen === 'local' && listenSaved.listenUrl === 'http://localhost:9000/v1' && listenSaved.listenModel === 'tiny.en', 'Listening settings must round-trip.');
+const clipWav = goliathVoices.wav(new Uint8Array(3200), 16000);
+const heardOpenai = goliathVoices.hearRequests('openai', clipWav, base, { openai: 'sk-o' });
+assert(heardOpenai.length === 2 && heardOpenai[0].url === 'https://api.openai.com/v1/audio/transcriptions', 'OpenAI transcription URL is wrong.');
+assert(heardOpenai[0].init.body.get('model') === 'gpt-transcribe' && heardOpenai[1].init.body.get('model') === 'gpt-4o-mini-transcribe', 'OpenAI transcription models are in the wrong order.');
+assert(heardOpenai[0].init.body.get('file').type === 'audio/wav' && /Goliath/.test(heardOpenai[0].init.body.get('prompt')), 'OpenAI must get a WAV and a vocabulary hint.');
+assert(!('Content-Type' in heardOpenai[0].init.headers), 'Multipart requests must let the browser set the boundary.');
+const heardEleven = goliathVoices.hearRequests('elevenlabs', clipWav, { elevenKey: 'xi' }, {});
+assert(heardEleven[0].url === 'https://api.elevenlabs.io/v1/speech-to-text' && heardEleven[0].init.body.get('model_id') === 'scribe_v2' && heardEleven[0].init.headers['xi-api-key'] === 'xi', 'Scribe request is wrong.');
+const heardGemini = goliathVoices.hearRequests('gemini', clipWav, base, { gemini: 'g' })[0];
+const heardGeminiBody = JSON.parse(heardGemini.init.body);
+assert(heardGemini.url.endsWith('/models/gemini-3.8-flash:generateContent') && heardGeminiBody.contents[0].parts[1].inline_data.mime_type === 'audio/wav', 'Gemini transcription request is wrong.');
+assert(atob(heardGeminiBody.contents[0].parts[1].inline_data.data).length === clipWav.length, 'Gemini must get the whole recording.');
+const heardLocal = goliathVoices.hearRequests('local', clipWav, listenSaved, {})[0];
+assert(heardLocal.url === 'http://localhost:9000/v1/audio/transcriptions' && heardLocal.init.body.get('model') === 'tiny.en', 'Local Whisper request is wrong.');
+assert(goliathVoices.hearRequests('local', clipWav, base, {})[0].url === 'http://localhost:8000/v1/audio/transcriptions', 'Local Whisper must default to port 8000.');
+threw = false;
+try { goliathVoices.hearRequests('openai', clipWav, base, {}); } catch { threw = true; }
+assert(threw, 'OpenAI listening without a key must refuse.');
+
+const tried = [];
+const said = await goliathVoices.transcribe('openai', clipWav, base, { openai: 'k' }, undefined, async (url, init) => {
+  tried.push(init.body.get('model'));
+  if (tried.length === 1) return new Response('{"error":{"message":"model_not_found"}}', { status: 404 });
+  return new Response('{"text":"  Run   the tests. "}', { status: 200 });
+});
+assert(said === 'Run the tests.' && tried.join() === 'gpt-transcribe,gpt-4o-mini-transcribe', 'OpenAI transcription must fall back and tidy the text.');
+const geminiSaid = await goliathVoices.transcribe('gemini', clipWav, base, { gemini: 'g' }, undefined, async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Open settings\n' }] } }] }), { status: 200 }));
+assert(geminiSaid === 'Open settings', 'Gemini transcript must be read from the parts.');
+assert(goliathVoices.cleanTranscript('Thanks for watching!') === '' && goliathVoices.cleanTranscript('[silence]') === '' && goliathVoices.cleanTranscript('Thank you.') === 'Thank you.', 'Transcript cleanup is wrong.');
+
+/* The speech gate: waits through quiet, starts on a voice, ends after a pause, and keeps a little audio before the first word. */
+const rate = 48000;
+const block = (amp) => Float32Array.from({ length: 4096 }, (_, i) => amp * Math.sin(i / 5));
+const gate = goliathVoices.speechGate(rate, { endSilence: 900, waitLimit: 15000 });
+for (let i = 0; i < 30; i += 1) assert(gate.push(block(0.002)) === 'waiting', 'Quiet must not count as speech.');
+let state = '';
+for (let i = 0; i < 15; i += 1) state = gate.push(block(0.2));
+assert(state === 'speaking' && gate.heard, 'A voice must start the turn.');
+for (let i = 0; i < 12 && state !== 'done'; i += 1) state = gate.push(block(0.001));
+assert(state === 'done', 'A pause must end the turn.');
+const out = gate.wav(16000);
+const seconds = (out.length - 44) / 2 / 16000;
+assert(seconds > 1.2 && seconds < 3.5, 'The recording must hold the speech plus a short lead-in, got ' + seconds + ' s.');
+const idle = goliathVoices.speechGate(rate, { waitLimit: 2000 });
+let idleState = '';
+for (let i = 0; i < 40 && idleState !== 'timeout'; i += 1) idleState = idle.push(block(0.001));
+assert(idleState === 'timeout' && !idle.heard, 'Silence must time out.');
 
 console.log('Voice checks passed.');
