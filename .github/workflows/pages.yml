@@ -5,7 +5,7 @@ on:
     branches: [main]
   workflow_dispatch:
   workflow_run:
-    workflows: ["Android"]
+    workflows: ["Android", "Windows"]
     types: [completed]
 
 permissions:
@@ -51,6 +51,17 @@ jobs:
           cp /tmp/version.json _site/version.json
           test -s _site/goliath.apk
           test -s _site/version.json
+
+      - name: Include the Windows version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Settings shows this beside the .exe download. Missing until the first Windows release.
+          if gh release download windows --repo "${{ github.repository }}" --pattern windows.json --dir _site --clobber; then
+            cat _site/windows.json
+          else
+            echo "No Windows release yet."
+          fi
 
       - name: Require GitHub Pages
         env:

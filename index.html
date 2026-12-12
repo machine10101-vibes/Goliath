@@ -19,7 +19,7 @@
 </script>
 <base href="./">
 <link rel="icon" href="logo.png" type="image/png">
-<link rel="stylesheet" href="style.css?v=20261212aj">
+<link rel="stylesheet" href="style.css?v=20261212ak">
 <script src="records.js?v=20261212aj" defer></script>
 <script src="adapter.js?v=20261212ah" defer></script>
 <script src="github-repositories.js?v=20261212aj" defer></script>
@@ -27,7 +27,7 @@
 <script src="devices.js?v=20261211p" defer></script>
 <script src="chat.js?v=20261212aj" defer></script>
 <script src="command-display.js?v=20261212w" defer></script>
-<script src="dashboard.js?v=20261212aj" defer></script>
+<script src="dashboard.js?v=20261212ak" defer></script>
 </head>
 <body>
 <a class="skip" href="#prompt">Skip to command box</a>
@@ -36,7 +36,6 @@
     <a class="brand" href="./" aria-label="Goliath command center"><img src="logo.png" width="32" height="32" alt=""><span>GOLIATH<small>COMMAND CENTER</small></span></a>
     <div class="session">
       <button type="button" class="checklist-link" id="open-settings">Settings</button>
-      <a class="checklist-link" id="download-apk" href="https://github.com/machine10101-vibes/Goliath/releases/download/android/goliath.apk">Download APK</a>
     </div>
   </div>
 </header>
@@ -426,6 +425,21 @@
         </form>
         <p class="settings-note" id="mcp-status" role="status"></p>
       </details>
+      <section id="settings-apps" class="apps">
+        <h3>Apps</h3>
+        <p class="settings-note" id="apps-current">Install Goliath on your computer or phone. Both apps keep their interface up to date from this site, and install new versions of themselves.</p>
+        <ul class="app-list">
+          <li data-app="windows">
+            <span class="app-copy"><strong>Windows</strong><small id="app-windows-version">Windows 10 or 11, 64-bit</small></span>
+            <a class="app-get" id="download-exe" href="https://github.com/machine10101-vibes/Goliath/releases/download/windows/Goliath-Setup.exe" download>Download .exe</a>
+          </li>
+          <li data-app="android">
+            <span class="app-copy"><strong>Android</strong><small id="app-android-version">Runs models on the phone</small></span>
+            <a class="app-get" id="download-apk" href="https://github.com/machine10101-vibes/Goliath/releases/download/android/goliath.apk" download>Download .apk</a>
+          </li>
+        </ul>
+        <p class="settings-note">Windows may say it protected your PC the first time, because the app is not code-signed. Choose More info, then Run anyway.</p>
+      </section>
     </div>
   </dialog>
 </main>

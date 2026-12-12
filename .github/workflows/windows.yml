@@ -1,0 +1,89 @@
+name: Windows
+
+on:
+  pull_request:
+    paths:
+      - "desktop/**"
+      - ".github/workflows/windows.yml"
+  push:
+    branches: [main]
+    paths:
+      - "desktop/**"
+      - ".github/workflows/windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  exe:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Stamp the version
+        working-directory: desktop
+        # major.minor come from package.json; each build gets the next patch number,
+        # so every change on main is a newer version that installed apps pick up.
+        run: |
+          base=$(node -p "require('./package.json').version.split('.').slice(0, 2).join('.')")
+          npm version "$base.${{ github.run_number }}" --no-git-tag-version --allow-same-version
+          node -p "require('./package.json').version" > ../desktop-version.txt
+          echo "Building Goliath $(cat ../desktop-version.txt)"
+
+      - name: Install
+        working-directory: desktop
+        run: npm ci
+
+      - name: Build the installer
+        working-directory: desktop
+        run: npm run dist
+
+      - name: Check the build
+        working-directory: desktop
+        run: |
+          ls -l dist
+          test -s dist/Goliath-Setup.exe
+          test -s dist/latest.yml
+          grep -q "version: $(cat ../desktop-version.txt)" dist/latest.yml
+
+      - name: Keep the installer with this run
+        uses: actions/upload-artifact@v4
+        with:
+          name: Goliath-Setup
+          path: |
+            desktop/dist/Goliath-Setup.exe
+            desktop/dist/latest.yml
+          retention-days: 14
+
+      - name: Publish the self-update release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: desktop/dist
+        run: |
+          printf '{"version": "%s"}\n' "$(cat ../../desktop-version.txt)" > windows.json
+          repo="${{ github.repository }}"
+          if ! gh release view windows --repo "$repo" >/dev/null 2>&1; then
+            gh release create windows --repo "$repo" --target main --latest=false \
+              --title "Goliath for Windows" \
+              --notes "Download Goliath-Setup.exe and run it. The app installs updates from this release by itself and refreshes its interface from the published site."
+          fi
+          # The installer first, then latest.yml, so running apps never see a version
+          # whose installer is not there yet.
+          gh release upload windows Goliath-Setup.exe Goliath-Setup.exe.blockmap windows.json --clobber --repo "$repo"
+          gh release upload windows latest.yml --clobber --repo "$repo"

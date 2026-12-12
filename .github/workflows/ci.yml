@@ -32,6 +32,11 @@ jobs:
           node --check scripts/check-github.mjs
           node --check scripts/check-desktop-models.mjs
           node --check scripts/check-agents.mjs
+          node --check desktop/main.js
+          node --check desktop/preload.js
+          node --check desktop/site.js
+          node --check desktop/seed.mjs
+          node --check scripts/check-desktop-app.mjs
           node scripts/check-progress.mjs
           node scripts/check-adapter.mjs
           node scripts/check-voices.mjs
@@ -42,3 +47,4 @@ jobs:
           node scripts/check-github.mjs
           node scripts/check-desktop-models.mjs
           node scripts/check-agents.mjs
+          node scripts/check-desktop-app.mjs

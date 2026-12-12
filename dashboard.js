@@ -1,10 +1,8 @@
 const byId = (id) => document.getElementById(id);
 const clockFormat = new Intl.DateTimeFormat('en-GB', { timeStyle: 'medium', timeZone: 'UTC' });
 const timestamp = (date) => clockFormat.format(date) + ' UTC';
-const downloadApk = byId('download-apk');
 const goliathAppShell = /GoliathApp/.test(navigator.userAgent);
-/* The APK is only useful from an Android browser; the app itself and other devices do not need the link. */
-if (downloadApk && (goliathAppShell || !/Android/i.test(navigator.userAgent))) downloadApk.hidden = true;
+const goliathDesktopShell = /GoliathDesktop\//.test(navigator.userAgent);
 
 function installedAppVersion() {
   const match = /GoliathApp\/(\d+)/.exec(navigator.userAgent || '');
@@ -41,6 +39,41 @@ async function showAppUpdate() {
 }
 
 showAppUpdate();
+
+/* Settings → Apps: the Windows and Android downloads, with the published versions and the one in use. */
+async function showAppDownloads() {
+  const versionOf = async (name) => {
+    try {
+      const response = await fetch('https://machine10101-vibes.github.io/Goliath/' + name, { cache: 'no-store' });
+      return response.ok ? await response.json() : null;
+    } catch {
+      return null;
+    }
+  };
+  const mark = (app, text) => {
+    const row = document.querySelector('.app-list [data-app="' + app + '"]');
+    if (!row) return;
+    row.dataset.current = 'true';
+    const note = byId('apps-current');
+    if (note) note.textContent = text;
+  };
+  if (goliathDesktopShell) {
+    const version = window.goliathDesktop?.version || (/GoliathDesktop\/([\d.]+)/.exec(navigator.userAgent) || [])[1] || '';
+    mark('windows', 'You are using Goliath for Windows' + (version ? ' ' + version : '') + '. It checks for a new version when it starts and every few hours, then asks to restart. The interface updates from this site on its own.');
+  } else if (goliathAppShell) {
+    /* The Android app hands every download to its APK installer, so the Windows row stays out of it. */
+    const windowsRow = document.querySelector('.app-list [data-app="windows"]');
+    if (windowsRow) windowsRow.hidden = true;
+    mark('android', 'You are using Goliath for Android. The interface updates from this site on its own, and the app tells you when a new version is ready.');
+  }
+  const [windows, android] = await Promise.all([versionOf('windows.json'), versionOf('version.json')]);
+  const windowsLabel = byId('app-windows-version');
+  if (windowsLabel && windows?.version) windowsLabel.textContent = 'Version ' + windows.version + ' · Windows 10 or 11, 64-bit';
+  const androidLabel = byId('app-android-version');
+  if (androidLabel && android?.versionName) androidLabel.textContent = 'Version ' + android.versionName + ' · runs models on the phone';
+}
+
+showAppDownloads();
 const stored = readRecords();
 const activity = stored.activity;
 let completed = stored.completed;

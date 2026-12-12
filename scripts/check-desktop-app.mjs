@@ -1,0 +1,89 @@
+// Checks how the Windows app serves the dashboard: newest from the site, saved copy offline, built-in copy last.
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const require = createRequire(import.meta.url);
+const { createSiteHandler, relativePath, typeOf } = require('../desktop/site.js');
+
+assert.equal(relativePath('goliath://app/'), 'index.html');
+assert.equal(relativePath('goliath://app/index.html'), 'index.html');
+assert.equal(relativePath('goliath://app/dashboard.js?v=1'), 'dashboard.js');
+assert.equal(relativePath('goliath://app/a/b/'), 'a/b/index.html');
+assert.equal(relativePath('goliath://app/%2e%2e/%2e%2e/secret'), 'secret', 'the URL parser keeps dot segments inside');
+assert.equal(relativePath('goliath://app/..%2fsecret'), null);
+assert.equal(relativePath('goliath://app/%E0%A4%A'), null);
+assert.equal(relativePath('goliath://app/..%5c..%5csecret'), null, 'Windows treats a backslash as a folder separator');
+assert.equal(typeOf('x.js'), 'text/javascript; charset=utf-8');
+assert.equal(typeOf('x.bin'), 'application/octet-stream');
+
+const root = mkdtempSync(join(tmpdir(), 'goliath-desktop-'));
+const cacheDir = join(root, 'cache');
+const seedDir = join(root, 'seed');
+mkdirSync(seedDir);
+writeFileSync(join(seedDir, 'index.html'), 'seed index');
+writeFileSync(join(seedDir, 'style.css'), 'seed css');
+
+let clock = 1_000;
+let mode = 'online';
+const asked = [];
+const fetch = async (url) => {
+  asked.push(url);
+  if (mode === 'offline') throw new TypeError('net::ERR_INTERNET_DISCONNECTED');
+  if (url.includes('missing')) return new Response('nope', { status: 404 });
+  if (url.includes('broken')) return new Response('oops', { status: 502 });
+  return new Response('live ' + url.split('/Goliath/')[1]);
+};
+const handle = createSiteHandler({ fetch, cacheDir, seedDir, now: () => clock });
+const get = async (path) => {
+  const response = await handle(new Request('goliath://app/' + path));
+  return { status: response.status, type: response.headers.get('content-type'), text: await response.text() };
+};
+
+// Online: the site copy wins, keeps the query string, and is saved.
+let page = await get('index.html?v=7');
+assert.equal(page.status, 200);
+assert.equal(page.text, 'live index.html?v=7');
+assert.equal(page.type, 'text/html; charset=utf-8');
+assert.equal(asked.at(-1), 'https://machine10101-vibes.github.io/Goliath/index.html?v=7');
+assert.equal(readFileSync(join(cacheDir, 'index.html'), 'utf8'), 'live index.html?v=7');
+
+// A file the site no longer has falls back to a local copy, else 404.
+assert.equal((await get('missing.js')).status, 404);
+// A server error falls back to the saved copy.
+writeFileSync(join(cacheDir, 'broken.js'), 'saved broken');
+assert.equal((await get('broken.js')).text, 'saved broken');
+
+// Offline: saved copy first, then the built-in one, and no new request for 30 seconds.
+mode = 'offline';
+page = await get('index.html');
+assert.equal(page.text, 'live index.html?v=7');
+const count = asked.length;
+assert.equal((await get('style.css')).text, 'seed css');
+assert.equal(asked.length, count, 'no network request while paused');
+assert.equal((await get('nothing.js')).status, 503);
+
+// After the pause it tries the network again.
+clock += 31_000;
+mode = 'online';
+assert.equal((await get('style.css')).text, 'live style.css');
+assert.equal(readFileSync(join(cacheDir, 'style.css'), 'utf8'), 'live style.css');
+
+// Paths that would leave the folder are refused before any request.
+const before = asked.length;
+assert.equal((await get('..%2f..%2fetc/passwd')).status, 404);
+assert.equal(asked.length, before);
+
+const pkg = JSON.parse(readFileSync(new URL('../desktop/package.json', import.meta.url), 'utf8'));
+assert.equal(pkg.build.nsis.artifactName, 'Goliath-Setup.exe', 'the Settings link needs a fixed installer name');
+assert.equal(pkg.build.publish[0].url, 'https://github.com/machine10101-vibes/Goliath/releases/download/windows');
+
+const index = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+assert.match(index, /id="settings-apps"/);
+assert.match(index, /releases\/download\/windows\/Goliath-Setup\.exe/);
+assert.match(index, /releases\/download\/android\/goliath\.apk/);
+assert.doesNotMatch(index.split('<main')[0], /download-apk/, 'the APK link lives in Settings, not the header');
+
+console.log('Desktop app checks passed.');

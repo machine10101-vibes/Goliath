@@ -1,0 +1,42 @@
+{
+  "name": "goliath-desktop",
+  "productName": "Goliath",
+  "version": "1.0.0",
+  "description": "Goliath command center for Windows",
+  "main": "main.js",
+  "private": true,
+  "author": "machine10101-vibes",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "seed": "node seed.mjs",
+    "dist": "node seed.mjs && electron-builder --win nsis --x64 --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.goliath.commandcenter",
+    "productName": "Goliath",
+    "directories": { "output": "dist" },
+    "files": ["main.js", "preload.js", "site.js", "icon.png", "seed/**/*", "package.json"],
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "icon": "icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "Goliath-Setup.exe",
+      "shortcutName": "Goliath",
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": [
+      { "provider": "generic", "url": "https://github.com/machine10101-vibes/Goliath/releases/download/windows" }
+    ]
+  }
+}

@@ -117,6 +117,20 @@ button.checklist-link { cursor: pointer; }
 #tts-eleven[hidden], #tts-local[hidden], #voice-options[hidden], #listen-local[hidden] { display: none; }
 #tts-status:empty, #listen-status:empty { display: none; }
 #tts-status[data-state="error"], #listen-status[data-state="error"] { color: var(--rose); }
+.app-list { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.app-list li {
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+  border: 1px solid var(--edge); border-radius: 12px; background: #091422;
+}
+.app-list li[hidden] { display: none; }
+.app-list li[data-current="true"] { border-color: var(--cyan); box-shadow: 0 0 18px #137ea633; }
+.app-list .app-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.app-list .app-copy small { color: var(--muted); font-size: 12px; }
+.app-list .app-get {
+  flex: none; padding: 7px 12px; border-radius: 8px; text-decoration: none; font-size: 13px; font-weight: 650;
+  color: var(--cyan-ink); background: var(--cyan);
+}
+.app-list li[data-current="true"] .app-get { color: var(--cyan); background: #102238; border: 1px solid var(--edge-2); }
 .settings-more > summary {
   cursor: pointer; color: var(--cyan); font: 700 12px/1.3 var(--mono); letter-spacing: .1em;
   text-transform: uppercase; padding: 4px 0;
