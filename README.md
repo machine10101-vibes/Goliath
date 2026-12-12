@@ -28,14 +28,14 @@ If that URL 404s, enable Pages once: [repository Pages settings](https://github.
 
 ## Using the command center
 
-Everything is on one screen. The command display shows the engine, the active model and recent activity. The console beside it (below it on a phone) holds the conversation.
+Everything is on one screen, built around Goliath. On a computer the 3D orb sits in the middle with its engine, model, link and voice status wired into it, the command line beneath it, the activity log on its left and the transcript on its right. On a phone the orb fills the top of the screen until the conversation starts, then steps aside into a strip above it.
 
 - The model chip at the top of the console shows the active model. Tap it to open or close model setup. Setup closes by itself once a model connects.
 - Type in the command box. **Enter** sends and **Shift+Enter** adds a line. Press **/** to jump to the box and **Esc** to stop a reply or cancel an edit.
 - Replies render Markdown: headings, lists, tables, links and code blocks with a **Copy** button. Each reply shows its token count, speed and time when the server reports them.
 - **New**, **Branch** and **Delete** manage threads. **Edit** on one of your prompts loads it back into the box; the later turns are replaced only when you run it. **Regenerate** or **Retry** reruns the last prompt.
 - A request ends only if the model goes silent for three minutes, so long replies on a phone are not cut off. Older turns are left out of the request when a thread outgrows the model's context.
-- The orb on the command display is Goliath. It ripples and its rings light up with every word of a reply as it streams, turns faster while the model is thinking, and glows while it listens. Tap the speaker button on the display to have replies read aloud sentence by sentence; code blocks are skipped. Reading aloud uses the browser's speech engine, so it is available in Chrome and other browsers but not yet inside the Android app.
+- The orb is Goliath. Two tilted orbits circle it, passing behind and in front of the sphere. It ripples and its rings light up with every word of a reply as it streams, turns faster while the model is thinking, and glows while it listens. Tap the speaker button on the display to have replies read aloud sentence by sentence; code blocks are skipped. Reading aloud uses the browser's speech engine, so it is available in Chrome and other browsers but not yet inside the Android app.
 - Voice understands “Run …”, “Stop”, “New thread” and “Open models”. Anything else is dictated into the command box.
 
 [Build checklist](https://machine10101-vibes.github.io/Goliath/checklist.html)

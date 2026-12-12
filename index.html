@@ -19,13 +19,13 @@
 </script>
 <base href="./">
 <link rel="icon" href="logo.png" type="image/png">
-<link rel="stylesheet" href="style.css?v=20261212t">
+<link rel="stylesheet" href="style.css?v=20261212u">
 <script src="records.js?v=20261211x" defer></script>
 <script src="adapter.js?v=20261212t" defer></script>
 <script src="local-models.js?v=20261212t" defer></script>
 <script src="devices.js?v=20261211p" defer></script>
 <script src="chat.js?v=20261212t" defer></script>
-<script src="command-display.js?v=20261211r" defer></script>
+<script src="command-display.js?v=20261212u" defer></script>
 <script src="dashboard.js?v=20261212t" defer></script>
 </head>
 <body>
@@ -44,33 +44,42 @@
     <p data-update-label>A newer Goliath is ready.</p>
     <a id="app-update-link" href="https://machine10101-vibes.github.io/Goliath/goliath.apk">Download update</a>
   </div>
-  <div class="grid" id="dashboard">
-    <section class="panel core" id="core" aria-labelledby="core-title">
-      <div class="panel-head core-head"><h2 id="core-title"><img src="logo.png" width="18" height="18" alt=""> Command display</h2><span class="tag core-state" id="core-state">Standby</span></div>
+  <div class="deck" id="dashboard">
+    <aside class="wing wing-log" aria-labelledby="log-title">
+      <div class="wing-head"><h2 id="log-title"><i aria-hidden="true"></i>Activity</h2><span class="tag core-state" id="core-state">Standby</span></div>
+      <ol class="hud-log" id="hud-log" aria-label="Processes"></ol>
+      <p class="wing-quiet">Goliath logs each command, reply and model change here.</p>
+      <div class="wing-foot" aria-hidden="true"><span>GLT-01</span><span>CORE ONLINE</span></div>
+    </aside>
+    <section class="core" id="core" aria-label="Goliath">
       <div class="stage" id="stage">
-        <button type="button" class="speak-toggle" id="speak-toggle" aria-pressed="false" hidden>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="waves" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>
-          <span id="speak-label">Voice off</span>
-        </button>
         <div class="hud" id="command-display">
-          <div class="hud-ring" aria-hidden="true"><canvas id="orb"></canvas></div>
+          <div class="hud-ring" aria-hidden="true">
+            <span class="orbit orbit-outer"></span>
+            <span class="orbit orbit-ticks"></span>
+            <span class="orbit orbit-sweep"></span>
+            <canvas id="orb"></canvas>
+          </div>
+          <div class="hud-stats">
+            <span class="sat sat-a" id="hud-engine">Engine · standing by</span>
+            <span class="sat sat-b" id="hud-model">Model · none loaded</span>
+            <span class="sat sat-c" id="hud-link">Link · not connected</span>
+          </div>
+          <button type="button" class="speak-toggle sat sat-d" id="speak-toggle" aria-pressed="false" hidden>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="waves" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>
+            <span id="speak-label">Voice off</span>
+          </button>
           <div class="hud-readout">
             <p class="hud-core"><b id="hud-phase">STANDBY</b><strong id="hud-percent"></strong></p>
             <p class="hud-detail" id="hud-detail">Awaiting command</p>
             <div class="meter" id="hud-meter" hidden><span id="hud-meter-bar"></span></div>
-            <div class="hud-stats">
-              <span id="hud-engine">Engine · standing by</span>
-              <span id="hud-model">Model · none loaded</span>
-              <span id="hud-link">Link · not connected</span>
-            </div>
           </div>
-          <ol class="hud-log" id="hud-log" aria-label="Processes"></ol>
         </div>
       </div>
     </section>
     <section class="panel command" aria-labelledby="command-title">
       <div class="panel-head command-head">
-        <h2 id="command-title"><span aria-hidden="true">›_</span> Command</h2>
+        <h2 id="command-title"><i aria-hidden="true"></i>Transcript</h2>
       </div>
       <div class="work-mode">
         <div class="mode-switch" role="tablist" aria-label="Where this conversation goes">
@@ -130,6 +139,8 @@
         </div>
         <div class="thread" id="thread"></div>
       </div>
+    </section>
+    <div class="dock">
       <form id="command-form" class="composer">
         <button type="button" class="model-chip" id="command-manage" aria-expanded="false" aria-controls="model-setup-panel">
           <i class="dot" aria-hidden="true"></i><span id="command-target">No model yet</span><span class="chip-action" id="command-manage-label">Set up</span>
@@ -156,7 +167,7 @@
         <p id="feedback" role="status">Set up a model to begin. Commands go to that model.</p>
         <p id="voice-status" role="status"></p>
       </div>
-    </section>
+    </div>
   </div>
   <noscript><p>Enable JavaScript to use the command center.</p></noscript>
   <dialog id="settings" class="settings">
