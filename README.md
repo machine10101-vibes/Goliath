@@ -40,6 +40,15 @@ Everything is on one screen. The command display shows the engine, the active mo
 
 [Build checklist](https://machine10101-vibes.github.io/Goliath/checklist.html)
 
+## Connect a cloud model
+
+Open **Settings → Cloud models**, choose a provider, paste its API key and choose **Add key**. Goliath checks the key by listing that provider's models, then the models show up under **Cloud model** when you tap the model button. Anthropic, OpenAI, Google Gemini and OpenRouter are supported; OpenRouter reaches most other hosted models with one key.
+
+- The key is saved in this browser's storage and is sent only to that provider. **Remove** deletes it from this device. Anyone who can open this browser profile can read it, so do not add keys on a shared device.
+- Prompts go straight from the browser to the provider and are billed to your account there. Replies stream into the same threads as local models.
+- Goliath remembers the cloud model you last used and reconnects to it on the next visit. Finding a local model switches back to it.
+- Claude requests on Opus 5.5, Opus 5, Sonnet 5.5, Fable 5.1 and Fable 5.2 allow Anthropic's server-side fallback, so a declined request is retried on another Claude model.
+
 ## Connect a local model
 
 Open [model setup](https://machine10101-vibes.github.io/Goliath/#models) in the same browser you use for Goliath, then choose **Find models on this device**. Chrome will ask for **loopback / local network** access — allow it. If Find flashes and lists nothing, open site settings for github.io and set Loopback network to Allow, then tap Find again. Goliath probes this machine only:
@@ -89,4 +98,4 @@ Keep PocketPal in front while a prompt is running. Safari and Firefox often bloc
 
 Prompts go directly from the browser to the selected server. Replies stream into the current thread. **Stop** keeps any partial text. Optional **Project instructions** are sent as a system message on every run. Threads are kept in this browser. Select **Disconnect** in model setup to drop the connection.
 
-Local model replies are text responses. Tool calls, images, and file attachments are rejected. GitHub automation, MCP, local files, and device control require their own integrations.
+Replies from local and cloud models are text responses. Tool calls, images, and file attachments are rejected. GitHub automation, MCP, local files, and device control require their own integrations.

@@ -35,6 +35,15 @@ const modelAdapter = {
       images: false,
       attachments: false,
       unsupported: 'Uses the GGUF loaded in the Goliath app. This does not tap the phone, open apps, or read the screen.'
+    },
+    cloud: {
+      label: 'Cloud API',
+      stream: true,
+      system: true,
+      tools: false,
+      images: false,
+      attachments: false,
+      unsupported: 'Prompts go to the provider you chose and use your API key. Tool calls, images, and file attachments are rejected.'
     }
   },
   roles: new Set(['system', 'user', 'assistant']),
@@ -87,6 +96,74 @@ const modelAdapter = {
       return 'The model server denied the request. Check the API key, Allow web apps, and the browser’s local network permission.';
     }
     return 'The model server returned HTTP ' + status + '. Check its server logs.';
+  },
+
+  /* Errors from a hosted provider name the key, credit, or model instead of local server settings. */
+  mapCloudHttpError(status, detail, provider) {
+    const name = provider || 'The provider';
+    const hint = String(detail || '');
+    if (status === 401 || /invalid[_ ]api[_ ]key|authentication/i.test(hint)) {
+      return name + ' rejected the API key. Check it in Settings under Cloud models.';
+    }
+    if (status === 402 || /insufficient_quota|credit|billing|balance/i.test(hint)) {
+      return name + ' says this key is out of credit. Add credit with ' + name + ', then retry.';
+    }
+    if (status === 403) return name + ' refused this key for that model. Choose another model or check the key’s permissions.';
+    if (status === 429) return name + ' rate-limited the request. Wait a moment, then retry.';
+    if (status === 404) return name + ' does not offer that model to this key. Choose another model.';
+    if (/context|too (?:long|large|many tokens)|exceed/i.test(hint)) {
+      return 'This thread is longer than the model can read at once. Start a new thread, or shorten the prompt.';
+    }
+    if (status === 529 || status >= 500) return name + ' is overloaded or down (HTTP ' + status + '). Retry in a moment.';
+    return name + ' returned HTTP ' + status + (hint ? ': ' + hint.slice(0, 200) : '.');
+  },
+
+  /* Anthropic Messages API stream: named SSE events with JSON payloads. */
+  consumeAnthropic(buffer, chunk) {
+    const text = buffer + chunk;
+    const parts = text.split('\n');
+    const rest = parts.pop();
+    const result = { rest, deltas: [], reasoning: [], done: false, error: null, usage: null };
+    for (const part of parts) {
+      const line = part.trim();
+      if (!line.startsWith('data:')) continue;
+      let data;
+      try {
+        data = JSON.parse(line.slice(5).trim());
+      } catch {
+        result.error = 'The model stream returned invalid JSON.';
+        return result;
+      }
+      if (data.type === 'error') {
+        result.error = data.error?.message || 'The provider returned an error.';
+        return result;
+      }
+      if (data.type === 'message_start' && data.message?.usage) {
+        result.usage = { promptTokens: Number(data.message.usage.input_tokens) || 0, completionTokens: 0 };
+      }
+      if (data.type === 'content_block_delta') {
+        if (data.delta?.type === 'text_delta' && data.delta.text) result.deltas.push(data.delta.text);
+        else if (data.delta?.type === 'thinking_delta' && data.delta.thinking) result.reasoning.push(data.delta.thinking);
+      }
+      if (data.type === 'message_delta') {
+        if (data.usage) {
+          result.usage = {
+            promptTokens: Number(data.usage.input_tokens) || result.usage?.promptTokens || 0,
+            completionTokens: Number(data.usage.output_tokens) || 0
+          };
+        }
+        if (data.delta?.stop_reason === 'refusal') {
+          result.error = 'Claude declined this request.';
+          return result;
+        }
+        if (data.delta?.stop_reason === 'tool_use') {
+          result.error = 'This adapter does not run tool calls. Use a chat model without tools.';
+          return result;
+        }
+      }
+      if (data.type === 'message_stop') result.done = true;
+    }
+    return result;
   },
 
   consumeOllama(buffer, chunk) {

@@ -491,3 +491,4 @@ h2 span { margin-right: 6px; color: var(--cyan); font-family: var(--mono); }
   .meter.busy > span, .voice-button[data-listening] svg, .turn[data-streaming] .md ::after { animation: none; }
   .meter > span { transition: none; }
 }
+#add-cloud-key { margin-top: 10px; }

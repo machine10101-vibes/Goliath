@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#080d17">
-<meta name="description" content="Run commands with Goliath and a local AI model.">
+<meta name="description" content="Run commands with Goliath on a local or cloud AI model.">
 <meta name="goliath-latest" content="10">
 <meta name="goliath-latest-name" content="1.4.4">
 <title>Goliath — Command Center</title>
@@ -19,14 +19,14 @@
 </script>
 <base href="./">
 <link rel="icon" href="logo.png" type="image/png">
-<link rel="stylesheet" href="style.css?v=20261211x">
+<link rel="stylesheet" href="style.css?v=20261212a">
 <script src="records.js?v=20261211x" defer></script>
-<script src="adapter.js?v=20261211p" defer></script>
-<script src="local-models.js?v=20261211v" defer></script>
+<script src="adapter.js?v=20261212a" defer></script>
+<script src="local-models.js?v=20261212a" defer></script>
 <script src="devices.js?v=20261211p" defer></script>
 <script src="chat.js?v=20261211x" defer></script>
 <script src="command-display.js?v=20261211r" defer></script>
-<script src="dashboard.js?v=20261211x" defer></script>
+<script src="dashboard.js?v=20261212a" defer></script>
 </head>
 <body>
 <a class="skip" href="#prompt">Skip to command box</a>
@@ -114,6 +114,11 @@
               <label>Available model <select id="model-id"></select></label>
               <button type="button" id="activate-model">Use model</button>
             </div>
+            <div class="model-selection" id="cloud-selection" hidden>
+              <label>Cloud model <select id="cloud-model-id"></select></label>
+              <button type="button" id="activate-cloud-model">Use model</button>
+            </div>
+            <button type="button" id="add-cloud-key">Add a cloud API key</button>
             <p class="model-status" id="model-status" role="status"></p>
             <ul class="model-scan-log" id="model-scan-log" hidden></ul>
             <div class="model-active" id="model-active" hidden>
@@ -168,6 +173,26 @@
         <ul class="model-catalog" id="model-catalog"></ul>
         <button type="button" id="add-local-model">Add local model</button>
         <button type="button" id="settings-model-setup">Find a model already running</button>
+      </section>
+      <section id="settings-cloud">
+        <h3>Cloud models</h3>
+        <p class="settings-note">Add an API key to use a provider’s models. The key is saved in this browser only and is sent only to that provider. Usage is billed to your account with them.</p>
+        <ul class="model-catalog" id="cloud-list" hidden></ul>
+        <form id="cloud-form">
+          <label>Provider
+            <select id="cloud-provider">
+              <option value="anthropic">Anthropic (Claude)</option>
+              <option value="openai">OpenAI</option>
+              <option value="gemini">Google Gemini</option>
+              <option value="openrouter">OpenRouter (many providers)</option>
+            </select>
+          </label>
+          <label>API key
+            <input id="cloud-key" type="password" autocomplete="off" maxlength="512" spellcheck="false">
+          </label>
+          <button type="submit">Add key</button>
+        </form>
+        <p class="settings-note" id="cloud-status" role="status"></p>
       </section>
       <section>
         <h3>Voice</h3>
