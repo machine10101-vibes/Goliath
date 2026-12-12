@@ -885,6 +885,7 @@ function setupLocalModels(onConnectionChange) {
     }
     selection.hidden = !choices.length;
     if (deviceSelection) deviceSelection.hidden = !choices.length;
+    markToolSupport(choices);
     if (active) {
       const current = choices.findIndex((choice) =>
         choice.id === active.id && choice.endpoint.base === active.endpoint.base
@@ -894,6 +895,33 @@ function setupLocalModels(onConnectionChange) {
         if (deviceModelSelect) deviceModelSelect.value = String(current);
       }
     }
+  }
+
+  /* Ollama reports each model's capabilities; label the ones that can call tools in the picker. */
+  const toolSupport = new Map();
+  async function markToolSupport(choices) {
+    await Promise.all(choices.map(async (choice, index) => {
+      if (choice.endpoint.provider !== modelProviders.ollama) return;
+      const key = choice.endpoint.base + '\n' + choice.id;
+      if (!toolSupport.has(key)) {
+        const request = new AbortController();
+        const timer = setTimeout(() => request.abort(), 4000);
+        try {
+          const data = await requestLocalModel(choice.endpoint, '/api/show', request.signal, { model: choice.id });
+          if (Array.isArray(data?.capabilities)) toolSupport.set(key, data.capabilities.includes('tools'));
+        } catch {
+          /* Older Ollama, or the server went away: leave the label as it is. */
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+      if (!toolSupport.has(key) || catalog[index] !== choice) return;
+      const text = choice.label + (toolSupport.get(key) ? ' · tools' : ' · no tools');
+      for (const select of [modelSelect, deviceModelSelect]) {
+        const option = select?.options[index];
+        if (option) option.textContent = text;
+      }
+    }));
   }
 
   function connectFromSelect(select) {
@@ -1343,7 +1371,10 @@ function setupCloudModels(models) {
       const detail = document.createElement('span');
       const count = (store.models[name] || []).length;
       detail.textContent = 'Key ending ' + store.keys[name].slice(-4) + ' · ' + count + (count === 1 ? ' model' : ' models');
-      copy.append(title, detail);
+      const chips = document.createElement('div');
+      chips.className = 'chips';
+      chips.append(toolChip(true, 'Every chat model from ' + provider.label + ' can call tools.'));
+      copy.append(title, detail, chips);
       const actions = document.createElement('div');
       actions.className = 'model-actions';
       const refresh = document.createElement('button');
@@ -1440,7 +1471,20 @@ function setupCloudModels(models) {
   return { hasKeys: () => Object.keys(store.keys).length > 0 };
 }
 
-/* Desktop models: pulled through Ollama on a PC or Mac. Sizes are the q4 downloads listed on ollama.com/library (Dec 2026). */
+/* A badge that says whether a model can call tools (GitHub, MCP servers, agent steps). */
+function toolChip(supported, title) {
+  const tag = document.createElement('span');
+  tag.className = 'chip tool-chip';
+  tag.dataset.tools = supported ? 'yes' : 'no';
+  tag.textContent = supported ? 'Tools' : 'No tools';
+  tag.title = title || (supported
+    ? 'Can call tools: GitHub, MCP servers and agent steps.'
+    : 'Cannot call tools. Chat still works, and GitHub edits use the edit block instead.');
+  return tag;
+}
+
+/* Desktop models: pulled through Ollama on a PC or Mac. Sizes are the q4 downloads listed on ollama.com/library (Dec 2026).
+   tools: Ollama tags the model "tools" there, so it accepts tool calls (GitHub, MCP servers, agents). Granite 4.2 and Phi-4 carry no such tag. */
 const desktopTiers = [
   { key: 'laptop', label: 'Laptop', max: 8, hint: 'Up to 8 GB of GPU memory, or a 16 GB Mac' },
   { key: 'gaming', label: 'Gaming PC', max: 24, hint: '12 to 24 GB of VRAM, or a 32 GB Mac' },
@@ -1449,48 +1493,48 @@ const desktopTiers = [
 ];
 
 const DESKTOP_MODELS = [
-  { tag: 'qwen3.5:2b-q4_K_M', name: 'Qwen 3.5 2B', gb: 1.9, kinds: ['chat'] },
-  { tag: 'deepseek-r1:1.5b', name: 'DeepSeek R1 1.5B', gb: 1.1, kinds: ['reasoning'] },
-  { tag: 'granite4.2:3b', name: 'Granite 4.2 3B', gb: 2.2, kinds: ['chat', 'tools'] },
-  { tag: 'qwen3.5:4b-q4_K_M', name: 'Qwen 3.5 4B', gb: 3.3, kinds: ['chat', 'vision'] },
-  { tag: 'gemma4:e2b-it-qat', name: 'Gemma 4 E2B', gb: 4.3, kinds: ['chat', 'vision'] },
-  { tag: 'lfm2.5:8b', name: 'LFM2.5 8B-A1B', gb: 5.2, kinds: ['chat', 'fast'] },
-  { tag: 'deepseek-r1:8b', name: 'DeepSeek R1 8B', gb: 5.2, kinds: ['reasoning'] },
-  { tag: 'granite4.2:8b', name: 'Granite 4.2 8B', gb: 5.3, kinds: ['chat', 'tools'] },
-  { tag: 'gemma4:e4b-it-qat', name: 'Gemma 4 E4B', gb: 6.1, kinds: ['chat', 'vision'] },
-  { tag: 'qwen3.5:9b-q4_K_M', name: 'Qwen 3.5 9B', gb: 6.6, kinds: ['chat', 'vision'] },
-  { tag: 'mimo-v2.6:9b-q4_K_M', name: 'MiMo V2.6 9B', gb: 6.6, kinds: ['code', 'tools'] },
-  { tag: 'ornith-1.5:9b', name: 'Ornith 1.5 9B', gb: 6.6, kinds: ['chat'] },
-  { tag: 'gemma4:12b-it-qat', name: 'Gemma 4 12B', gb: 7.2, kinds: ['chat', 'vision'] },
-  { tag: 'nemotron-3.5-bolt:e4b-q4_K_M', name: 'Nemotron 3.5 Bolt E4B', gb: 7.9, kinds: ['chat', 'vision'] },
-  { tag: 'deepseek-r1:14b', name: 'DeepSeek R1 14B', gb: 9.0, kinds: ['reasoning'] },
-  { tag: 'phi4:14b', name: 'Phi-4 14B', gb: 9.1, kinds: ['chat', 'reasoning'] },
-  { tag: 'gpt-oss:20b', name: 'gpt-oss 20B', gb: 14, kinds: ['reasoning', 'tools'] },
-  { tag: 'lfm2.5:24b', name: 'LFM2.5 24B-A2B', gb: 15, kinds: ['chat', 'fast'] },
-  { tag: 'gemma4:26b-a4b-it-qat', name: 'Gemma 4 26B-A4B', gb: 16, kinds: ['chat', 'vision', 'fast'] },
-  { tag: 'qwen3.8:27b-q4_K_M', name: 'Qwen 3.8 27B', gb: 18, kinds: ['chat', 'code', 'tools'] },
-  { tag: 'granite4.2:30b', name: 'Granite 4.2 30B', gb: 18, kinds: ['chat', 'tools'] },
-  { tag: 'qwen3.6:27b', name: 'Qwen 3.6 27B', gb: 19, kinds: ['chat', 'vision'] },
-  { tag: 'gemma4:31b-it-qat', name: 'Gemma 4 31B', gb: 19, kinds: ['chat', 'vision'] },
-  { tag: 'inkling-2-mini:26b-a5b-iq4_NL', name: 'Inkling 2 Mini 26B-A5B', gb: 19, kinds: ['chat', 'vision', 'fast'] },
-  { tag: 'glm-4.7-flash:q4_K_M', name: 'GLM-4.7 Flash', gb: 19, kinds: ['code', 'tools'] },
-  { tag: 'deepseek-r1:32b', name: 'DeepSeek R1 32B', gb: 20, kinds: ['reasoning'] },
-  { tag: 'qwen3.5:35b-a3b-q4_K_M', name: 'Qwen 3.5 35B-A3B', gb: 22, kinds: ['chat', 'vision', 'fast'] },
-  { tag: 'qwen3.6:35b', name: 'Qwen 3.6 35B-A3B', gb: 23, kinds: ['chat', 'vision', 'fast'] },
-  { tag: 'ornith-1.5:35b', name: 'Ornith 1.5 35B', gb: 23, kinds: ['chat'] },
-  { tag: 'flint-1.1:40b-a2b-q4_K_M', name: 'Flint 1.1 40B-A2B', gb: 24, kinds: ['code', 'tools'] },
-  { tag: 'nemotron-3.5-lightning:30b-a3b-q4_K_M', name: 'Nemotron 3.5 Lightning 30B', gb: 25, kinds: ['chat', 'tools', 'fast'] },
-  { tag: 'nemotron-3.5-bolt:74b-a9b', name: 'Nemotron 3.5 Bolt 74B-A9B', gb: 25, kinds: ['chat', 'vision'] },
-  { tag: 'qwen4:35b-a3b-q4_K_M', name: 'Qwen 4 35B-A3B', gb: 37, kinds: ['chat', 'code', 'tools'] },
-  { tag: 'ripple-preview:65b-q4_K_M', name: 'Ripple Preview 65B', gb: 39, kinds: ['code', 'tools'] },
-  { tag: 'deepseek-r1:70b', name: 'DeepSeek R1 70B', gb: 43, kinds: ['reasoning'] },
-  { tag: 'llama3.3:70b', name: 'Llama 3.3 70B', gb: 43, kinds: ['chat'] },
-  { tag: 'gpt-oss:120b', name: 'gpt-oss 120B', gb: 65, kinds: ['reasoning', 'tools'] },
-  { tag: 'llama4:scout', name: 'Llama 4 Scout', gb: 67, kinds: ['chat', 'vision'] },
-  { tag: 'ornith-1.5:122b-q4_K_M', name: 'Ornith 1.5 122B', gb: 77, kinds: ['chat'] },
-  { tag: 'mistral-medium-3.5:128b', name: 'Mistral Medium 3.5 128B', gb: 80, kinds: ['chat', 'vision'] },
-  { tag: 'qwen3.5:122b-a10b-q4_K_M', name: 'Qwen 3.5 122B-A10B', gb: 81, kinds: ['chat', 'vision'] },
-  { tag: 'nemotron-3-super:120b', name: 'Nemotron 3 Super 120B', gb: 87, kinds: ['chat', 'tools'] }
+  { tag: 'qwen3.5:2b-q4_K_M', name: 'Qwen 3.5 2B', gb: 1.9, kinds: ['chat'], tools: true },
+  { tag: 'deepseek-r1:1.5b', name: 'DeepSeek R1 1.5B', gb: 1.1, kinds: ['reasoning'], tools: true },
+  { tag: 'granite4.2:3b', name: 'Granite 4.2 3B', gb: 2.2, kinds: ['chat'], tools: false },
+  { tag: 'qwen3.5:4b-q4_K_M', name: 'Qwen 3.5 4B', gb: 3.3, kinds: ['chat', 'vision'], tools: true },
+  { tag: 'gemma4:e2b-it-qat', name: 'Gemma 4 E2B', gb: 4.3, kinds: ['chat', 'vision'], tools: true },
+  { tag: 'lfm2.5:8b', name: 'LFM2.5 8B-A1B', gb: 5.2, kinds: ['chat', 'fast'], tools: true },
+  { tag: 'deepseek-r1:8b', name: 'DeepSeek R1 8B', gb: 5.2, kinds: ['reasoning'], tools: true },
+  { tag: 'granite4.2:8b', name: 'Granite 4.2 8B', gb: 5.3, kinds: ['chat'], tools: false },
+  { tag: 'gemma4:e4b-it-qat', name: 'Gemma 4 E4B', gb: 6.1, kinds: ['chat', 'vision'], tools: true },
+  { tag: 'qwen3.5:9b-q4_K_M', name: 'Qwen 3.5 9B', gb: 6.6, kinds: ['chat', 'vision'], tools: true },
+  { tag: 'mimo-v2.6:9b-q4_K_M', name: 'MiMo V2.6 9B', gb: 6.6, kinds: ['code'], tools: true },
+  { tag: 'ornith-1.5:9b', name: 'Ornith 1.5 9B', gb: 6.6, kinds: ['chat'], tools: true },
+  { tag: 'gemma4:12b-it-qat', name: 'Gemma 4 12B', gb: 7.2, kinds: ['chat', 'vision'], tools: true },
+  { tag: 'nemotron-3.5-bolt:e4b-q4_K_M', name: 'Nemotron 3.5 Bolt E4B', gb: 7.9, kinds: ['chat', 'vision'], tools: true },
+  { tag: 'deepseek-r1:14b', name: 'DeepSeek R1 14B', gb: 9.0, kinds: ['reasoning'], tools: true },
+  { tag: 'phi4:14b', name: 'Phi-4 14B', gb: 9.1, kinds: ['chat', 'reasoning'], tools: false },
+  { tag: 'gpt-oss:20b', name: 'gpt-oss 20B', gb: 14, kinds: ['reasoning'], tools: true },
+  { tag: 'lfm2.5:24b', name: 'LFM2.5 24B-A2B', gb: 15, kinds: ['chat', 'fast'], tools: true },
+  { tag: 'gemma4:26b-a4b-it-qat', name: 'Gemma 4 26B-A4B', gb: 16, kinds: ['chat', 'vision', 'fast'], tools: true },
+  { tag: 'qwen3.8:27b-q4_K_M', name: 'Qwen 3.8 27B', gb: 18, kinds: ['chat', 'code'], tools: true },
+  { tag: 'granite4.2:30b', name: 'Granite 4.2 30B', gb: 18, kinds: ['chat'], tools: false },
+  { tag: 'qwen3.6:27b', name: 'Qwen 3.6 27B', gb: 19, kinds: ['chat', 'vision'], tools: true },
+  { tag: 'gemma4:31b-it-qat', name: 'Gemma 4 31B', gb: 19, kinds: ['chat', 'vision'], tools: true },
+  { tag: 'inkling-2-mini:26b-a5b-iq4_NL', name: 'Inkling 2 Mini 26B-A5B', gb: 19, kinds: ['chat', 'vision', 'fast'], tools: true },
+  { tag: 'glm-4.7-flash:q4_K_M', name: 'GLM-4.7 Flash', gb: 19, kinds: ['code'], tools: true },
+  { tag: 'deepseek-r1:32b', name: 'DeepSeek R1 32B', gb: 20, kinds: ['reasoning'], tools: true },
+  { tag: 'qwen3.5:35b-a3b-q4_K_M', name: 'Qwen 3.5 35B-A3B', gb: 22, kinds: ['chat', 'vision', 'fast'], tools: true },
+  { tag: 'qwen3.6:35b', name: 'Qwen 3.6 35B-A3B', gb: 23, kinds: ['chat', 'vision', 'fast'], tools: true },
+  { tag: 'ornith-1.5:35b', name: 'Ornith 1.5 35B', gb: 23, kinds: ['chat'], tools: true },
+  { tag: 'flint-1.1:40b-a2b-q4_K_M', name: 'Flint 1.1 40B-A2B', gb: 24, kinds: ['code'], tools: true },
+  { tag: 'nemotron-3.5-lightning:30b-a3b-q4_K_M', name: 'Nemotron 3.5 Lightning 30B', gb: 25, kinds: ['chat', 'fast'], tools: true },
+  { tag: 'nemotron-3.5-bolt:74b-a9b', name: 'Nemotron 3.5 Bolt 74B-A9B', gb: 25, kinds: ['chat', 'vision'], tools: true },
+  { tag: 'qwen4:35b-a3b-q4_K_M', name: 'Qwen 4 35B-A3B', gb: 37, kinds: ['chat', 'code'], tools: true },
+  { tag: 'ripple-preview:65b-q4_K_M', name: 'Ripple Preview 65B', gb: 39, kinds: ['code'], tools: true },
+  { tag: 'deepseek-r1:70b', name: 'DeepSeek R1 70B', gb: 43, kinds: ['reasoning'], tools: true },
+  { tag: 'llama3.3:70b', name: 'Llama 3.3 70B', gb: 43, kinds: ['chat'], tools: true },
+  { tag: 'gpt-oss:120b', name: 'gpt-oss 120B', gb: 65, kinds: ['reasoning'], tools: true },
+  { tag: 'llama4:scout', name: 'Llama 4 Scout', gb: 67, kinds: ['chat', 'vision'], tools: true },
+  { tag: 'ornith-1.5:122b-q4_K_M', name: 'Ornith 1.5 122B', gb: 77, kinds: ['chat'], tools: true },
+  { tag: 'mistral-medium-3.5:128b', name: 'Mistral Medium 3.5 128B', gb: 80, kinds: ['chat', 'vision'], tools: true },
+  { tag: 'qwen3.5:122b-a10b-q4_K_M', name: 'Qwen 3.5 122B-A10B', gb: 81, kinds: ['chat', 'vision'], tools: true },
+  { tag: 'nemotron-3-super:120b', name: 'Nemotron 3 Super 120B', gb: 87, kinds: ['chat'], tools: true }
 ];
 
 /* Weights plus room for the context cache: about 10%, at least 1.5 GB. */
@@ -1583,6 +1627,7 @@ function setupDesktopModels(models) {
   const element = (id) => document.getElementById(id);
   const list = element('desktop-catalog');
   const vramInput = element('desktop-vram');
+  const toolsOnly = element('desktop-tools-only');
   const status = element('desktop-model-status');
   const meter = element('desktop-model-meter');
   const bar = element('desktop-model-meter-bar');
@@ -1705,7 +1750,7 @@ function setupDesktopModels(models) {
   function render() {
     const target = describeTarget();
     const limit = Number(vramInput?.value) || Infinity;
-    const groups = desktopModelGroups();
+    const groups = desktopModelGroups(toolsOnly?.checked ? DESKTOP_MODELS.filter((model) => model.tools) : DESKTOP_MODELS);
     list.replaceChildren();
     for (const group of groups) {
       if (!group.models.length) continue;
@@ -1737,7 +1782,7 @@ function setupDesktopModels(models) {
         meta.textContent = model.gb + ' GB download · needs ~' + model.need + ' GB' + (have ? (inUse ? ' · in use' : ' · in Ollama') : '') + (fits ? '' : ' · too big for ' + limit + ' GB');
         const chips = document.createElement('div');
         chips.className = 'chips';
-        chips.append(...model.kinds.map((kind) => chip(kind, kind)));
+        chips.append(toolChip(model.tools), ...model.kinds.map((kind) => chip(kind, kind)));
         const code = document.createElement('code');
         code.textContent = model.tag;
         copy.append(title, meta, chips, code);
@@ -1775,6 +1820,7 @@ function setupDesktopModels(models) {
     }
   }
 
+  toolsOnly?.addEventListener('change', render);
   vramInput?.addEventListener('change', () => {
     try {
       localStorage.setItem(desktopVramKey, vramInput.value);

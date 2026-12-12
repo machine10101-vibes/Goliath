@@ -202,7 +202,11 @@ function renderModelCatalog() {
     title.textContent = model.name;
     const size = document.createElement('span');
     size.textContent = formatModelSize(onPhone ? model.installed.bytes : model.bytes) + (active ? ' · in use' : onPhone ? ' · on this phone' : '');
-    copy.append(title, size);
+    const chips = document.createElement('div');
+    chips.className = 'chips';
+    /* The on-phone engine runs without tools; GitHub edits use the edit block instead. */
+    if (typeof toolChip === 'function') chips.append(toolChip(false, 'The phone engine cannot call tools. Chat works, and GitHub edits use the edit block instead.'));
+    copy.append(title, size, chips);
     const actions = document.createElement('div');
     actions.className = 'model-actions';
     const primary = document.createElement('button');
