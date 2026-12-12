@@ -98,4 +98,13 @@ Keep PocketPal in front while a prompt is running. Safari and Firefox often bloc
 
 Prompts go directly from the browser to the selected server. Replies stream into the current thread. **Stop** keeps any partial text. Optional **Project instructions** are sent as a system message on every run. Threads are kept in this browser. Select **Disconnect** in model setup to drop the connection.
 
-Replies from local and cloud models are text responses. Tool calls, images, and file attachments are rejected. GitHub automation, MCP, local files, and device control require their own integrations.
+Replies from local and cloud models are text. Images and file attachments are not sent.
+
+## Use tools from MCP servers
+
+Open **Settings → MCP servers**, enter the server's address (and a token if it needs one) and choose **Add server**. Goliath connects over Streamable HTTP and shows how many tools the server offers. From then on, chat offers those tools to the active model, runs each tool call against the server, and sends the result back so the model can finish its answer. Each reply lists the tools that ran, or that you declined, above the answer.
+
+- Cloud models (Anthropic, OpenAI, Gemini, OpenRouter), Ollama and LM Studio can use tools. The phone engine and PocketPal run small models without tools, so they are never offered any.
+- If a local model does not support tools, Goliath asks again without them and notes it under the reply.
+- Each tool call waits under the reply with **Allow**, **Always allow** and **Deny**, showing the tool and its input. A denied call does not run, and the model is told you declined. **Run tools without asking** in Settings → MCP servers (or **Always allow**) skips the question. A reply can make up to eight rounds of tool calls.
+- The server must allow this page's origin (CORS) and expose the `Mcp-Session-Id` header.

@@ -3,7 +3,8 @@ const clockFormat = new Intl.DateTimeFormat('en-GB', { timeStyle: 'medium', time
 const timestamp = (date) => clockFormat.format(date) + ' UTC';
 const downloadApk = byId('download-apk');
 const goliathAppShell = /GoliathApp/.test(navigator.userAgent);
-if (downloadApk && goliathAppShell) downloadApk.hidden = true;
+/* The APK is only useful from an Android browser; the app itself and other devices do not need the link. */
+if (downloadApk && (goliathAppShell || !/Android/i.test(navigator.userAgent))) downloadApk.hidden = true;
 
 function installedAppVersion() {
   const match = /GoliathApp\/(\d+)/.exec(navigator.userAgent || '');
@@ -135,6 +136,16 @@ function downloadCatalogModel(model) {
 function renderModelCatalog() {
   const list = byId('model-catalog');
   if (!list) return;
+  /* Downloading a GGUF needs the Goliath app. A browser only finds models that are already running. */
+  const native = Boolean(window.GoliathNative);
+  list.hidden = !native;
+  const addLocal = byId('add-local-model');
+  if (addLocal) addLocal.hidden = !native;
+  const where = byId('settings-model-where');
+  if (where) where.hidden = !native;
+  const browserNote = byId('settings-model-browser');
+  if (browserNote) browserNote.hidden = native;
+  if (!native) return;
   const installed = installedModels();
   const byFile = new Map(installed.map((item) => [item.file, item]));
   const rows = MODEL_CATALOG.map((model) => ({ ...model, installed: byFile.get(model.file) || null }));
@@ -928,6 +939,8 @@ function paintMode() {
   modeChat?.setAttribute('aria-selected', String(!projectMode));
   modeProject?.setAttribute('aria-selected', String(projectMode));
   modeProject?.setAttribute('aria-pressed', String(projectMode));
+  /* Chat is the default, so its tab only shows when there is a project to leave. */
+  if (modeChat) modeChat.hidden = !projectMode;
   paintProjectChip();
   if (projectBar) projectBar.hidden = !projectMode;
   if (projectMode && projectSelect && projectName) {
@@ -1641,6 +1654,7 @@ function setupSettings() {
       remove.addEventListener('click', () => {
         const next = readServers().filter((item) => item.id !== server.id);
         writeServers(next);
+        goliathMcp.reset();
         render(next);
         note('Removed ' + server.name + '.');
       });
@@ -1651,49 +1665,7 @@ function setupSettings() {
   }
 
   async function probe(server) {
-    const headers = {
-      Accept: 'application/json, text/event-stream',
-      'Content-Type': 'application/json',
-      'MCP-Protocol-Version': '2025-03-26'
-    };
-    if (server.token) headers.Authorization = 'Bearer ' + server.token;
-    let response;
-    try {
-      response = await fetch(server.url, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          jsonrpc: '2.0',
-          id: 1,
-          method: 'initialize',
-          params: {
-            protocolVersion: '2025-03-26',
-            capabilities: {},
-            clientInfo: { name: 'Goliath', version: '1.4.4' }
-          }
-        }),
-        credentials: 'omit',
-        redirect: 'error',
-        referrerPolicy: 'no-referrer',
-        cache: 'no-store',
-        signal: AbortSignal.timeout(12000)
-      });
-    } catch {
-      throw new Error('The browser could not reach that server. Check the address and that it allows this page.');
-    }
-    const text = await response.text();
-    if (!response.ok) throw new Error('The server returned HTTP ' + response.status + '.');
-    const payload = text.trim().startsWith('{') ? text : (text.match(/data:\s*(\{[\s\S]*\})/) || [])[1];
-    let data;
-    try {
-      data = JSON.parse(payload || '');
-    } catch {
-      throw new Error('The server answered, but not as an MCP initialize result.');
-    }
-    if (data.error) throw new Error(data.error.message || 'The server refused the connection.');
-    const info = data.result?.serverInfo;
-    const name = info && typeof info.name === 'string' ? info.name : server.name;
-    return 'Connected · ' + name;
+    return goliathMcp.check(server);
   }
 
   async function checkServer(id) {
@@ -1712,6 +1684,19 @@ function setupSettings() {
     render(servers);
   }
 
+  const auto = byId('mcp-auto');
+  if (auto) {
+    auto.checked = goliathMcp.autoApprove();
+    auto.addEventListener('change', () => {
+      goliathMcp.autoApprove(auto.checked);
+      note(auto.checked ? 'Tools now run without asking.' : 'Each tool call now asks first.');
+    });
+    /* Always allow under a reply turns this on too, so read it again each time Settings opens. */
+    byId('open-settings')?.addEventListener('click', () => {
+      auto.checked = goliathMcp.autoApprove();
+    });
+  }
+
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     let url;
@@ -1728,6 +1713,7 @@ function setupSettings() {
     const server = { id: newId(), name, url, token, detail: '' };
     servers.unshift(server);
     writeServers(servers);
+    goliathMcp.reset();
     form.reset();
     render(readServers());
     checkServer(server.id);

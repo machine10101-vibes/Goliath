@@ -9,7 +9,7 @@ function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
-assert(modelAdapter.capabilities.ollama.stream && !modelAdapter.capabilities.ollama.tools, 'Ollama must stream and reject tools.');
+assert(modelAdapter.capabilities.ollama.stream && modelAdapter.capabilities.ollama.tools, 'Ollama must stream and offer MCP tools.');
 assert(modelAdapter.capabilities.openai.unsupported.includes('attachments'), 'OpenAI adapter must document unsupported attachments.');
 
 const messages = modelAdapter.normalizeMessages([
@@ -55,14 +55,23 @@ assert(ollama.deltas.join('') === 'Hello' && ollama.done, 'Ollama NDJSON should 
 assert(ollama.usage?.promptTokens === 12 && ollama.usage?.completionTokens === 4, 'Ollama done payload should normalize usage.');
 
 const tools = modelAdapter.consumeOllama('', '{"message":{"content":"","tool_calls":[{"function":{"name":"x"}}]},"done":false}\n');
-assert(tools.error && tools.error.includes('tool calls'), 'Ollama tool_calls must be an explicit unsupported error.');
+assert(tools.error && tools.error.includes('tool calls'), 'Ollama tool_calls without a collector must be an explicit unsupported error.');
+const ollamaCalls = { list: [] };
+const collected = modelAdapter.consumeOllama('', '{"message":{"content":"","tool_calls":[{"function":{"name":"x","arguments":{"a":1}}}]},"done":false}\n', ollamaCalls);
+assert(!collected.error && ollamaCalls.list[0].name === 'x' && ollamaCalls.list[0].args.a === 1, 'Ollama tool_calls should be collected when tools were offered.');
 
 const openai = modelAdapter.consumeOpenAI('', 'data: {"choices":[{"delta":{"content":"Hi"}}]}\ndata: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":8,"completion_tokens":2}}\ndata: [DONE]\n');
 assert(openai.deltas.join('') === 'Hi' && openai.done, 'OpenAI SSE should read delta content and [DONE].');
 assert(openai.usage?.promptTokens === 8 && openai.usage?.completionTokens === 2, 'OpenAI usage should be normalized.');
 
 const openaiTools = modelAdapter.consumeOpenAI('', 'data: {"choices":[{"delta":{"tool_calls":[{"index":0}]}}]}\n');
-assert(openaiTools.error && openaiTools.error.includes('tool calls'), 'OpenAI tool_calls must be rejected.');
+assert(openaiTools.error && openaiTools.error.includes('tool calls'), 'OpenAI tool_calls without a collector must be rejected.');
+const openaiCalls = { list: [] };
+modelAdapter.consumeOpenAI('', 'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"x","arguments":"{\\"a\\":"}}]}}]}\ndata: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"1}"}}]},"finish_reason":"tool_calls"}]}\n', openaiCalls);
+const parsedCalls = modelAdapter.openaiCalls(openaiCalls);
+assert(parsedCalls[0].id === 'c1' && parsedCalls[0].args.a === 1 && openaiCalls.stop === 'tool_calls', 'OpenAI tool call pieces should be joined and parsed.');
+const broken = modelAdapter.openaiCalls({ list: [{ id: 'c2', name: 'x', partial: '{"a":' }] });
+assert(broken[0].invalid === '{"a":', 'Unparseable tool input should be flagged, not run.');
 
 const reasoning = modelAdapter.consumeOpenAI('', 'data: {"choices":[{"delta":{"reasoning_content":"plan"}}]}\ndata: [DONE]\n');
 assert(reasoning.reasoning.join('') === 'plan' && !reasoning.deltas.length, 'OpenAI streams should keep reasoning_content apart from the answer.');
