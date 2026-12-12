@@ -139,6 +139,8 @@ function renderModelCatalog() {
   /* Downloading a GGUF needs the Goliath app. A browser only finds models that are already running. */
   const native = Boolean(window.GoliathNative);
   list.hidden = !native;
+  const phoneHead = byId('phone-catalog-head');
+  if (phoneHead) phoneHead.hidden = !native;
   const addLocal = byId('add-local-model');
   if (addLocal) addLocal.hidden = !native;
   const where = byId('settings-model-where');
@@ -1130,6 +1132,7 @@ document.addEventListener('keydown', (event) => {
 const models = setupLocalModels(setExecutionModel);
 setupDevices(models);
 setupCloudModels(models);
+setupDesktopModels(models);
 byId('add-cloud-key')?.addEventListener('click', () => {
   const dialog = byId('settings');
   if (!dialog) return;
