@@ -319,17 +319,20 @@ function setExecutionModel(model) {
   }
 }
 
-/* Goliath's voice: two of its own, Steady and Bright. Replies are read aloud as sentences arrive. */
+/* Goliath's voice: two of its own, Steady and Bright, spoken by the engine chosen in Settings.
+   Replies are read aloud as sentences arrive; a cloud or local engine fetches the next clip while one plays. */
 const speaker = (() => {
   const synth = window.speechSynthesis;
   const nativeSpeak = /GoliathApp/.test(navigator.userAgent || '')
     && window.GoliathNative
     && typeof window.GoliathNative.speak === 'function';
   const webSpeak = Boolean(synth) && typeof window.SpeechSynthesisUtterance === 'function';
-  const supported = nativeSpeak || webSpeak;
+  const clipSpeak = typeof window.Audio === 'function' && typeof window.fetch === 'function';
+  const supported = nativeSpeak || webSpeak || clipSpeak;
+  /* Close to a natural pitch and pace: big shifts are what make a synthetic voice sound robotic. */
   const profiles = {
-    steady: { label: 'Steady', pitch: 0.72, rate: 0.86, sample: 'This is Steady, Goliath’s lower voice.', hint: /male|daniel|david|alex|fred|rishi|arthur|aaron|gordon|bruce|guy|ryan/i },
-    bright: { label: 'Bright', pitch: 1.28, rate: 1.08, sample: 'This is Bright, Goliath’s lighter voice.', hint: /female|samantha|victoria|karen|moira|zira|fiona|tessa|serena|nicky|susan|allison/i }
+    steady: { label: 'Steady', pitch: 0.96, rate: 0.98, sample: 'Hey, I’m Steady. I’ll keep things calm and clear while we work.' },
+    bright: { label: 'Bright', pitch: 1.04, rate: 1.03, sample: 'Hi, I’m Bright! Tell me what you need and I’ll get on it.' }
   };
   const toggle = byId('speak-toggle');
   const label = byId('speak-label');
@@ -345,6 +348,10 @@ const speaker = (() => {
   let pumping = false;
   let gapTimer = 0;
   let speechId = 0;
+  let settings = goliathVoices.readSettings(safeStorage());
+  let fetches = new AbortController();
+  let engineDownUntil = 0;
+  let playing = null;
   const queue = [];
   const kept = new Set();
   try {
@@ -354,6 +361,14 @@ const speaker = (() => {
     if (stored && profiles[stored]) current = stored;
   } catch {
     on = false;
+  }
+
+  function safeStorage() {
+    try {
+      return window.localStorage;
+    } catch {
+      return null;
+    }
   }
 
   function shouldSpeak() {
@@ -367,17 +382,49 @@ const speaker = (() => {
       .replace(/\[([^\]\n]+)\]\([^)\s]*\)/g, '$1')
       .replace(/https?:\/\/\S+/g, 'link')
       .replace(/^[ \t]*(?:[-+*]|#{1,6}|>)[ \t]+/gm, '')
-      .replace(/[*_#|]+/g, ' ');
+      .replace(/^[ \t]*\d+[.)][ \t]+/gm, '')
+      .replace(/[*_#|]+/g, ' ')
+      .replace(/\s+([,.!?;:])/g, '$1');
   }
 
-  function systemVoice(profile) {
+  function cloudKeys() {
+    try {
+      const store = typeof readCloudStore === 'function' ? readCloudStore() : null;
+      return { openai: store?.keys?.openai || '', gemini: store?.keys?.gemini || '' };
+    } catch {
+      return {};
+    }
+  }
+
+  /* The engine a clip uses now: the chosen one, unless it failed a moment ago or is missing its key. */
+  function clipEngine() {
+    const engine = settings.engine;
+    if (engine === 'device' || !clipSpeak || !goliathVoices.engines[engine]) return null;
+    if (Date.now() < engineDownUntil) return null;
+    if (engine === 'elevenlabs' && !settings.elevenKey) return null;
+    if (engine === 'openai' && !cloudKeys().openai) return null;
+    if (engine === 'gemini' && !cloudKeys().gemini) return null;
+    return engine;
+  }
+
+  function systemVoice(id) {
     if (!webSpeak) return null;
-    const voices = synth.getVoices().filter((voice) => /^en(-|$)/i.test(voice.lang || ''));
-    const hinted = voices.find((voice) => profile.hint.test(voice.name));
-    if (hinted) return hinted;
-    if (voices.length < 2) return voices[0] || null;
-    const ranked = [...voices].sort((a, b) => a.name.localeCompare(b.name));
-    return profile === profiles.bright ? ranked[ranked.length - 1] : ranked[0];
+    return goliathVoices.bestDeviceVoice(synth.getVoices(), id);
+  }
+
+  function voiceName(id) {
+    const engine = settings.engine;
+    if (engine !== 'device') return goliathVoices.voiceFor(engine, id, settings)?.name || profiles[id].label;
+    if (nativeSpeak || !webSpeak) return profiles[id].label;
+    const voice = systemVoice(id);
+    return voice ? voice.name.replace(/^(Microsoft|Google|Apple)\s+/i, '').replace(/\s*-\s*English.*$/i, '') : profiles[id].label;
+  }
+
+  function report(message, error = false) {
+    const status = byId('tts-status');
+    if (!status) return;
+    status.textContent = message;
+    status.dataset.state = error ? 'error' : 'idle';
   }
 
   function paintVoice() {
@@ -387,7 +434,28 @@ const speaker = (() => {
       const selected = current === id;
       button.setAttribute('aria-checked', String(selected));
       button.setAttribute('aria-pressed', String(selected));
+      button.title = voiceName(id);
     }
+    const note = byId('voice-choice-note');
+    if (note) note.textContent = 'Steady speaks as ' + voiceName('steady') + '. Bright speaks as ' + voiceName('bright') + '.';
+    const engine = byId('tts-engine');
+    if (engine && engine.value !== settings.engine) engine.value = settings.engine;
+    const spec = goliathVoices.engines[settings.engine];
+    const engineNote = byId('tts-engine-note');
+    if (engineNote) engineNote.textContent = spec?.note || '';
+    const eleven = byId('tts-eleven');
+    if (eleven) eleven.hidden = settings.engine !== 'elevenlabs';
+    const local = byId('tts-local');
+    if (local) local.hidden = settings.engine !== 'local';
+    const key = byId('tts-eleven-key');
+    if (key && document.activeElement !== key) key.value = settings.elevenKey ? '••••••••' + settings.elevenKey.slice(-4) : '';
+    const url = byId('tts-local-url');
+    if (url && document.activeElement !== url) url.value = settings.localUrl;
+    const names = byId('tts-local-voices');
+    if (names && document.activeElement !== names) names.value = settings.localVoices;
+    if (settings.engine === 'openai' && !cloudKeys().openai) report('Add an OpenAI key under Cloud models first. Until then the device voice speaks.', true);
+    else if (settings.engine === 'gemini' && !cloudKeys().gemini) report('Add a Gemini key under Cloud models first. Until then the device voice speaks.', true);
+    else if (settings.engine === 'elevenlabs' && !settings.elevenKey) report('Paste your ElevenLabs API key. Until then the device voice speaks.', true);
   }
 
   function paint() {
@@ -413,23 +481,15 @@ const speaker = (() => {
     if (quiet) quiet();
   }
 
-  function piecesOf(text) {
-    const parts = [];
-    let rest = String(text || '').replace(/\s+/g, ' ').trim();
-    while (rest.length > 220) {
-      let cut = rest.lastIndexOf(' ', 220);
-      if (cut < 40) cut = 220;
-      parts.push(rest.slice(0, cut));
-      rest = rest.slice(cut).trim();
-    }
-    if (rest) parts.push(rest);
-    return parts;
-  }
-
   function finishPiece(job) {
     if (job.done) return;
     job.done = true;
     clearTimeout(job.watch);
+    if (job.url) URL.revokeObjectURL(job.url);
+    if (playing === job) {
+      playing = null;
+      stopMeter();
+    }
     if (queue[0] === job) queue.shift();
     pumping = false;
     if (job.token === epoch) {
@@ -440,13 +500,131 @@ const speaker = (() => {
     pump();
   }
 
+  /* Audio clips play through an analyser when the page may use one, so the orb moves with the real voice. */
+  let meterContext = null;
+  let analyser = null;
+  let routedPlayer = null;
+  let plainPlayer = null;
+  let meterFrame = 0;
+  let meterAt = 0;
+  const silence = URL.createObjectURL(new Blob([goliathVoices.wav(new Uint8Array(4800))], { type: 'audio/wav' }));
+
+  function player() {
+    if (routedPlayer && meterContext?.state === 'running') return routedPlayer;
+    if (!plainPlayer) {
+      plainPlayer = new Audio();
+      plainPlayer.preload = 'auto';
+    }
+    return plainPlayer;
+  }
+
+  function startMeter() {
+    if (!analyser || player() !== routedPlayer) return;
+    const samples = new Uint8Array(analyser.fftSize);
+    const tick = (now) => {
+      meterFrame = requestAnimationFrame(tick);
+      if (now - meterAt < 70) return;
+      meterAt = now;
+      analyser.getByteTimeDomainData(samples);
+      let sum = 0;
+      for (const value of samples) sum += (value - 128) * (value - 128);
+      const level = Math.sqrt(sum / samples.length) / 128;
+      if (level > 0.02) window.goliathDisplay?.pulse(Math.min(0.5, level * 2.4));
+    };
+    meterFrame = requestAnimationFrame(tick);
+  }
+
+  function stopMeter() {
+    cancelAnimationFrame(meterFrame);
+    meterFrame = 0;
+  }
+
+  function fetchClip(job, engine) {
+    if (!job.clip || job.engine !== engine) {
+      job.engine = engine;
+      job.clip = goliathVoices.clip(engine, job.text, current, settings, cloudKeys(), fetches.signal);
+      job.clip.catch(() => {});
+    }
+    return job.clip;
+  }
+
+  /* Starts the next few clips early, so there is no silence between sentences. */
+  function prefetch() {
+    const engine = clipEngine();
+    if (!engine) return;
+    for (const job of queue.slice(0, 3)) {
+      if (job.token === epoch && !job.done) fetchClip(job, engine);
+    }
+  }
+
+  function engineFailed(error) {
+    engineDownUntil = Date.now() + 60000;
+    const message = (error?.message || 'The voice engine failed.') + ' The device voice speaks for the next minute.';
+    report(message, true);
+    try { record(message, 'error'); } catch { /* The status line still shows it. */ }
+  }
+
+  function speakClip(job, engine) {
+    fetchClip(job, engine).then((blob) => {
+      if (job.token !== epoch || job.done || queue[0] !== job) return;
+      job.url = URL.createObjectURL(blob);
+      const audio = player();
+      playing = job;
+      const done = () => {
+        if (playing === job) finishPiece(job);
+      };
+      audio.onplaying = () => {
+        window.goliathDisplay?.speaking(true);
+        startMeter();
+      };
+      audio.onloadedmetadata = () => {
+        if (!Number.isFinite(audio.duration)) return;
+        clearTimeout(job.watch);
+        job.watch = setTimeout(done, audio.duration * 1000 + 4000);
+      };
+      audio.onended = done;
+      audio.onerror = () => {
+        if (playing !== job || job.done) return;
+        playing = null;
+        stopMeter();
+        clearTimeout(job.watch);
+        speakDevice(job);
+      };
+      job.watch = setTimeout(done, 30000 + job.text.length * 120);
+      audio.src = job.url;
+      const started = audio.play();
+      started?.catch?.((error) => {
+        if (playing !== job || job.done) return;
+        playing = null;
+        clearTimeout(job.watch);
+        /* The browser refused to play without a tap: read this piece with the device voice instead. */
+        if (error?.name === 'NotAllowedError') report('Tap anywhere once so the browser lets Goliath play its voice.', true);
+        speakDevice(job);
+      });
+    }, (error) => {
+      if (job.token !== epoch || job.done || fetches.signal.aborted) return;
+      engineFailed(error);
+      if (queue[0] === job) speakDevice(job);
+    });
+  }
+
   function speakNow(job) {
     if (job.token !== epoch || queue[0] !== job) {
       pumping = false;
       pump();
       return;
     }
+    const engine = clipEngine();
+    if (engine) {
+      speakClip(job, engine);
+      return;
+    }
+    speakDevice(job);
+  }
+
+  function speakDevice(job) {
     const profile = profiles[current] || profiles.steady;
+    clearTimeout(job.watch);
     job.watch = setTimeout(() => finishPiece(job), 8000 + job.text.length * 45);
     if (nativeSpeak) {
       try {
@@ -456,14 +634,23 @@ const speaker = (() => {
       }
       return;
     }
+    if (!webSpeak) {
+      finishPiece(job);
+      return;
+    }
     const utterance = new SpeechSynthesisUtterance(job.text);
     kept.add(utterance);
     utterance.lang = 'en-US';
     utterance.pitch = profile.pitch;
     utterance.rate = profile.rate;
     try {
-      const voice = systemVoice(profile);
-      if (voice) utterance.voice = voice;
+      const voice = systemVoice(current);
+      if (voice) {
+        utterance.voice = voice;
+        utterance.lang = voice.lang || 'en-US';
+        /* A natural or neural voice already sounds like a person; leave its pitch alone. */
+        if (/natural|neural|premium|enhanced|siri/i.test(voice.name)) utterance.pitch = 1;
+      }
     } catch {
       /* Pitch and rate still make Steady and Bright different. */
     }
@@ -485,6 +672,7 @@ const speaker = (() => {
   }
 
   function pump() {
+    prefetch();
     if (pumping || !queue.length) return;
     const job = queue[0];
     if (job.token !== epoch) {
@@ -518,7 +706,9 @@ const speaker = (() => {
   function say(text) {
     if (!supported || !/[\p{L}\p{N}]/u.test(text)) return false;
     const token = epoch;
-    const parts = piecesOf(text).filter((part) => /[\p{L}\p{N}]/u.test(part));
+    const engine = clipEngine();
+    const limit = engine ? goliathVoices.engines[engine].limit : 220;
+    const parts = goliathVoices.pieces(text, limit).filter((part) => /[\p{L}\p{N}]/u.test(part));
     if (!parts.length) return false;
     for (const part of parts) {
       queued += 1;
@@ -532,11 +722,25 @@ const speaker = (() => {
     if (!supported) return;
     epoch += 1;
     queued = 0;
+    for (const job of queue) {
+      clearTimeout(job.watch);
+      if (job.url) URL.revokeObjectURL(job.url);
+    }
     queue.length = 0;
     pumping = false;
     gap = true;
     clearTimeout(gapTimer);
     kept.clear();
+    fetches.abort();
+    fetches = new AbortController();
+    if (playing) {
+      playing = null;
+      stopMeter();
+      for (const audio of [routedPlayer, plainPlayer]) {
+        if (!audio) continue;
+        try { audio.pause(); } catch { /* Already stopped. */ }
+      }
+    }
     if (nativeSpeak) {
       try { window.GoliathNative.stopSpeaking(); } catch { /* The page can still show the reply. */ }
     } else if (webSpeak) {
@@ -557,6 +761,25 @@ const speaker = (() => {
     if (hold) return;
     cancel();
     say(profiles[id].sample);
+  }
+
+  function saveSettings(change) {
+    settings = { ...settings, ...change };
+    engineDownUntil = 0;
+    try {
+      goliathVoices.writeSettings(safeStorage(), settings);
+    } catch {
+      /* The choice still holds for this visit. */
+    }
+    report('');
+    paintVoice();
+  }
+
+  function sample() {
+    if (hold) return;
+    cancel();
+    const name = voiceName(current);
+    say(profiles[current].sample.replace(/I’m (Steady|Bright)/, 'I’m ' + name));
   }
 
   function toggleSpeak() {
@@ -593,9 +816,66 @@ const speaker = (() => {
   byId('voice-steady')?.addEventListener('click', () => choose('steady'));
   byId('voice-bright')?.addEventListener('click', () => choose('bright'));
   byId('voice')?.addEventListener('click', cancel);
+  byId('tts-engine')?.addEventListener('change', (event) => {
+    if (!goliathVoices.engines[event.target.value]) return;
+    saveSettings({ engine: event.target.value });
+    sample();
+  });
+  byId('tts-eleven-key')?.addEventListener('change', (event) => {
+    const value = event.target.value.trim();
+    if (value.startsWith('••')) return;
+    saveSettings({ elevenKey: value.slice(0, 256) });
+    if (value) sample();
+  });
+  byId('tts-local-url')?.addEventListener('change', (event) => {
+    const value = event.target.value.trim();
+    try {
+      if (value) goliathVoices.localBase(value);
+    } catch (error) {
+      report(error.message, true);
+      return;
+    }
+    saveSettings({ localUrl: value });
+  });
+  byId('tts-local-voices')?.addEventListener('change', (event) => saveSettings({ localVoices: event.target.value.trim().slice(0, 200) }));
+  byId('tts-test')?.addEventListener('click', sample);
   let warmed = false;
+  /* Browsers only let a page start audio after a tap, so the first tap unlocks every way Goliath speaks. */
   function warmWebSpeech() {
-    if (!webSpeak || nativeSpeak) return;
+    if (clipSpeak) {
+      try {
+        if (!plainPlayer) {
+          plainPlayer = new Audio();
+          plainPlayer.preload = 'auto';
+        }
+        const Context = window.AudioContext || window.webkitAudioContext;
+        if (!meterContext && typeof Context === 'function') {
+          meterContext = new Context();
+          routedPlayer = new Audio();
+          routedPlayer.preload = 'auto';
+          analyser = meterContext.createAnalyser();
+          analyser.fftSize = 512;
+          meterContext.createMediaElementSource(routedPlayer).connect(analyser);
+          analyser.connect(meterContext.destination);
+        }
+        if (meterContext?.state === 'suspended') meterContext.resume().catch(() => {});
+        if (!warmed && !playing) {
+          for (const audio of [plainPlayer, routedPlayer]) {
+            if (!audio) continue;
+            audio.src = silence;
+            audio.play()?.catch?.(() => {});
+          }
+        }
+      } catch {
+        /* Clips still play without the meter. */
+        routedPlayer = null;
+        analyser = null;
+      }
+    }
+    if (!webSpeak || nativeSpeak) {
+      warmed = true;
+      return;
+    }
     try { synth.resume(); } catch { /* Already running. */ }
     if (warmed) return;
     warmed = true;
@@ -608,6 +888,12 @@ const speaker = (() => {
   }
   document.addEventListener('pointerdown', warmWebSpeech, { passive: true });
   window.addEventListener('pagehide', cancel);
+  window.addEventListener('storage', (event) => {
+    if (event.key === goliathVoices.storageKey) {
+      settings = goliathVoices.readSettings(safeStorage());
+      paintVoice();
+    }
+  });
   if (webSpeak) synth.addEventListener?.('voiceschanged', paintVoice);
   paint();
 
