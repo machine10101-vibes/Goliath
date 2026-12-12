@@ -1229,3 +1229,357 @@ function setupCloudModels(models) {
   render();
   return { hasKeys: () => Object.keys(store.keys).length > 0 };
 }
+
+/* Desktop models: pulled through Ollama on a PC or Mac. Sizes are the q4 downloads listed on ollama.com/library (Dec 2026). */
+const desktopTiers = [
+  { key: 'laptop', label: 'Laptop', max: 8, hint: 'Up to 8 GB of GPU memory, or a 16 GB Mac' },
+  { key: 'gaming', label: 'Gaming PC', max: 24, hint: '12 to 24 GB of VRAM, or a 32 GB Mac' },
+  { key: 'workstation', label: 'Workstation', max: 48, hint: '32 to 48 GB of VRAM, or a 64 GB Mac' },
+  { key: 'heavy', label: 'Heavy', max: 96, hint: '64 to 96 GB of VRAM, or a 128 GB Mac' }
+];
+
+const DESKTOP_MODELS = [
+  { tag: 'qwen3.5:2b-q4_K_M', name: 'Qwen 3.5 2B', gb: 1.9, kinds: ['chat'] },
+  { tag: 'deepseek-r1:1.5b', name: 'DeepSeek R1 1.5B', gb: 1.1, kinds: ['reasoning'] },
+  { tag: 'granite4.2:3b', name: 'Granite 4.2 3B', gb: 2.2, kinds: ['chat', 'tools'] },
+  { tag: 'qwen3.5:4b-q4_K_M', name: 'Qwen 3.5 4B', gb: 3.3, kinds: ['chat', 'vision'] },
+  { tag: 'gemma4:e2b-it-qat', name: 'Gemma 4 E2B', gb: 4.3, kinds: ['chat', 'vision'] },
+  { tag: 'lfm2.5:8b', name: 'LFM2.5 8B-A1B', gb: 5.2, kinds: ['chat', 'fast'] },
+  { tag: 'deepseek-r1:8b', name: 'DeepSeek R1 8B', gb: 5.2, kinds: ['reasoning'] },
+  { tag: 'granite4.2:8b', name: 'Granite 4.2 8B', gb: 5.3, kinds: ['chat', 'tools'] },
+  { tag: 'gemma4:e4b-it-qat', name: 'Gemma 4 E4B', gb: 6.1, kinds: ['chat', 'vision'] },
+  { tag: 'qwen3.5:9b-q4_K_M', name: 'Qwen 3.5 9B', gb: 6.6, kinds: ['chat', 'vision'] },
+  { tag: 'mimo-v2.6:9b-q4_K_M', name: 'MiMo V2.6 9B', gb: 6.6, kinds: ['code', 'tools'] },
+  { tag: 'ornith-1.5:9b', name: 'Ornith 1.5 9B', gb: 6.6, kinds: ['chat'] },
+  { tag: 'gemma4:12b-it-qat', name: 'Gemma 4 12B', gb: 7.2, kinds: ['chat', 'vision'] },
+  { tag: 'nemotron-3.5-bolt:e4b-q4_K_M', name: 'Nemotron 3.5 Bolt E4B', gb: 7.9, kinds: ['chat', 'vision'] },
+  { tag: 'deepseek-r1:14b', name: 'DeepSeek R1 14B', gb: 9.0, kinds: ['reasoning'] },
+  { tag: 'phi4:14b', name: 'Phi-4 14B', gb: 9.1, kinds: ['chat', 'reasoning'] },
+  { tag: 'gpt-oss:20b', name: 'gpt-oss 20B', gb: 14, kinds: ['reasoning', 'tools'] },
+  { tag: 'lfm2.5:24b', name: 'LFM2.5 24B-A2B', gb: 15, kinds: ['chat', 'fast'] },
+  { tag: 'gemma4:26b-a4b-it-qat', name: 'Gemma 4 26B-A4B', gb: 16, kinds: ['chat', 'vision', 'fast'] },
+  { tag: 'qwen3.8:27b-q4_K_M', name: 'Qwen 3.8 27B', gb: 18, kinds: ['chat', 'code', 'tools'] },
+  { tag: 'granite4.2:30b', name: 'Granite 4.2 30B', gb: 18, kinds: ['chat', 'tools'] },
+  { tag: 'qwen3.6:27b', name: 'Qwen 3.6 27B', gb: 19, kinds: ['chat', 'vision'] },
+  { tag: 'gemma4:31b-it-qat', name: 'Gemma 4 31B', gb: 19, kinds: ['chat', 'vision'] },
+  { tag: 'inkling-2-mini:26b-a5b-iq4_NL', name: 'Inkling 2 Mini 26B-A5B', gb: 19, kinds: ['chat', 'vision', 'fast'] },
+  { tag: 'glm-4.7-flash:q4_K_M', name: 'GLM-4.7 Flash', gb: 19, kinds: ['code', 'tools'] },
+  { tag: 'deepseek-r1:32b', name: 'DeepSeek R1 32B', gb: 20, kinds: ['reasoning'] },
+  { tag: 'qwen3.5:35b-a3b-q4_K_M', name: 'Qwen 3.5 35B-A3B', gb: 22, kinds: ['chat', 'vision', 'fast'] },
+  { tag: 'qwen3.6:35b', name: 'Qwen 3.6 35B-A3B', gb: 23, kinds: ['chat', 'vision', 'fast'] },
+  { tag: 'ornith-1.5:35b', name: 'Ornith 1.5 35B', gb: 23, kinds: ['chat'] },
+  { tag: 'flint-1.1:40b-a2b-q4_K_M', name: 'Flint 1.1 40B-A2B', gb: 24, kinds: ['code', 'tools'] },
+  { tag: 'nemotron-3.5-lightning:30b-a3b-q4_K_M', name: 'Nemotron 3.5 Lightning 30B', gb: 25, kinds: ['chat', 'tools', 'fast'] },
+  { tag: 'nemotron-3.5-bolt:74b-a9b', name: 'Nemotron 3.5 Bolt 74B-A9B', gb: 25, kinds: ['chat', 'vision'] },
+  { tag: 'qwen4:35b-a3b-q4_K_M', name: 'Qwen 4 35B-A3B', gb: 37, kinds: ['chat', 'code', 'tools'] },
+  { tag: 'ripple-preview:65b-q4_K_M', name: 'Ripple Preview 65B', gb: 39, kinds: ['code', 'tools'] },
+  { tag: 'deepseek-r1:70b', name: 'DeepSeek R1 70B', gb: 43, kinds: ['reasoning'] },
+  { tag: 'llama3.3:70b', name: 'Llama 3.3 70B', gb: 43, kinds: ['chat'] },
+  { tag: 'gpt-oss:120b', name: 'gpt-oss 120B', gb: 65, kinds: ['reasoning', 'tools'] },
+  { tag: 'llama4:scout', name: 'Llama 4 Scout', gb: 67, kinds: ['chat', 'vision'] },
+  { tag: 'ornith-1.5:122b-q4_K_M', name: 'Ornith 1.5 122B', gb: 77, kinds: ['chat'] },
+  { tag: 'mistral-medium-3.5:128b', name: 'Mistral Medium 3.5 128B', gb: 80, kinds: ['chat', 'vision'] },
+  { tag: 'qwen3.5:122b-a10b-q4_K_M', name: 'Qwen 3.5 122B-A10B', gb: 81, kinds: ['chat', 'vision'] },
+  { tag: 'nemotron-3-super:120b', name: 'Nemotron 3 Super 120B', gb: 87, kinds: ['chat', 'tools'] }
+];
+
+/* Weights plus room for the context cache: about 10%, at least 1.5 GB. */
+function desktopModelNeed(gb) {
+  return Math.ceil(gb + Math.max(1.5, gb * 0.1));
+}
+
+function desktopTierFor(need) {
+  return desktopTiers.find((tier) => need <= tier.max) || null;
+}
+
+function desktopModelGroups(models = DESKTOP_MODELS) {
+  const groups = desktopTiers.map((tier) => ({ ...tier, models: [] }));
+  for (const model of models) {
+    const need = desktopModelNeed(model.gb);
+    const tier = desktopTierFor(need);
+    if (!tier) continue;
+    groups.find((group) => group.key === tier.key).models.push({ ...model, need });
+  }
+  for (const group of groups) group.models.sort((a, b) => a.need - b.need || a.name.localeCompare(b.name));
+  return groups;
+}
+
+/* Ollama streams one JSON object per line. Layers report their own totals, so add them up. */
+function pullProgress(state, event) {
+  if (event && typeof event.error === 'string') throw new Error('Ollama: ' + event.error);
+  const next = { layers: { ...(state?.layers || {}) }, status: event?.status || state?.status || '', percent: state?.percent ?? -1 };
+  if (event?.digest && Number(event.total) > 0) {
+    next.layers[event.digest] = { total: Number(event.total), completed: Number(event.completed) || 0 };
+  }
+  const layers = Object.values(next.layers);
+  const total = layers.reduce((sum, layer) => sum + layer.total, 0);
+  if (total > 0) next.percent = Math.min(100, Math.floor(layers.reduce((sum, layer) => sum + layer.completed, 0) * 100 / total));
+  if (next.status === 'success') next.percent = 100;
+  return next;
+}
+
+async function pullOllamaModel(endpoint, tag, signal, onProgress) {
+  let response;
+  try {
+    response = await fetchLocal(endpoint.base + '/api/pull', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
+      body: JSON.stringify({ model: tag, stream: true }),
+      signal,
+      mode: 'cors',
+      credentials: 'omit',
+      redirect: 'error',
+      referrerPolicy: 'no-referrer',
+      cache: 'no-store',
+      targetAddressSpace: endpoint.addressSpace
+    });
+  } catch (error) {
+    if (signal.aborted) throw signal.reason ?? error;
+    throw new Error('Could not reach Ollama at ' + endpoint.base + '. Start Ollama with OLLAMA_ORIGINS set to ' + location.origin + ', then try again.', { cause: error });
+  }
+  if (!response.ok) throw new Error(await readModelHttpError(response));
+  let state = pullProgress(null, { status: 'starting' });
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  const take = (line) => {
+    if (!line.trim()) return;
+    state = pullProgress(state, JSON.parse(line));
+    onProgress?.(state);
+  };
+  for (;;) {
+    const { value, done } = await reader.read();
+    buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+    const lines = buffer.split('\n');
+    buffer = lines.pop();
+    lines.forEach(take);
+    if (done) break;
+  }
+  take(buffer);
+  if (state.status !== 'success') throw new Error('Ollama stopped before the download finished. Try again to resume.');
+  return state;
+}
+
+function desktopPullTarget(active) {
+  if (active && active.endpoint.provider === modelProviders.ollama) return active.endpoint;
+  if (inGoliathApp() || isMobileDevice()) return null;
+  return readModelEndpoint(modelProviders.ollama.url, modelProviders.ollama);
+}
+
+const desktopVramKey = 'goliath.desktop.vram';
+
+function setupDesktopModels(models) {
+  if (typeof document === 'undefined') return null;
+  const element = (id) => document.getElementById(id);
+  const list = element('desktop-catalog');
+  const vramInput = element('desktop-vram');
+  const status = element('desktop-model-status');
+  const meter = element('desktop-model-meter');
+  const bar = element('desktop-model-meter-bar');
+  const where = element('desktop-model-where');
+  if (!list) return null;
+  let installed = new Set();
+  let pulling = null;
+
+  try {
+    const saved = localStorage.getItem(desktopVramKey);
+    if (saved && vramInput) vramInput.value = saved;
+  } catch {
+    /* Storage can be blocked; the filter then starts at All. */
+  }
+
+  function report(message, error = false) {
+    if (!status) return;
+    status.textContent = message;
+    status.dataset.state = error ? 'error' : 'idle';
+  }
+
+  function showMeter(percent) {
+    if (!meter || !bar) return;
+    meter.hidden = percent < 0;
+    if (!meter.hidden) bar.style.width = Math.max(0, Math.min(100, percent)) + '%';
+  }
+
+  function describeTarget() {
+    const target = desktopPullTarget(models.getActive());
+    if (where) {
+      where.textContent = target
+        ? 'Downloads go to Ollama at ' + target.base + '.'
+        : 'Connect to Ollama on your PC first (Find a model already running, using its network address). Downloads go to that PC, not this phone.';
+    }
+    return target;
+  }
+
+  async function refreshInstalled() {
+    const target = describeTarget();
+    if (!target) return;
+    const request = new AbortController();
+    const timer = setTimeout(() => request.abort(), 4000);
+    try {
+      const data = await requestLocalModel(target, '/api/tags', request.signal);
+      installed = new Set((modelProviders.ollama.models(data) || []).map(String));
+      render();
+    } catch {
+      /* Ollama is not running yet; the catalog still shows. */
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function isInstalled(tag) {
+    return installed.has(tag) || (!tag.includes(':') && installed.has(tag + ':latest'));
+  }
+
+  function use(model, target) {
+    models.connect({ endpoint: target, id: model.tag, device: null, source: 'Ollama', label: 'Ollama · ' + model.tag });
+    report('Using ' + model.name + ' through Ollama.');
+  }
+
+  async function download(model) {
+    const target = describeTarget();
+    if (!target) {
+      report('Connect to Ollama on your PC first, then download.', true);
+      return;
+    }
+    if (pulling) {
+      report('Wait for ' + pulling.model.name + ' to finish, or stop it.', true);
+      return;
+    }
+    const request = new AbortController();
+    pulling = { model, request };
+    render();
+    window.goliathDisplay?.push('Download ' + model.name + ' to desktop', 'running');
+    report('Downloading ' + model.name + ' (' + model.gb + ' GB) into Ollama…');
+    showMeter(0);
+    try {
+      await pullOllamaModel(target, model.tag, request.signal, (state) => {
+        showMeter(state.percent);
+        const button = list.querySelector('button[data-tag="' + CSS.escape(model.tag) + '"]');
+        if (button && state.percent >= 0) button.textContent = state.percent + '%';
+        if (state.percent < 0 && state.status) report(model.name + ': ' + state.status + '…');
+      });
+      installed.add(model.tag);
+      report(model.name + ' is ready in Ollama.');
+      window.goliathDisplay?.push('Downloaded ' + model.name, 'complete');
+      if (!models.getActive()) use(model, target);
+    } catch (error) {
+      const stopped = request.signal.aborted;
+      report(stopped ? 'Stopped ' + model.name + '. Download again to resume where it left off.' : error.message, !stopped);
+      window.goliathDisplay?.push(stopped ? 'Stopped ' + model.name + ' download' : 'Download ' + model.name, stopped ? 'complete' : 'error');
+    } finally {
+      pulling = null;
+      showMeter(-1);
+      render();
+    }
+  }
+
+  async function copyCommand(model, button) {
+    const command = 'ollama pull ' + model.tag;
+    try {
+      await navigator.clipboard.writeText(command);
+      button.textContent = 'Copied';
+      setTimeout(() => { button.textContent = 'Copy'; }, 1500);
+    } catch {
+      report('Run this in a terminal: ' + command);
+    }
+  }
+
+  function chip(text, kind) {
+    const tag = document.createElement('span');
+    tag.className = 'chip';
+    if (kind) tag.dataset.kind = kind;
+    tag.textContent = text;
+    return tag;
+  }
+
+  function render() {
+    const target = describeTarget();
+    const limit = Number(vramInput?.value) || Infinity;
+    const groups = desktopModelGroups();
+    list.replaceChildren();
+    for (const group of groups) {
+      if (!group.models.length) continue;
+      const section = document.createElement('li');
+      section.className = 'tier';
+      section.dataset.tier = group.key;
+      const head = document.createElement('div');
+      head.className = 'tier-head';
+      const name = document.createElement('strong');
+      name.textContent = group.label;
+      const hint = document.createElement('span');
+      hint.textContent = group.hint;
+      head.append(name, hint);
+      const rows = document.createElement('ul');
+      rows.className = 'model-catalog';
+      for (const model of group.models) {
+        const item = document.createElement('li');
+        const fits = model.need <= limit;
+        if (!fits) item.dataset.fit = 'no';
+        const have = isInstalled(model.tag);
+        const active = models.getActive();
+        const inUse = Boolean(active && active.endpoint.provider === modelProviders.ollama && active.id === model.tag);
+        if (inUse) item.dataset.active = 'true';
+        const copy = document.createElement('div');
+        copy.className = 'model-copy';
+        const title = document.createElement('strong');
+        title.textContent = model.name;
+        const meta = document.createElement('span');
+        meta.textContent = model.gb + ' GB download · needs ~' + model.need + ' GB' + (have ? (inUse ? ' · in use' : ' · in Ollama') : '') + (fits ? '' : ' · too big for ' + limit + ' GB');
+        const chips = document.createElement('div');
+        chips.className = 'chips';
+        chips.append(...model.kinds.map((kind) => chip(kind, kind)));
+        const code = document.createElement('code');
+        code.textContent = model.tag;
+        copy.append(title, meta, chips, code);
+        const actions = document.createElement('div');
+        actions.className = 'model-actions';
+        const primary = document.createElement('button');
+        primary.type = 'button';
+        primary.dataset.tag = model.tag;
+        if (pulling && pulling.model.tag === model.tag) {
+          primary.textContent = 'Stop';
+          primary.addEventListener('click', () => pulling?.request.abort());
+        } else if (inUse) {
+          primary.textContent = 'In use';
+          primary.disabled = true;
+        } else if (have && target) {
+          primary.textContent = 'Use';
+          primary.addEventListener('click', () => use(model, target));
+        } else {
+          primary.textContent = 'Download';
+          primary.disabled = !target || Boolean(pulling);
+          primary.addEventListener('click', () => download(model));
+        }
+        const copyButton = document.createElement('button');
+        copyButton.type = 'button';
+        copyButton.dataset.role = 'copy';
+        copyButton.textContent = 'Copy';
+        copyButton.title = 'Copy: ollama pull ' + model.tag;
+        copyButton.addEventListener('click', () => copyCommand(model, copyButton));
+        actions.append(primary, copyButton);
+        item.append(copy, actions);
+        rows.append(item);
+      }
+      section.append(head, rows);
+      list.append(section);
+    }
+  }
+
+  vramInput?.addEventListener('change', () => {
+    try {
+      localStorage.setItem(desktopVramKey, vramInput.value);
+    } catch {
+      /* Not saved; the filter still applies now. */
+    }
+    render();
+  });
+  element('desktop-refresh')?.addEventListener('click', () => {
+    report('Checking which models Ollama already has…');
+    refreshInstalled().then(() => report(installed.size ? 'Ollama has ' + installed.size + (installed.size === 1 ? ' model.' : ' models.') : 'Ollama did not answer, or has no models yet.'));
+  });
+  models.onChange(() => {
+    render();
+    refreshInstalled();
+  });
+  return { render, refreshInstalled };
+}

@@ -29,6 +29,7 @@ jobs:
           node --check scripts/check-cloud-models.mjs
           node --check scripts/check-mcp.mjs
           node --check scripts/check-github.mjs
+          node --check scripts/check-desktop-models.mjs
           node scripts/check-progress.mjs
           node scripts/check-adapter.mjs
           node scripts/check-records.mjs
@@ -36,3 +37,4 @@ jobs:
           node scripts/check-cloud-models.mjs
           node scripts/check-mcp.mjs
           node scripts/check-github.mjs
+          node scripts/check-desktop-models.mjs

@@ -182,9 +182,36 @@
         <p class="settings-note" id="settings-model-browser" hidden>Goliath finds Ollama, LM Studio or PocketPal running on this device. To run a model inside Goliath on an Android phone, install the app.</p>
         <p class="settings-note" id="settings-model-status" role="status"></p>
         <div class="meter" id="settings-model-meter" hidden><span id="settings-model-meter-bar"></span></div>
-        <ul class="model-catalog" id="model-catalog"></ul>
+        <div class="catalog-badge" data-device="phone" id="phone-catalog-head"><span class="device-tag">Phone</span><span>Runs inside the Goliath app on this phone</span></div>
+        <ul class="model-catalog" id="model-catalog" data-device="phone"></ul>
         <button type="button" id="add-local-model">Add local model</button>
         <button type="button" id="settings-model-setup">Find a model already running</button>
+      </section>
+      <section id="settings-desktop" class="desktop-models">
+        <h3>Desktop models</h3>
+        <div class="catalog-badge" data-device="desktop"><span class="device-tag">Desktop</span><span>Runs on your PC or Mac through Ollama</span></div>
+        <p class="settings-note" id="desktop-model-where"></p>
+        <div class="desktop-filter">
+          <label>Your GPU memory
+            <select id="desktop-vram">
+              <option value="">Show all</option>
+              <option value="8">8 GB (laptop)</option>
+              <option value="12">12 GB</option>
+              <option value="16">16 GB</option>
+              <option value="24">24 GB</option>
+              <option value="32">32 GB</option>
+              <option value="48">48 GB</option>
+              <option value="64">64 GB</option>
+              <option value="80">80 GB</option>
+              <option value="96">96 GB</option>
+            </select>
+          </label>
+          <button type="button" id="desktop-refresh">Check Ollama</button>
+        </div>
+        <p class="settings-note">On a Mac, count about two thirds of its unified memory. Models that need more than you pick are dimmed; they may still run slowly with part of the model on the CPU.</p>
+        <p class="settings-note" id="desktop-model-status" role="status"></p>
+        <div class="meter" id="desktop-model-meter" hidden><span id="desktop-model-meter-bar"></span></div>
+        <ul class="desktop-catalog" id="desktop-catalog"></ul>
       </section>
       <section id="settings-cloud">
         <h3>Cloud models</h3>
