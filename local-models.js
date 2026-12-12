@@ -349,6 +349,152 @@ function readPhoneEndpoint(host, port, token) {
 }
 
 /* Providers whose chat API takes tool definitions. The phone engines run small models without them. */
+/* Agents: saved profiles (instructions, model, tools, step budget) that run a goal as a multi-step tool loop. */
+const goliathAgents = {
+  storageKey: 'goliath.agents',
+  activeKey: 'goliath.agent',
+  defaultSteps: 12,
+  maxSteps: 30,
+
+  normalize(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const name = String(raw.name || '').trim().slice(0, 60);
+    if (!name) return null;
+    const steps = Math.round(Number(raw.steps));
+    const model = String(raw.model || '');
+    return {
+      id: String(raw.id || '').slice(0, 80) || 'agent-' + Math.random().toString(36).slice(2, 10),
+      name,
+      instructions: String(raw.instructions || '').slice(0, 4000),
+      /* '' follows the model chosen under the command box; cloud:<provider>:<model id> pins a cloud model. */
+      model: /^cloud:[a-z]+:.+/.test(model) ? model.slice(0, 300) : '',
+      /* all: every MCP server; none: no MCP tools; pick: only the servers listed. */
+      tools: ['all', 'none', 'pick'].includes(raw.tools) ? raw.tools : 'all',
+      servers: Array.isArray(raw.servers) ? raw.servers.map(String).slice(0, 12) : [],
+      steps: Number.isFinite(steps) ? Math.min(goliathAgents.maxSteps, Math.max(1, steps)) : goliathAgents.defaultSteps,
+      autoRun: Boolean(raw.autoRun)
+    };
+  },
+
+  list() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(goliathAgents.storageKey) || '[]');
+      if (!Array.isArray(raw)) return [];
+      return raw.map((item) => goliathAgents.normalize(item)).filter(Boolean).slice(0, 24);
+    } catch {
+      return [];
+    }
+  },
+
+  save(agents) {
+    const clean = agents.map((item) => goliathAgents.normalize(item)).filter(Boolean).slice(0, 24);
+    localStorage.setItem(goliathAgents.storageKey, JSON.stringify(clean));
+    return clean;
+  },
+
+  get(id) {
+    return id ? goliathAgents.list().find((agent) => agent.id === id) || null : null;
+  },
+
+  /* The agent the command box runs, or null for plain chat. */
+  active(id) {
+    try {
+      if (id !== undefined) {
+        if (id) localStorage.setItem(goliathAgents.activeKey, id);
+        else localStorage.removeItem(goliathAgents.activeKey);
+      }
+      return goliathAgents.get(localStorage.getItem(goliathAgents.activeKey));
+    } catch {
+      return null;
+    }
+  },
+
+  usesTool(agent, tool) {
+    if (tool.builtin) return true;
+    if (agent.tools === 'none') return false;
+    if (agent.tools === 'pick') return Boolean(tool.server && agent.servers.includes(tool.server.id));
+    return true;
+  },
+
+  /* The harness instructions go first, the agent's own after, then any project instructions. */
+  prompt(agent, canUseTools) {
+    const lines = [
+      'You are ' + agent.name + ', an autonomous agent running inside the Goliath command center.',
+      'Treat the user\'s message as a goal to complete, not just a question to answer.',
+      canUseTools
+        ? 'Work in steps. Start by calling update_plan with a short list of steps. Then act with your tools, check each result, and call update_plan again as steps finish. Do not ask the user for permission between steps; keep going until the goal is done or you are truly blocked.'
+        : 'You cannot call tools in this run, so think the goal through step by step and give the most complete result you can in one reply.',
+      'You have at most ' + agent.steps + ' steps. Each round of tool calls uses one.',
+      'Finish with a short report: what you did, the result, and anything left open.'
+    ];
+    if (agent.instructions.trim()) lines.push('', 'Your instructions:', agent.instructions.trim());
+    return lines.join('\n');
+  },
+
+  withPrompt(agent, messages, canUseTools) {
+    const head = goliathAgents.prompt(agent, canUseTools);
+    const list = messages.slice();
+    if (list[0]?.role === 'system') list[0] = { role: 'system', content: (head + '\n\n' + list[0].content).slice(0, 8000) };
+    else list.unshift({ role: 'system', content: head });
+    return list;
+  },
+
+  /* A pinned cloud model, built from the saved key; null when the agent follows the chosen model. */
+  model(agent) {
+    if (!agent?.model) return null;
+    const [, provider, ...rest] = agent.model.split(':');
+    const id = rest.join(':');
+    const store = readCloudStore();
+    if (!cloudProviders[provider] || !store.keys[provider] || !id) return null;
+    return cloudChoice(cloudProviders[provider], store.keys[provider], id);
+  },
+
+  /* The built-in planning tool. It runs in the page, so it never needs approval. */
+  planTool(plan) {
+    return {
+      name: 'update_plan',
+      label: 'Plan',
+      builtin: true,
+      description: 'Show the user your plan for the goal as a checklist. Send the whole list each time, with each step marked pending, running or done.',
+      schema: {
+        type: 'object',
+        properties: {
+          steps: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                title: { type: 'string' },
+                status: { type: 'string', enum: ['pending', 'running', 'done'] }
+              },
+              required: ['title', 'status']
+            }
+          }
+        },
+        required: ['steps']
+      },
+      run(args) {
+        const steps = Array.isArray(args?.steps) ? args.steps : [];
+        plan.length = 0;
+        for (const step of steps.slice(0, 20)) {
+          const title = String(step?.title || '').trim().slice(0, 160);
+          if (!title) continue;
+          plan.push({ title, status: ['pending', 'running', 'done'].includes(step.status) ? step.status : 'pending' });
+        }
+        if (!plan.length) return { text: 'The plan needs at least one step with a title.', isError: true };
+        const done = plan.filter((step) => step.status === 'done').length;
+        return { text: 'Plan shown to the user: ' + done + ' of ' + plan.length + ' steps done.', isError: false };
+      }
+    };
+  },
+
+  planText(plan) {
+    if (!plan.length) return '';
+    const mark = { done: '✓', running: '▸', pending: '○' };
+    return '**Plan**\n\n' + plan.map((step) => '- ' + mark[step.status] + ' ' + step.title).join('\n') + '\n\n';
+  }
+};
+
 const toolProviders = new Set(['anthropic', 'cloud', 'ollama', 'openai']);
 const maxToolRounds = 8;
 
@@ -526,34 +672,44 @@ function appendToolTurn(name, convo, turn, results) {
 
 async function generateLocalReply(model, messages, signal, onDelta, info) {
   const name = providerName(model);
-  const convo = modelAdapter.normalizeMessages(messages);
+  const agent = info?.agent ? goliathAgents.normalize(info.agent) : null;
+  const plan = [];
   let tools = [];
-  if (toolProviders.has(name) && typeof goliathMcp !== 'undefined' && goliathMcp.servers().length) {
+  if (toolProviders.has(name) && typeof goliathMcp !== 'undefined' && goliathMcp.servers().length && agent?.tools !== 'none') {
     try {
       const found = await goliathMcp.tools(signal);
-      tools = found.tools;
+      tools = agent ? found.tools.filter((tool) => goliathAgents.usesTool(agent, tool)) : found.tools;
       if (found.failed.length && info) info.toolNote = 'Could not reach ' + found.failed.join(', ') + '.';
     } catch (error) {
       if (signal.aborted) throw signal.reason ?? error;
     }
   }
-  /* Tool activity stays in the reply above the answer, so the thread shows what ran. */
+  if (agent && toolProviders.has(name)) tools.unshift(goliathAgents.planTool(plan));
+  const maxRounds = agent ? agent.steps : maxToolRounds;
+  const convo = modelAdapter.normalizeMessages(agent ? goliathAgents.withPrompt(agent, messages, tools.length > 0) : messages);
+  /* Tool activity stays in the reply above the answer, so the thread shows what ran. An agent's plan sits on top. */
   let shown = '';
+  const view = (extra = '') => goliathAgents.planText(plan) + shown + extra;
   for (let round = 0; ; round += 1) {
+    if (agent && info) {
+      /* The round after the budget is spent only writes the final report, so it counts as the last step. */
+      info.steps = Math.min(round + 1, maxRounds);
+      info.onStep?.({ step: info.steps, max: maxRounds, final: round >= maxRounds, plan: plan.slice() });
+    }
     let turn;
     try {
-      turn = await streamReply(model, name, convo, tools, round >= maxToolRounds, signal, (visible) => onDelta?.(shown + visible), info);
+      turn = await streamReply(model, name, convo, tools, round >= maxRounds, signal, (visible) => onDelta?.(view(visible)), info);
     } catch (error) {
       if (error?.toolsRejected && round === 0) {
         tools = [];
-        if (info) info.toolNote = 'This model does not support tools, so MCP tools were left out.';
+        if (info) info.toolNote = 'This model does not support tools, so ' + (agent ? 'the agent ran without them.' : 'MCP tools were left out.');
         round -= 1;
         continue;
       }
       throw error;
     }
     if (!turn.calls.length) {
-      const reply = (shown + turn.answer).trim();
+      const reply = view(turn.answer).trim();
       if (reply) return reply;
       throw new Error('The model returned no text. Choose a chat model and try again.');
     }
@@ -562,19 +718,26 @@ async function generateLocalReply(model, messages, signal, onDelta, info) {
     for (const call of turn.calls) {
       const entry = tools.find((tool) => tool.name === call.name);
       const label = entry ? entry.label : call.name || 'unknown tool';
-      info?.onTool?.(label);
       let result;
       let declined = false;
       if (!entry) result = { text: 'There is no tool named ' + call.name + '.', isError: true };
       else if (call.invalid) result = { text: 'The tool input was not valid JSON, so the tool did not run: ' + call.invalid.slice(0, 2000), isError: true };
+      else if (entry.builtin) {
+        result = entry.run(call.args);
+        info?.onPlan?.(plan.slice());
+        onDelta?.(view());
+        results.push({ call, result });
+        continue;
+      }
       else {
-        /* Each call waits for the user's yes unless Settings allows tools to run without asking. */
-        const auto = goliathMcp.autoApprove();
-        if (!auto) onDelta?.(shown + '> Waiting for you to allow **' + label + '**…');
+        info?.onTool?.(label);
+        /* Each call waits for the user's yes unless Settings, or this agent, allows tools to run without asking. */
+        const auto = goliathMcp.autoApprove() || Boolean(agent?.autoRun);
+        if (!auto) onDelta?.(view('> Waiting for you to allow **' + label + '**…'));
         const allowed = auto || (info?.approve ? await info.approve({ label, args: call.args }) : false);
         if (signal.aborted) throw signal.reason ?? new DOMException('Stopped', 'AbortError');
         if (allowed) {
-          onDelta?.(shown + '> Running **' + label + '**…');
+          onDelta?.(view('> Running **' + label + '**…'));
           result = await goliathMcp.call(entry, call.args, signal);
         }
         else {
@@ -583,7 +746,7 @@ async function generateLocalReply(model, messages, signal, onDelta, info) {
         }
       }
       shown += '> ' + (declined ? 'Declined' : result.isError ? 'Tried' : 'Used') + ' **' + label + '**' + (result.isError && !declined ? ': ' + result.text.split('\n')[0].slice(0, 160) : '') + '\n\n';
-      onDelta?.(shown);
+      onDelta?.(view());
       results.push({ call, result });
     }
     appendToolTurn(name, convo, turn, results);
