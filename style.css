@@ -178,6 +178,15 @@ button.checklist-link { cursor: pointer; }
 .desktop-catalog .chip[data-kind="reasoning"] { color: var(--violet); border-color: #4f4680; }
 .desktop-catalog .chip[data-kind="vision"] { color: var(--rose); border-color: #7a4560; }
 .desktop-catalog .chip[data-kind="fast"] { color: var(--cyan); border-color: var(--edge-2); }
+.model-catalog .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.model-catalog .tool-chip {
+  padding: 0 6px; border: 1px solid var(--edge); border-radius: 99px;
+  font: 600 10px/1.6 var(--mono); letter-spacing: .06em; text-transform: uppercase;
+}
+.model-catalog .tool-chip[data-tools="yes"] { color: var(--green); border-color: #2c6650; background: #0b1f18; }
+.model-catalog .tool-chip[data-tools="yes"]::before { content: "\2692\FE0E  "; }
+.model-catalog .tool-chip[data-tools="no"] { color: var(--dim); border-style: dashed; }
+.settings label.tools-toggle { flex: 0 0 auto; min-width: 0; flex-direction: row; align-items: center; gap: 6px; padding: 8px 0; color: var(--green); cursor: pointer; }
 .desktop-catalog button[data-role="copy"] { color: var(--muted); background: transparent; border-color: var(--edge); }
 .mcp-list { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .mcp-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; border: 1px solid var(--edge); border-radius: 10px; background: #091422; }

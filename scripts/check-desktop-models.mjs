@@ -42,9 +42,13 @@ function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
+const groups0 = () => desktopModelGroups(DESKTOP_MODELS.filter((model) => model.tools));
 const tags = DESKTOP_MODELS.map((model) => model.tag);
 assert(new Set(tags).size === tags.length, 'Desktop model tags must be unique.');
 assert(DESKTOP_MODELS.every((model) => /^[a-z0-9._-]+:[a-z0-9._-]+$/i.test(model.tag) && model.gb > 0 && model.kinds.length), 'Every desktop model needs an Ollama tag, a size and kinds.');
+assert(DESKTOP_MODELS.every((model) => typeof model.tools === 'boolean' && !model.kinds.includes('tools')), 'Every desktop model says whether it can call tools, apart from its kinds.');
+assert(DESKTOP_MODELS.filter((model) => model.tools).length >= 6, 'Several desktop models must offer tools.');
+assert(groups0().every((group) => group.models.every((model) => model.tools)), 'The tools-only filter keeps only tool models.');
 assert(DESKTOP_MODELS.every((model) => desktopModelNeed(model.gb) <= 96), 'Every desktop model must fit in 96 GB.');
 const groups = desktopModelGroups();
 assert(groups.map((group) => group.key).join() === 'laptop,gaming,workstation,heavy', 'Tiers run from laptop to heavy.');
