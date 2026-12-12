@@ -731,15 +731,7 @@ final class Engine {
 
     private boolean stillRunning(DownloadManager manager, long id) {
         try (Cursor cursor = manager.query(new DownloadManager.Query().setFilterById(id))) {
-            if (cursor == null || !cursor.moveToFirst()) {
-                /* Cancelled from the notification, or cleared by the system. */
-                clearDownload(model);
-                if (model) {
-                    busy = false;
-                    report("error", "The " + downloadTitle() + " download was cancelled. Tap Download to start it again.", -1, 0, 0, downloadTitle());
-                }
-                return false;
-            }
+            if (cursor == null || !cursor.moveToFirst()) return false;
             int state = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
             return state == DownloadManager.STATUS_PENDING
                     || state == DownloadManager.STATUS_RUNNING
