@@ -782,9 +782,16 @@
       text = document.createElement('b');
       node.replaceChildren(label, text);
     }
+    const previous = text.textContent;
     label.textContent = name;
     text.textContent = value;
     node.title = name + ' · ' + value;
+    if (previous && previous !== value) {
+      /* Restart the flash: the value changed, so the label lights up and its trace pulses into the core. */
+      node.removeAttribute('data-flash');
+      void node.offsetWidth;
+      node.setAttribute('data-flash', '');
+    }
     node.toggleAttribute('data-live', live);
   }
 

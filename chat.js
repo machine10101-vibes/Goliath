@@ -108,7 +108,12 @@ function copyButton(label, getText) {
   button.addEventListener('click', async () => {
     const copied = await copyText(getText());
     button.textContent = copied ? 'Copied' : 'Copy failed';
-    setTimeout(() => { button.textContent = label; }, 1400);
+    button.dataset.done = copied ? 'ok' : 'fail';
+    clearTimeout(button.resetTimer);
+    button.resetTimer = setTimeout(() => {
+      button.textContent = label;
+      delete button.dataset.done;
+    }, 1400);
   });
   return button;
 }
@@ -396,8 +401,18 @@ function setupChat(hooks) {
     return box;
   }
 
+  /* Turns already on screen. Only a turn that is new to the thread being shown gets the entrance motion,
+     so switching threads or re-rendering never replays it. */
+  const shown = new Set();
+  let shownThread = null;
+
   function renderThread(keepScroll = false) {
     const thread = currentThread();
+    const sameThread = shownThread === thread.id;
+    if (!sameThread) {
+      shown.clear();
+      shownThread = thread.id;
+    }
     const stick = !keepScroll || nearBottom();
     const running = hooks.isRunning();
     fillSelect();
@@ -418,6 +433,8 @@ function setupChat(hooks) {
       article.dataset.status = message.status;
       if (streaming && streaming.id === message.id) article.dataset.streaming = '';
       if (editIndex >= 0 && index >= editIndex) article.dataset.editing = '';
+      if (sameThread && !shown.has(message.id)) article.dataset.enter = '';
+      shown.add(message.id);
       const head = document.createElement('div');
       head.className = 'turn-head';
       const who = document.createElement('b');
