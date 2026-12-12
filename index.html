@@ -19,14 +19,15 @@
 </script>
 <base href="./">
 <link rel="icon" href="logo.png" type="image/png">
-<link rel="stylesheet" href="style.css?v=20261212w">
-<script src="records.js?v=20261211x" defer></script>
+<link rel="stylesheet" href="style.css?v=20261212y">
+<script src="records.js?v=20261212y" defer></script>
 <script src="adapter.js?v=20261212u" defer></script>
-<script src="local-models.js?v=20261212u" defer></script>
+<script src="github-repositories.js?v=20261212y" defer></script>
+<script src="local-models.js?v=20261212y" defer></script>
 <script src="devices.js?v=20261211p" defer></script>
-<script src="chat.js?v=20261212w" defer></script>
+<script src="chat.js?v=20261212y" defer></script>
 <script src="command-display.js?v=20261212w" defer></script>
-<script src="dashboard.js?v=20261212w" defer></script>
+<script src="dashboard.js?v=20261212y" defer></script>
 </head>
 <body>
 <a class="skip" href="#prompt">Skip to command box</a>
@@ -250,7 +251,12 @@
         <summary>Connections</summary>
         <details class="model-guide" id="github-connection">
           <summary>GitHub</summary>
-          <p class="settings-note">Connect a repository so a command can change its files. Goliath asks before it commits. The token stays on this device.</p>
+          <p class="settings-note">Goliath can read your repositories, commit changes on a branch, open pull requests, merge them and check that they published. It shows you each change and waits for Allow. The token stays on this device.</p>
+          <ol class="github-steps" id="github-steps">
+            <li><a href="https://github.com/settings/personal-access-tokens/new?name=Goliath&amp;description=Lets+Goliath+change%2C+merge+and+publish+your+repositories&amp;expires_in=90&amp;contents=write&amp;pull_requests=write&amp;actions=write&amp;workflows=write&amp;pages=read" target="_blank" rel="noopener noreferrer">Create a token on GitHub</a>. The permissions are filled in for you.</li>
+            <li>Under Repository access, choose All repositories (or only the ones Goliath may change), then Generate token.</li>
+            <li>Copy the token, paste it below and choose Connect.</li>
+          </ol>
           <p class="settings-note" id="github-account">Not connected</p>
           <form id="github-connect-form">
             <label>Token
@@ -258,11 +264,14 @@
             </label>
             <button type="submit" id="github-connect">Connect</button>
           </form>
-          <label id="github-repo-field" hidden>Repository
+          <label id="github-repo-field" hidden>Default repository
             <select id="github-repo"></select>
           </label>
+          <label class="mcp-auto" id="github-ask-field" hidden><input type="checkbox" id="github-ask" checked> Ask before each change</label>
+          <p class="settings-note" id="github-ask-note" hidden>When this is off, Goliath commits, opens pull requests and merges without asking. Reading never asks. A model that cannot use tools, such as the one inside the Android app, shows a change as a card with buttons instead.</p>
           <button type="button" id="github-disconnect" hidden>Disconnect</button>
           <p class="settings-note" id="github-status" role="status"></p>
+          <p class="settings-note">Prefer a classic token? <a href="https://github.com/settings/tokens/new?scopes=repo,workflow&amp;description=Goliath" target="_blank" rel="noopener noreferrer">Create one</a> with the repo and workflow scopes.</p>
         </details>
         <details class="model-guide">
           <summary>Another server</summary>

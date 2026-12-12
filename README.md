@@ -106,5 +106,24 @@ Open **Settings → MCP servers**, enter the server's address (and a token if it
 
 - Cloud models (Anthropic, OpenAI, Gemini, OpenRouter), Ollama and LM Studio can use tools. The phone engine and PocketPal run small models without tools, so they are never offered any.
 - If a local model does not support tools, Goliath asks again without them and notes it under the reply.
-- Each tool call waits under the reply with **Allow**, **Always allow** and **Deny**, showing the tool and its input. A denied call does not run, and the model is told you declined. **Run tools without asking** in Settings → MCP servers (or **Always allow**) skips the question. A reply can make up to eight rounds of tool calls.
+- Each tool call waits under the reply with **Allow**, **Always allow** and **Deny**, showing the tool and its input. A denied call does not run, and the model is told you declined. **Run tools without asking** in Settings → MCP servers (or **Always allow**) skips the question. A reply can make up to sixteen rounds of tool calls.
 - The server must allow this page's origin (CORS) and expose the `Mcp-Session-Id` header.
+
+## Change, merge and publish your repositories
+
+Goliath can work on your GitHub repositories from chat: read the code, commit a change on its own branch, open a pull request, merge it, and check that the deploy finished.
+
+1. Open **Settings → Connections → GitHub** and choose **Create a token on GitHub**. The link fills in the permissions Goliath needs: Contents, Pull requests, Actions and Workflows set to Read and write, and Pages set to Read. Under **Repository access** choose **All repositories** (or only the ones Goliath may change), then **Generate token**.
+2. Paste the token into Goliath and choose **Connect**. Goliath lists the repositories the token can change. **Default repository** is the one it uses when you do not name another.
+3. Ask in chat, for example “Fix the typo in the README of monster-gate and open a pull request”, then “Merge and publish it”.
+
+How it works:
+
+- Models that can use tools (cloud models, Ollama, LM Studio) get nine GitHub tools: list repositories, list or find files, read a file, commit, open a pull request, look at pull requests, merge, check workflow and deploy status, and start a workflow by hand.
+- Reading runs at once. Every change (a commit, a pull request, a merge or a workflow run) is checked first, then shown under the reply with its diff and **Allow** / **Deny**. Nothing is written until you choose **Allow**. A denied change does not run, and the model is told. **Ask before each change** in Settings can turn the question off.
+- Changes go on a new branch named `goliath/…` and through a pull request. Goliath merges only when you ask it to merge or publish. Merging into the default branch publishes the repository wherever it deploys from (for this repository: GitHub Pages and, on the next sync, the Android app). After a merge Goliath follows the workflows and reports **Published** or **Publish failed** in the activity log.
+- Edits to existing files are exact find-and-replace changes, so a large file is never retyped. An edit that does not match the file is sent back to the model to fix before you are asked.
+- A model that cannot use tools (the model inside the Android app, or PocketPal) ends its reply with a proposed change instead. The card under the reply offers **Open pull request** or **Commit to main**, then **Merge and publish**.
+- The token stays in this browser or app on this device and is sent only to `api.github.com`. Disconnect removes it. A classic token also works with the `repo` and `workflow` scopes.
+- Turning on GitHub Pages for a repository that has never had it needs the Administration permission, which this token deliberately does not ask for. Turn it on once under the repository's **Settings → Pages**.
+

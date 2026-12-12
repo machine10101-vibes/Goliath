@@ -54,14 +54,28 @@ function readGitHubEdit(edit) {
     files.push({ path: file.path.slice(0, 240), content: file.content });
   }
   if (!files.length) return null;
-  return {
+  const github = (url) => typeof url === 'string' && /^https:\/\/github\.com\//.test(url) ? url.slice(0, 300) : '';
+  const kept = {
     message: edit.message.trim().slice(0, 120) || 'Update from Goliath',
     repo: typeof edit.repo === 'string' ? edit.repo.slice(0, 200) : '',
     branch: typeof edit.branch === 'string' ? edit.branch.slice(0, 100) : '',
     files,
-    status: edit.status === 'committed' ? 'committed' : 'ready',
-    detail: typeof edit.detail === 'string' ? edit.detail.slice(0, 180) : ''
+    /* A step cut off by closing the app is shown again as the step before it. */
+    status: ['committed', 'pr-open', 'merged'].includes(edit.status) ? edit.status : edit.status === 'merging' ? 'pr-open' : 'ready',
+    detail: typeof edit.detail === 'string' ? edit.detail.slice(0, 300) : ''
   };
+  if (typeof edit.head === 'string' && edit.head) kept.head = edit.head.slice(0, 200);
+  if (edit.pr && Number.isInteger(edit.pr.number) && edit.pr.number > 0 && github(edit.pr.url)) {
+    kept.pr = { number: edit.pr.number, url: github(edit.pr.url) };
+  }
+  if (kept.status === 'pr-open' && !kept.pr) kept.status = 'ready';
+  if (Array.isArray(edit.links)) {
+    kept.links = edit.links
+      .filter((link) => link && typeof link.text === 'string' && github(link.url))
+      .slice(0, 4)
+      .map((link) => ({ text: link.text.slice(0, 80), url: github(link.url) }));
+  }
+  return kept;
 }
 
 function readMessages(list) {

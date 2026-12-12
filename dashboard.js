@@ -678,56 +678,7 @@ function beginRun(command) {
   return run;
 }
 
-const githubKey = 'goliath.github';
-
-function readGitHub() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(githubKey) || 'null');
-    if (!raw || typeof raw.token !== 'string' || !raw.token) return null;
-    const repos = Array.isArray(raw.repos) ? raw.repos.filter((repo) => repo && typeof repo.full_name === 'string' && typeof repo.branch === 'string').slice(0, 100) : [];
-    const files = Array.isArray(raw.files) ? raw.files.filter((name) => typeof name === 'string').slice(0, 40) : [];
-    return {
-      token: raw.token,
-      login: typeof raw.login === 'string' ? raw.login : '',
-      repo: typeof raw.repo === 'string' ? raw.repo : '',
-      branch: typeof raw.branch === 'string' ? raw.branch : '',
-      repos,
-      files
-    };
-  } catch {
-    return null;
-  }
-}
-
-function writeGitHub(value) {
-  if (!value) {
-    localStorage.removeItem(githubKey);
-    return;
-  }
-  localStorage.setItem(githubKey, JSON.stringify({
-    token: value.token,
-    login: value.login || '',
-    repo: value.repo || '',
-    branch: value.branch || '',
-    repos: (value.repos || []).slice(0, 100),
-    files: (value.files || []).slice(0, 40)
-  }));
-}
-
-function githubTarget() {
-  const saved = readGitHub();
-  if (!saved || !saved.repo || !saved.branch) return null;
-  return { repo: saved.repo, branch: saved.branch };
-}
-
-function githubNote() {
-  const target = githubTarget();
-  if (!target) return '';
-  const saved = readGitHub();
-  const root = saved && saved.files && saved.files.length ? ' Root entries: ' + saved.files.join(', ') + '.' : '';
-  return 'The user connected GitHub repository ' + target.repo + ' on branch ' + target.branch + '.' + root + ' When they ask you to create or change files in that repository, end your reply with one fenced block tagged goliath-edit containing JSON only: {"message":"why this change","files":[{"path":"README.md","content":"the complete new file"}]}. Paths start at the repository root. content is the whole file. Do not add that block for a question.';
-}
-
+/* GitHub: the connection lives in github-repositories.js. This wires up Settings and the edit card. */
 function githubStatus(message, error = false) {
   const note = byId('github-status');
   if (!note) return;
@@ -735,47 +686,27 @@ function githubStatus(message, error = false) {
   note.toggleAttribute('data-error', error);
 }
 
-async function githubApi(path, token, options = {}) {
-  const headers = {
-    Accept: 'application/vnd.github+json',
-    'X-GitHub-Api-Version': '2022-11-28'
-  };
-  if (token) headers.Authorization = 'Bearer ' + token;
-  if (options.body) headers['Content-Type'] = 'application/json';
-  let response;
-  try {
-    response = await fetch('https://api.github.com' + path, {
-      method: options.method || 'GET',
-      headers,
-      body: options.body ? JSON.stringify(options.body) : undefined,
-      credentials: 'omit',
-      redirect: 'error',
-      referrerPolicy: 'no-referrer',
-      cache: 'no-store',
-      signal: AbortSignal.timeout(20000)
-    });
-  } catch {
-    throw new Error('Could not reach GitHub.');
-  }
-  if (response.status === 401) throw new Error('GitHub rejected that token.');
-  if (response.status === 403) throw new Error('GitHub denied access. The token needs permission to read and change repository contents.');
-  if (response.status === 404) throw new Error('GitHub could not find that repository or branch.');
-  if (response.status === 409 || response.status === 422) throw new Error('GitHub did not accept the commit. Try again.');
-  if (!response.ok) throw new Error('GitHub returned HTTP ' + response.status + '.');
-  return response.json();
+function githubTarget() {
+  const saved = goliathGitHub.read();
+  if (!saved || !saved.repo || !saved.branch) return null;
+  return { repo: saved.repo, branch: saved.branch };
 }
 
 function paintGitHub() {
-  const saved = readGitHub();
+  const saved = goliathGitHub.read();
   const account = byId('github-account');
-  const field = byId('github-repo-field');
   const select = byId('github-repo');
-  const disconnect = byId('github-disconnect');
-  const connect = byId('github-connect');
+  const ask = byId('github-ask');
   if (account) account.textContent = saved?.login ? saved.login + ' · Connected' : 'Not connected';
-  if (field) field.hidden = !saved;
-  if (disconnect) disconnect.hidden = !saved;
+  for (const id of ['github-repo-field', 'github-ask-field', 'github-ask-note', 'github-disconnect']) {
+    const node = byId(id);
+    if (node) node.hidden = !saved;
+  }
+  const steps = byId('github-steps');
+  if (steps) steps.hidden = Boolean(saved);
+  const connect = byId('github-connect');
   if (connect) connect.textContent = saved ? 'Replace token' : 'Connect';
+  if (ask) ask.checked = goliathGitHub.ask();
   if (!select) return;
   select.replaceChildren();
   if (!saved) return;
@@ -787,116 +718,134 @@ function paintGitHub() {
   if (saved.repo && [...select.options].some((option) => option.value === saved.repo)) select.value = saved.repo;
 }
 
-async function connectGitHub(token) {
-  githubStatus('Checking the token…');
-  const user = await githubApi('/user', token);
-  if (!user || typeof user.login !== 'string' || !user.login) throw new Error('GitHub returned an unexpected account.');
-  const listed = await githubApi('/user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member', token);
-  if (!Array.isArray(listed)) throw new Error('GitHub returned an unexpected repository list.');
-  const repos = [];
-  for (const repo of listed) {
-    if (!repo || repo.archived || repo.disabled || !repo.full_name || !repo.default_branch) continue;
-    if (repo.permissions && repo.permissions.push === false) continue;
-    repos.push({ full_name: String(repo.full_name), branch: String(repo.default_branch) });
-  }
-  if (!repos.length) throw new Error('That token cannot change any repository.');
-  const current = readGitHub();
-  const kept = current && repos.some((repo) => repo.full_name === current.repo) ? repos.find((repo) => repo.full_name === current.repo) : repos[0];
-  const files = await githubRoot(token, kept.full_name, kept.branch);
-  writeGitHub({ token, login: user.login, repo: kept.full_name, branch: kept.branch, repos, files });
-  paintGitHub();
-  githubStatus('Connected. Commands can change ' + kept.full_name + '. Commit still asks first.');
+/* Shows a commit's workflows on its card until they finish. */
+function followPublish(edit, sha) {
+  goliathGitHub.watch(edit.repo, sha, ({ state, text }) => {
+    edit.detail = text;
+    persist();
+    chat.renderThread(true);
+    if (state === 'success') setFeedback('complete', 'Published ' + edit.repo + '.');
+    if (state === 'failure') setFeedback('error', 'Publishing ' + edit.repo + ' failed. Open the workflow run on GitHub to see why.');
+  });
 }
 
-async function githubRoot(token, fullName, branch) {
-  const slash = fullName.indexOf('/');
-  const owner = encodeURIComponent(fullName.slice(0, slash));
-  const name = encodeURIComponent(fullName.slice(slash + 1));
-  try {
-    const data = await githubApi('/repos/' + owner + '/' + name + '/contents?ref=' + encodeURIComponent(branch), token);
-    if (!Array.isArray(data)) return [];
-    return data.filter((item) => item && typeof item.name === 'string').slice(0, 40).map((item) => item.type === 'dir' ? item.name + '/' : item.name);
-  } catch {
-    return [];
-  }
-}
-
-async function commitGitHub(message) {
+/* The edit card's buttons: open a pull request, commit straight to the default branch, or merge. */
+async function commitGitHub(message, mode = 'pull') {
   const edit = message && message.edit;
-  const saved = readGitHub();
-  if (!edit || edit.status === 'committed' || edit.status === 'committing') return;
-  if (!saved || saved.repo !== edit.repo || saved.branch !== edit.branch) {
-    edit.detail = 'Connect ' + edit.repo + ' again before committing.';
+  if (!edit || ['committing', 'merging', 'committed', 'merged'].includes(edit.status)) return;
+  const saved = goliathGitHub.read();
+  if (!saved || !saved.repos.some((repo) => repo.full_name === edit.repo)) {
+    edit.detail = 'Connect GitHub with access to ' + edit.repo + ' first.';
     setFeedback('error', edit.detail);
     chat.renderThread(true);
     return;
   }
-  edit.status = 'committing';
+  const paint = () => {
+    persist();
+    chat.renderThread(true);
+  };
+  const signal = AbortSignal.timeout(180000);
+  const before = edit.status;
+  edit.status = mode === 'merge' ? 'merging' : 'committing';
   edit.detail = '';
-  chat.renderThread(true);
+  paint();
   try {
-    const slash = edit.repo.indexOf('/');
-    const owner = edit.repo.slice(0, slash);
-    const name = edit.repo.slice(slash + 1);
-    const refPath = '/repos/' + encodeURIComponent(owner) + '/' + encodeURIComponent(name) + '/git/refs/heads/' + encodeURIComponent(edit.branch);
-    const ref = await githubApi(refPath, saved.token);
-    const parent = ref && ref.object && ref.object.sha;
-    if (typeof parent !== 'string') throw new Error('GitHub did not return the branch.');
-    const current = await githubApi('/repos/' + encodeURIComponent(owner) + '/' + encodeURIComponent(name) + '/git/commits/' + parent, saved.token);
-    const tree = await githubApi('/repos/' + encodeURIComponent(owner) + '/' + encodeURIComponent(name) + '/git/trees', saved.token, {
-      method: 'POST',
-      body: {
-        base_tree: current.tree.sha,
-        tree: edit.files.map((file) => ({ path: file.path, mode: '100644', type: 'blob', content: file.content }))
+    if (mode === 'merge') {
+      if (!edit.pr) throw new Error('There is no pull request to merge yet.');
+      const plan = await goliathGitHub.planMerge({ repo: edit.repo, number: edit.pr.number }, signal);
+      if (plan.done) {
+        edit.detail = plan.done.text;
+      } else {
+        const done = await goliathGitHub.applyMerge(plan, signal);
+        edit.detail = 'Merged #' + plan.number + ' into ' + plan.base + '.';
+        if (plan.base === plan.info.branch) followPublish(edit, done.sha);
       }
-    });
-    const next = await githubApi('/repos/' + encodeURIComponent(owner) + '/' + encodeURIComponent(name) + '/git/commits', saved.token, {
-      method: 'POST',
-      body: { message: edit.message, tree: tree.sha, parents: [parent] }
-    });
-    await githubApi(refPath, saved.token, { method: 'PATCH', body: { sha: next.sha } });
-    edit.status = 'committed';
-    edit.detail = 'Committed ' + String(next.sha || '').slice(0, 7) + '.';
-    setFeedback('complete', 'Committed to ' + edit.repo + '.');
-    record('Committed · ' + edit.repo, 'complete');
+      edit.status = 'merged';
+      setFeedback('complete', 'Merged pull request #' + edit.pr.number + ' in ' + edit.repo + '.');
+      record('Merged · ' + edit.repo, 'complete');
+    } else {
+      const files = edit.files.map((file) => ({ path: file.path, content: file.content }));
+      const links = edit.links || (edit.links = []);
+      if (mode === 'direct') {
+        const plan = await goliathGitHub.planCommit({ repo: edit.repo, branch: edit.branch, message: edit.message, files }, signal);
+        const done = await goliathGitHub.applyCommit(plan, signal);
+        links.push({ text: 'Commit ' + goliathGitHub.short(done.sha), url: done.url });
+        edit.status = 'committed';
+        edit.detail = 'Committed ' + goliathGitHub.short(done.sha) + ' to ' + plan.branch + '.';
+        followPublish(edit, done.sha);
+        setFeedback('complete', 'Committed to ' + edit.repo + '.');
+        record('Committed · ' + edit.repo, 'complete');
+      } else {
+        /* A branch of its own, so the change can be reviewed before it is published. */
+        if (!edit.head) {
+          let branch = 'goliath/' + goliathGitHub.slug(edit.message);
+          for (let n = 2; await goliathGitHub.branchSha(edit.repo, branch, signal); n += 1) branch = 'goliath/' + goliathGitHub.slug(edit.message) + '-' + n;
+          const plan = await goliathGitHub.planCommit({ repo: edit.repo, branch, message: edit.message, files }, signal);
+          const done = await goliathGitHub.applyCommit(plan, signal);
+          edit.head = branch;
+          links.push({ text: 'Commit ' + goliathGitHub.short(done.sha), url: done.url });
+        }
+        const plan = await goliathGitHub.planPull({ repo: edit.repo, head: edit.head, title: edit.message, body: 'Made by Goliath from a chat request.' }, signal);
+        const pull = plan.done ? { number: plan.done.number, url: plan.done.url } : await goliathGitHub.applyPull(plan, signal);
+        edit.pr = { number: pull.number, url: pull.url };
+        links.push({ text: 'Pull request #' + pull.number, url: pull.url });
+        edit.status = 'pr-open';
+        edit.detail = 'Opened pull request #' + pull.number + ' from ' + edit.head + '. Merge it to publish.';
+        setFeedback('complete', 'Opened pull request #' + pull.number + ' in ' + edit.repo + '.');
+        record('Pull request · ' + edit.repo, 'complete');
+      }
+    }
   } catch (error) {
-    edit.status = 'ready';
-    edit.detail = error.message || 'The commit failed.';
+    edit.status = before === 'pr-open' ? 'pr-open' : 'ready';
+    edit.detail = error.name === 'TimeoutError' ? 'GitHub took too long. Try again.' : (error.message || 'GitHub did not accept the change.');
     setFeedback('error', edit.detail);
   }
-  persist();
-  chat.renderThread(true);
+  paint();
 }
 
+goliathGitHub.onActivity = (title, state) => window.goliathDisplay?.push(title, state);
 paintGitHub();
 byId('github-connect-form')?.addEventListener('submit', async (event) => {
   event.preventDefault();
   const input = byId('github-token');
   const token = input?.value.trim() || '';
   if (!token) {
-    githubStatus('Paste a GitHub token with permission to change repository contents.', true);
+    githubStatus('Paste a GitHub token first. Create one with the link above.', true);
     return;
   }
   if (input) input.value = '';
+  githubStatus('Checking the token…');
   try {
-    await connectGitHub(token);
+    const saved = await goliathGitHub.connect(token);
+    paintGitHub();
+    const missing = goliathGitHub.missingScopes(saved.scopes, token);
+    const count = saved.repos.length;
+    githubStatus('Connected as ' + saved.login + '. Goliath can change ' + count + (count === 1 ? ' repository' : ' repositories') + '.'
+      + (missing.length ? ' This classic token lacks the ' + missing.join(' and ') + ' scope, so some changes will be refused.' : '')
+      + (goliathGitHub.ask() ? ' Each change asks you first.' : ''), missing.length > 0);
   } catch (error) {
     githubStatus(error.message, true);
   }
 });
 byId('github-repo')?.addEventListener('change', async () => {
-  const saved = readGitHub();
+  const saved = goliathGitHub.read();
   const select = byId('github-repo');
   const option = select?.selectedOptions[0];
   if (!saved || !option) return;
   saved.repo = option.value;
   saved.branch = option.dataset.branch || saved.branch;
-  saved.files = await githubRoot(saved.token, saved.repo, saved.branch);
-  writeGitHub(saved);
-  githubStatus('Commands can change ' + saved.repo + '. Commit still asks first.');
+  saved.files = await goliathGitHub.rootFiles(saved.token, saved.repo, saved.branch);
+  goliathGitHub.write(saved);
+  githubStatus('Goliath works in ' + saved.repo + ' unless you name another repository.');
+});
+byId('github-ask')?.addEventListener('change', (event) => {
+  goliathGitHub.ask(event.target.checked);
+  githubStatus(event.target.checked
+    ? 'Goliath shows each change and waits for Allow.'
+    : 'Goliath now commits, opens pull requests and merges without asking. Turn this back on to review each change.');
 });
 byId('github-disconnect')?.addEventListener('click', () => {
-  writeGitHub(null);
+  goliathGitHub.write(null);
   paintGitHub();
   githubStatus('Disconnected. The token was removed from this device.');
 });
@@ -909,7 +858,6 @@ const chat = setupChat({
   getModel: () => localModel,
   fillPrompt,
   beginRun,
-  githubNote,
   githubTarget,
   commitGitHub,
   onReplyText(text, added) {

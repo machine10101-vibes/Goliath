@@ -589,9 +589,8 @@ function setupChat(hooks) {
         turns.push({ role: message.role, content: message.content });
       }
     }
-    const instructionsText = [logging() ? currentProject().instructions.trim() : '', hooks.githubNote?.() || '']
-      .filter(Boolean)
-      .join('\n\n');
+    /* GitHub guidance is added where the reply is generated, once it is known whether the model can use tools. */
+    const instructionsText = logging() ? currentProject().instructions.trim() : '';
     let used = instructionsText.length;
     const kept = [];
     for (let i = turns.length - 1; i >= 0; i -= 1) {
@@ -603,33 +602,90 @@ function setupChat(hooks) {
     return (instructionsText ? [{ role: 'system', content: instructionsText }] : []).concat(kept);
   }
 
+  function paragraph(text, className) {
+    const node = document.createElement('p');
+    node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  }
+
+  /* Files in a change, each with its added and removed lines. Text only: nothing is parsed as HTML. */
+  function renderChangeFiles(files) {
+    const list = document.createElement('ul');
+    list.className = 'change-files';
+    for (const file of files) {
+      const item = document.createElement('li');
+      const name = document.createElement('span');
+      name.className = 'change-name';
+      name.textContent = file.name;
+      const stat = document.createElement('span');
+      stat.className = 'change-stat';
+      stat.dataset.kind = file.status === 'new' ? 'new' : file.status === 'delete' ? 'delete' : 'change';
+      stat.textContent = file.status === 'new' ? 'new' : file.status === 'delete' ? 'deleted' : file.status;
+      if (!file.rows || !file.rows.length) {
+        item.append(name);
+        if (stat.textContent) item.append(stat);
+        list.append(item);
+        continue;
+      }
+      const details = document.createElement('details');
+      details.open = files.length <= 2;
+      const summary = document.createElement('summary');
+      summary.append(name, stat);
+      const pre = document.createElement('pre');
+      pre.className = 'change-diff';
+      for (const row of file.rows) {
+        const line = document.createElement('span');
+        line.dataset.sign = row.sign === '+' ? 'add' : row.sign === '-' ? 'del' : 'at';
+        line.textContent = (row.sign === '@' ? '⋯ ' : row.sign + ' ') + row.text + '\n';
+        pre.append(line);
+      }
+      details.append(summary, pre);
+      item.append(details);
+      list.append(item);
+    }
+    return list;
+  }
+
   function renderGitHubEdit(message) {
     const edit = message.edit;
     const card = document.createElement('div');
     card.className = 'github-edit';
-    const title = document.createElement('p');
-    title.textContent = edit.repo + (edit.branch ? ' · ' + edit.branch : '');
-    const summary = document.createElement('p');
-    summary.textContent = edit.message;
-    const files = document.createElement('ul');
-    for (const file of edit.files) {
-      const item = document.createElement('li');
-      item.textContent = file.path;
-      files.append(item);
+    card.append(paragraph(edit.repo + (edit.branch ? ' · ' + edit.branch : ''), 'approval-title'), paragraph(edit.message, 'approval-text'));
+    card.append(renderChangeFiles(edit.files.map((file) => ({ name: file.path, status: '', rows: [] }))));
+    if (edit.detail) card.append(paragraph(edit.detail, 'approval-note'));
+    for (const link of edit.links || []) {
+      const anchor = document.createElement('a');
+      anchor.href = link.url;
+      anchor.textContent = link.text;
+      anchor.target = '_blank';
+      anchor.rel = 'noopener noreferrer';
+      const line = document.createElement('p');
+      line.className = 'approval-note';
+      line.append(anchor);
+      card.append(line);
     }
-    card.append(title, summary, files);
-    if (edit.detail) {
-      const detail = document.createElement('p');
-      detail.textContent = edit.detail;
-      card.append(detail);
+    const busy = ['committing', 'merging'].includes(edit.status) || hooks.isRunning();
+    const row = document.createElement('div');
+    row.className = 'tool-approval-actions';
+    if (edit.status === 'ready' || edit.status === 'committing') {
+      const pull = action(edit.status === 'committing' ? 'Working…' : 'Open pull request', () => hooks.commitGitHub?.(message, 'pull'));
+      pull.dataset.primary = '';
+      pull.disabled = busy;
+      const direct = action('Commit to ' + (edit.branch || 'main'), () => hooks.commitGitHub?.(message, 'direct'));
+      direct.disabled = busy;
+      row.append(pull, direct);
+    } else if (edit.status === 'pr-open' || edit.status === 'merging') {
+      const merge = action(edit.status === 'merging' ? 'Merging…' : 'Merge and publish', () => hooks.commitGitHub?.(message, 'merge'));
+      merge.dataset.primary = '';
+      merge.disabled = busy;
+      row.append(merge);
+    } else {
+      const done = action(edit.status === 'merged' ? 'Merged' : 'Committed', () => {});
+      done.disabled = true;
+      row.append(done);
     }
-    const commit = document.createElement('button');
-    commit.type = 'button';
-    commit.className = 'thread-action';
-    commit.textContent = edit.status === 'committed' ? 'Committed' : edit.status === 'committing' ? 'Committing…' : 'Commit';
-    commit.disabled = edit.status === 'committed' || edit.status === 'committing' || hooks.isRunning();
-    commit.addEventListener('click', () => hooks.commitGitHub?.(message));
-    card.append(commit);
+    card.append(row);
     return card;
   }
 
@@ -637,27 +693,36 @@ function setupChat(hooks) {
   function renderApproval() {
     const card = document.createElement('div');
     card.className = 'github-edit tool-approval';
-    const title = document.createElement('p');
-    title.textContent = 'Run ' + approval.label + '?';
-    card.append(title);
-    const input = JSON.stringify(approval.args || {}, null, 2);
-    if (input !== '{}') {
-      const pre = document.createElement('pre');
-      pre.textContent = input.length > 800 ? input.slice(0, 800) + '\n…' : input;
-      card.append(pre);
+    const view = approval.view;
+    card.append(paragraph(view ? view.title : 'Run ' + approval.label + '?', 'approval-title'));
+    if (view) {
+      if (view.text) card.append(paragraph(view.text, 'approval-text'));
+      for (const note of view.notes || []) {
+        const line = paragraph(note, 'approval-note');
+        if (note.startsWith('⚠')) line.dataset.warn = '';
+        card.append(line);
+      }
+      if (view.files?.length) card.append(renderChangeFiles(view.files));
+    } else {
+      const input = JSON.stringify(approval.args || {}, null, 2);
+      if (input !== '{}') {
+        const pre = document.createElement('pre');
+        pre.textContent = input.length > 800 ? input.slice(0, 800) + '\n…' : input;
+        card.append(pre);
+      }
     }
     const row = document.createElement('div');
     row.className = 'tool-approval-actions';
     const allow = action('Allow', () => approval?.answer(true));
     allow.dataset.primary = '';
-    row.append(
-      allow,
-      action('Always allow', () => {
+    row.append(allow);
+    if (approval.allowAlways !== false) {
+      row.append(action('Always allow', () => {
         goliathMcp.autoApprove(true);
         approval?.answer(true);
-      }),
-      action('Deny', () => approval?.answer(false))
-    );
+      }));
+    }
+    row.append(action('Deny', () => approval?.answer(false)));
     card.append(row);
     queueMicrotask(() => allow.focus({ preventScroll: true }));
     return card;
@@ -678,7 +743,7 @@ function setupChat(hooks) {
         renderThread(true);
         resolve(allowed);
       }
-      approval = { messageId: assistant.id, label: request.label, args: request.args, answer };
+      approval = { messageId: assistant.id, label: request.label, args: request.args, view: request.view || null, allowAlways: request.allowAlways, answer };
       run.controller.signal.addEventListener('abort', onAbort);
       hooks.setFeedback('running', 'Allow ' + request.label + '? Choose Allow or Deny under the reply.');
       window.goliathDisplay?.push('Waiting for approval · ' + request.label, 'queued');
