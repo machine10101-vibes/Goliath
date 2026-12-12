@@ -492,3 +492,6 @@ h2 span { margin-right: 6px; color: var(--cyan); font-family: var(--mono); }
   .meter > span { transition: none; }
 }
 #add-cloud-key { margin-top: 10px; }
+
+/* Nothing to show above the conversation outside a project with no messages yet. */
+.work-mode:has(#mode-chat[hidden]):has(#chat-clear[hidden]) { display: none; }

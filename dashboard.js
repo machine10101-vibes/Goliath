@@ -3,7 +3,8 @@ const clockFormat = new Intl.DateTimeFormat('en-GB', { timeStyle: 'medium', time
 const timestamp = (date) => clockFormat.format(date) + ' UTC';
 const downloadApk = byId('download-apk');
 const goliathAppShell = /GoliathApp/.test(navigator.userAgent);
-if (downloadApk && goliathAppShell) downloadApk.hidden = true;
+/* The APK is only useful from an Android browser; the app itself and other devices do not need the link. */
+if (downloadApk && (goliathAppShell || !/Android/i.test(navigator.userAgent))) downloadApk.hidden = true;
 
 function installedAppVersion() {
   const match = /GoliathApp\/(\d+)/.exec(navigator.userAgent || '');
@@ -135,6 +136,16 @@ function downloadCatalogModel(model) {
 function renderModelCatalog() {
   const list = byId('model-catalog');
   if (!list) return;
+  /* Downloading a GGUF needs the Goliath app. A browser only finds models that are already running. */
+  const native = Boolean(window.GoliathNative);
+  list.hidden = !native;
+  const addLocal = byId('add-local-model');
+  if (addLocal) addLocal.hidden = !native;
+  const where = byId('settings-model-where');
+  if (where) where.hidden = !native;
+  const browserNote = byId('settings-model-browser');
+  if (browserNote) browserNote.hidden = native;
+  if (!native) return;
   const installed = installedModels();
   const byFile = new Map(installed.map((item) => [item.file, item]));
   const rows = MODEL_CATALOG.map((model) => ({ ...model, installed: byFile.get(model.file) || null }));
@@ -928,6 +939,8 @@ function paintMode() {
   modeChat?.setAttribute('aria-selected', String(!projectMode));
   modeProject?.setAttribute('aria-selected', String(projectMode));
   modeProject?.setAttribute('aria-pressed', String(projectMode));
+  /* Chat is the default, so its tab only shows when there is a project to leave. */
+  if (modeChat) modeChat.hidden = !projectMode;
   paintProjectChip();
   if (projectBar) projectBar.hidden = !projectMode;
   if (projectMode && projectSelect && projectName) {

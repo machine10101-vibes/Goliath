@@ -8,9 +8,7 @@ Live site: [https://machine10101-vibes.github.io/Goliath/](https://machine10101-
 
 The phone app runs the command center and a local llama.cpp server. It does not read models stored inside PocketPal. In model setup, choose **Download Qwen 3.5 4B** or a GGUF already saved on the phone. The command display and the status line show download progress, then stay on Loading with the elapsed time while that file is pulled into memory. The engine listens on `127.0.0.1:8080`. Tap **Find models on this device** when the display says the model is ready.
 
-Voice asks for the microphone the first time you tap it, and later taps listen without asking again. The installed app checks `main` and replaces its interface when that commit changes, so page and script updates do not need a new install. When a newer APK is published, the app asks you to download it. Choose **Download update** and Android then asks you to confirm the install. Install that build only. The signing key is in this repository so those updates match the app you already installed.
-
-**Download APK** on the dashboard saves that same file from this site (`goliath.apk`). The phone download stays in this tab instead of opening GitHub’s release link in a new tab, which was leaving Chrome on “Downloading” after the bytes finished.
+Voice asks for the microphone the first time you tap it, and later taps listen without asking again. The installed app checks `main` and replaces its interface when that commit changes, so page and script updates do not need a new install. When a newer APK is published, the app asks you to download it. Choose **Download update** and Android then asks you to confirm the install. Install that build only. **Download APK** at the top of the dashboard (shown in Android browsers) saves that same file from this site (`goliath.apk`). The phone download stays in this tab instead of opening GitHub’s release link in a new tab, which was leaving Chrome on “Downloading” after the bytes finished.
 
 The APK is arm64 (a phone such as the Red Magic 9 Pro). After this change is on `main`, the Android workflow publishes the release. To build it yourself:
 
@@ -98,4 +96,13 @@ Keep PocketPal in front while a prompt is running. Safari and Firefox often bloc
 
 Prompts go directly from the browser to the selected server. Replies stream into the current thread. **Stop** keeps any partial text. Optional **Project instructions** are sent as a system message on every run. Threads are kept in this browser. Select **Disconnect** in model setup to drop the connection.
 
-Replies from local and cloud models are text responses. Tool calls, images, and file attachments are rejected. GitHub automation, MCP, local files, and device control require their own integrations.
+Replies from local and cloud models are text. Images and file attachments are not sent.
+
+## Use tools from MCP servers
+
+Open **Settings → MCP servers**, enter the server's address (and a token if it needs one) and choose **Add server**. Goliath connects over Streamable HTTP and shows how many tools the server offers. From then on, chat offers those tools to the active model, runs each tool call against the server, and sends the result back so the model can finish its answer. Each reply lists the tools that ran above the answer.
+
+- Cloud models (Anthropic, OpenAI, Gemini, OpenRouter), Ollama and LM Studio can use tools. The phone engine and PocketPal run small models without tools, so they are never offered any.
+- If a local model does not support tools, Goliath asks again without them and notes it under the reply.
+- A tool runs as soon as the model calls it, so add only servers whose tools you are happy for the model to use. A reply can make up to eight rounds of tool calls.
+- The server must allow this page's origin (CORS) and expose the `Mcp-Session-Id` header.

@@ -19,14 +19,14 @@
 </script>
 <base href="./">
 <link rel="icon" href="logo.png" type="image/png">
-<link rel="stylesheet" href="style.css?v=20261212a">
+<link rel="stylesheet" href="style.css?v=20261212t">
 <script src="records.js?v=20261211x" defer></script>
-<script src="adapter.js?v=20261212a" defer></script>
-<script src="local-models.js?v=20261212a" defer></script>
+<script src="adapter.js?v=20261212t" defer></script>
+<script src="local-models.js?v=20261212t" defer></script>
 <script src="devices.js?v=20261211p" defer></script>
-<script src="chat.js?v=20261211x" defer></script>
+<script src="chat.js?v=20261212t" defer></script>
 <script src="command-display.js?v=20261211r" defer></script>
-<script src="dashboard.js?v=20261212a" defer></script>
+<script src="dashboard.js?v=20261212t" defer></script>
 </head>
 <body>
 <a class="skip" href="#prompt">Skip to command box</a>
@@ -167,7 +167,8 @@
     <div class="settings-body">
       <section id="settings-models">
         <h3>Models</h3>
-        <p class="settings-note">On this phone: <strong id="settings-model">No model yet</strong></p>
+        <p class="settings-note" id="settings-model-where">On this phone: <strong id="settings-model">No model yet</strong></p>
+        <p class="settings-note" id="settings-model-browser" hidden>Goliath finds Ollama, LM Studio or PocketPal running on this device. To run a model inside Goliath on an Android phone, install the app.</p>
         <p class="settings-note" id="settings-model-status" role="status"></p>
         <div class="meter" id="settings-model-meter" hidden><span id="settings-model-meter-bar"></span></div>
         <ul class="model-catalog" id="model-catalog"></ul>
