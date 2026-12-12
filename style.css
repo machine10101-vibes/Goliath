@@ -212,12 +212,13 @@ main:focus { outline: none; }
   padding: 8px 12px; font-weight: 650;
 }
 
-/* The deck: Goliath in the middle, the activity log on its left, the transcript on its right, the command line beneath it. */
+/* The deck: Goliath in the middle, the activity log on its left, the transcript on its right, the command line beneath it.
+   On a phone it stacks: the conversation on top, Goliath in the middle, the text box at the bottom. */
 .deck {
   flex: 1; min-height: 0; display: grid; gap: 10px;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  grid-template-areas: "core" "talk" "dock";
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  grid-template-areas: "talk" "core" "dock";
 }
 .core { grid-area: core; min-width: 0; min-height: 0; position: relative; }
 .command { grid-area: talk; }
@@ -280,7 +281,7 @@ h2 > i {
   position: relative; z-index: 1; display: grid; align-items: center; justify-items: center;
   grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 6px 4px 2px;
 }
-.hud-ring { position: relative; width: clamp(150px, 30vh, 290px); aspect-ratio: 1; }
+.hud-ring { position: relative; width: clamp(120px, 23vh, 240px); aspect-ratio: 1; }
 #orb { position: relative; display: block; width: 100%; height: 100%; }
 .orbit { position: absolute; border-radius: 50%; pointer-events: none; }
 .orbit-outer { inset: -3%; border: 1px dashed #73e6ff40; animation: orbit 90s linear infinite; }
@@ -335,16 +336,13 @@ body[data-core="error"] .hud-core b { color: var(--rose); text-shadow: 0 0 14px 
 @keyframes meter-slide { from { transform: translateX(-130%); } to { transform: translateX(320%); } }
 @keyframes blink { 50% { opacity: .25; } }
 
-/* While chatting on a phone, Goliath steps aside into a strip above the conversation. */
-.deck:has(.turn) .hud { grid-template-columns: 84px minmax(0, 1fr); justify-items: start; gap: 2px 12px; padding: 0 44px 0 0; }
-.deck:has(.turn) .hud-ring { grid-row: span 2; width: 84px; }
-.deck:has(.turn) .orbit-ticks, .deck:has(.turn) .orbit-outer { display: none; }
-.deck:has(.turn) .hud-readout { text-align: left; align-self: end; }
-.deck:has(.turn) .hud-core { justify-content: flex-start; }
-.deck:has(.turn) .hud-core b { letter-spacing: .24em; font-size: 10px; }
+/* While chatting on a phone, Goliath stays in the middle, a little smaller, between the conversation and the text box. */
+.deck:has(.turn) .hud { gap: 2px; padding-top: 2px; }
+.deck:has(.turn) .hud-ring { width: clamp(96px, 19vh, 180px); }
+.deck:has(.turn) .orbit-outer { display: none; }
+.deck:has(.turn) .hud-stats { display: none; }
+.deck:has(.turn) .hud-core b { letter-spacing: .3em; font-size: 10px; }
 .deck:has(.turn) .hud-detail { -webkit-line-clamp: 1; font-size: 12px; }
-.deck:has(.turn) .hud-stats { grid-column: 2; grid-row: 2; justify-content: flex-start; align-self: start; order: 3; }
-.deck:has(.turn) .sat-c { display: none; }
 
 /* Console */
 .command { display: flex; flex-direction: column; overflow: hidden; }
@@ -589,8 +587,10 @@ body[data-core="error"] .hud-core b { color: var(--rose); text-shadow: 0 0 14px 
   .model-chip { max-width: calc(100% - 8px); }
   .model-chip .chip-action { margin-left: auto; }
   .command { border-radius: 14px; }
+  .thread-empty { padding: 8px 4px; }
+  .thread-empty p { margin-bottom: 10px; }
 }
-@media (max-width: 959px) and (max-height: 620px) {
+@media (max-width: 959px) and (max-height: 500px) {
   /* The on-screen keyboard is up: give the room to the conversation. */
   .core, .top { display: none; }
 }
@@ -656,14 +656,10 @@ body[data-core="error"] .hud-core b { color: var(--rose); text-shadow: 0 0 14px 
   .hud-core b { font-size: 14px; }
   .hud-core strong { font-size: 20px; }
   .hud-detail { font-size: 13px; }
-  .deck:has(.turn) .hud {
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); justify-items: center; gap: 0 4px; padding: 8px 0 4px;
-  }
-  .deck:has(.turn) .hud-ring { grid-area: ring; width: min(52vh, 36vw, 640px); width: min(80cqh, max(50cqw, calc(100cqw - 260px)), 680px); }
-  .deck:has(.turn) .orbit-ticks, .deck:has(.turn) .orbit-outer, .deck:has(.turn) .sat-c { display: block; }
-  .deck:has(.turn) .sat-c { display: flex; }
-  .deck:has(.turn) .hud-readout { text-align: center; align-self: auto; }
-  .deck:has(.turn) .hud-core { justify-content: center; }
+  .deck:has(.turn) .hud { gap: 0 4px; padding: 8px 0 4px; }
+  .deck:has(.turn) .hud-ring { width: min(52vh, 36vw, 640px); width: min(80cqh, max(50cqw, calc(100cqw - 260px)), 680px); }
+  .deck:has(.turn) .orbit-outer { display: block; }
+  .deck:has(.turn) .hud-stats { display: contents; }
   .deck:has(.turn) .hud-core b { font-size: 14px; letter-spacing: .42em; }
   .deck:has(.turn) .hud-detail { -webkit-line-clamp: 2; font-size: 13px; }
 
@@ -822,7 +818,7 @@ body[data-core="error"] .core-state { color: var(--rose); border-color: #8b536e;
 @starting-style { .settings[open]::backdrop { background-color: #03060c00; } }
 
 @media (max-width: 959px) {
-  /* On a phone, Goliath rises in, and docks into the strip above the conversation with a short slide. */
+  /* On a phone, Goliath rises in, and settles to its chatting size with a short slide. */
   .hud { animation: hud-in .5s cubic-bezier(.2, .8, .2, 1) backwards; }
   .deck:has(.turn) .hud { animation: hud-dock .45s cubic-bezier(.2, .8, .2, 1) backwards; }
 }
