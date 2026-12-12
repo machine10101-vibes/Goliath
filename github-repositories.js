@@ -1312,7 +1312,7 @@ const goliathGitHub = {
   },
 
   /* What the model is told when it has the tools, or the fallback block when it cannot use tools. */
-  note(withTools) {
+  note(withTools, files) {
     const saved = goliathGitHub.read();
     if (!saved) return '';
     const chosen = saved.repo ? saved.repo + (saved.branch ? ' (default branch ' + saved.branch + ')' : '') : '';
@@ -1328,8 +1328,97 @@ const goliathGitHub = {
         + 'The app shows the user each change and asks them, so call the tool instead of asking for permission in words. Give the pull request or commit link in your answer.';
     }
     if (!saved.repo || !saved.branch) return '';
-    const root = saved.files && saved.files.length ? ' Root entries: ' + saved.files.join(', ') + '.' : '';
-    return 'The user connected GitHub repository ' + saved.repo + ' on branch ' + saved.branch + '.' + root + ' When they ask you to create or change files in that repository, end your reply with one fenced block tagged goliath-edit containing JSON only: {"message":"why this change","files":[{"path":"README.md","content":"the complete new file"}]}. Paths start at the repository root. content is the whole file. Do not add that block for a question.';
+    return goliathGitHub.editNote(saved, files);
+  },
+
+  /* The edit-block instructions, with whatever of the repository fits: its file list and the files the user means. */
+  editNote(saved, files) {
+    const head = 'The user connected GitHub repository ' + saved.repo + ' on branch ' + saved.branch + '.';
+    const rules = ' When they ask you to create or change files in that repository, end your reply with one fenced block tagged goliath-edit containing JSON only, like '
+      + '{"message":"why this change","files":[{"path":"game.js","edits":[{"find":"exact text now in the file","replace":"new text"}]},{"path":"notes.md","content":"the whole new file"}]}. '
+      + 'Paths start at the repository root. For a file that already exists, use edits: each find is copied exactly from the file below, spaces included, with enough lines to match only once; everything else in the file stays as it is. '
+      + 'Use content (the whole file) only for a new file. Do not add that block for a question.';
+    if (!files || !files.paths) {
+      const root = saved.files && saved.files.length ? ' Root entries: ' + saved.files.join(', ') + '.' : '';
+      return head + root + rules;
+    }
+    const list = ' Its files: ' + files.paths.join(', ') + (files.more ? ', and ' + files.more + ' more.' : '.');
+    const shown = files.read.length
+      ? '\n\nThe current text of the files that matter for this request follows. Base every edit on it.\n' + files.read.map((file) => '\n=== ' + file.path + (file.cut ? ' (first ' + file.text.length + ' of ' + file.size + ' characters)' : '') + ' ===\n' + file.text).join('\n')
+      : '';
+    const missing = ' If the file you need to change is not shown in full below, do not guess its contents: name the file and ask the user to repeat the request with that file name, and it will be loaded.';
+    return head + list + rules + missing + shown;
+  },
+
+  /* Text-like files, by extension. Images, fonts and archives are never read into a prompt. */
+  textFile(path) {
+    return !/\.(png|jpe?g|gif|webp|ico|bmp|svgz|mp3|wav|ogg|m4a|mp4|webm|mov|zip|gz|tgz|jar|apk|aab|so|dll|exe|bin|wasm|pdf|ttf|otf|woff2?|eot|keystore|jks|gguf|lock)$/i.test(path);
+  },
+
+  /* Reads blobs by sha, so an unchanged file is fetched once per session. */
+  blobs: new Map(),
+
+  /*
+    What a model without tools needs to edit the chosen repository: every file path, and the text of the
+    files the latest request names (or, failing that, the main ones), within budget characters.
+  */
+  async editContext(messages, budget, signal) {
+    const saved = goliathGitHub.read();
+    if (!saved || !saved.repo || !saved.branch) return null;
+    const full = saved.repo;
+    const data = await goliathGitHub.api(goliathGitHub.repoPath(full) + '/git/trees/' + encodeURIComponent(saved.branch) + '?recursive=1', { signal, allow: [404, 409] });
+    if (!data || !Array.isArray(data.tree)) return null;
+    const blobs = data.tree.filter((item) => item && item.type === 'blob' && typeof item.path === 'string');
+    const paths = [];
+    let listed = 0;
+    for (const item of blobs) {
+      if (listed + item.path.length > Math.max(2000, budget / 5)) break;
+      paths.push(item.path);
+      listed += item.path.length + 2;
+    }
+    const asked = messages.filter((message) => message && message.role === 'user').slice(-2).map((message) => typeof message.content === 'string' ? message.content : Array.isArray(message.content) ? message.content.map((part) => part?.text || '').join(' ') : '').join('\n').toLowerCase();
+    const candidates = blobs.filter((item) => goliathGitHub.textFile(item.path) && item.size < 400000);
+    const named = candidates.filter((item) => {
+      const path = item.path.toLowerCase();
+      const base = path.split('/').pop();
+      return asked.includes(path) || (base.length > 3 && new RegExp('(^|[^a-z0-9_.-])' + base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^a-z0-9_-])').test(asked));
+    });
+    /* Without a named file: the page and its scripts and styles first, smallest first, then docs. */
+    const rank = (path) => {
+      const base = path.split('/').pop().toLowerCase();
+      if (base === 'index.html') return 0;
+      if (/\.(m?js|ts|jsx|tsx|css|html?)$/.test(base) && !/\.min\./.test(base) && !/(^|\/)(node_modules|dist|vendor|build)\//.test(path)) return 1;
+      if (/\.(py|java|kt|go|rs|c|cpp|h|cs|rb|php|swift|json|ya?ml|toml)$/.test(base)) return 2;
+      if (/^readme/.test(base)) return 3;
+      return 4;
+    };
+    const rest = candidates.filter((item) => !named.includes(item) && rank(item.path) < 4)
+      .sort((a, b) => rank(a.path) - rank(b.path) || a.size - b.size);
+    const order = named.length ? named : rest;
+    const read = [];
+    let left = budget - listed;
+    for (const item of order) {
+      if (left < 600 || read.length >= 12) break;
+      let text = goliathGitHub.blobs.get(item.sha);
+      if (text === undefined) {
+        try {
+          text = await goliathGitHub.fileText(full, item.path, saved.branch, signal);
+        } catch (error) {
+          if (signal?.aborted) throw signal.reason ?? error;
+          text = null;
+        }
+        if (goliathGitHub.blobs.size > 200) goliathGitHub.blobs.clear();
+        goliathGitHub.blobs.set(item.sha, text);
+      }
+      if (typeof text !== 'string') continue;
+      /* A named file is cut to fit; an unnamed one that does not fit whole is left for the user to name. */
+      if (text.length > left && !named.length) continue;
+      const cut = text.length > left;
+      const body = cut ? text.slice(0, left) : text;
+      read.push({ path: item.path, text: body, cut, size: text.length });
+      left -= body.length + item.path.length + 12;
+    }
+    return { paths, more: blobs.length - paths.length, read };
   },
 
   /* Runs one tool call. Reads run at once; a change is planned, shown, approved, then made. */

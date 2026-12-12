@@ -25,9 +25,18 @@ function splitGitHubEdit(text, target) {
   const list = Array.isArray(data.files) ? data.files : [];
   for (const file of list.slice(0, 6)) {
     const repoPath = safeRepoPath(file && file.path);
+    if (!repoPath || files.some((item) => item.path === repoPath)) continue;
+    /* Find-and-replace edits change part of an existing file; the commit checks each one matches once. */
+    if (Array.isArray(file.edits) && file.edits.length) {
+      const edits = file.edits.slice(0, 60).map((edit) => ({
+        find: edit && typeof (edit.find ?? edit.old ?? edit.search) === 'string' ? (edit.find ?? edit.old ?? edit.search) : '',
+        replace: edit && typeof (edit.replace ?? edit.new ?? edit.with) === 'string' ? (edit.replace ?? edit.new ?? edit.with) : ''
+      })).filter((edit) => edit.find && !(edit.find + edit.replace).includes('\0'));
+      if (edits.length && edits.reduce((total, edit) => total + edit.find.length + edit.replace.length, 0) <= 200000) files.push({ path: repoPath, edits });
+      continue;
+    }
     const content = file && typeof file.content === 'string' ? file.content : '';
-    if (!repoPath || !content.trim() || content.length > 30000 || content.includes('\0')) continue;
-    if (files.some((item) => item.path === repoPath)) continue;
+    if (!content.trim() || content.length > 200000 || content.includes('\0')) continue;
     files.push({ path: repoPath, content });
   }
   if (!files.length) {
@@ -652,7 +661,7 @@ function setupChat(hooks) {
     const card = document.createElement('div');
     card.className = 'github-edit';
     card.append(paragraph(edit.repo + (edit.branch ? ' · ' + edit.branch : ''), 'approval-title'), paragraph(edit.message, 'approval-text'));
-    card.append(renderChangeFiles(edit.files.map((file) => ({ name: file.path, status: '', rows: [] }))));
+    card.append(renderChangeFiles(edit.files.map((file) => ({ name: file.path, status: file.edits ? file.edits.length + (file.edits.length === 1 ? ' edit' : ' edits') : 'whole file', rows: [] }))));
     if (edit.detail) card.append(paragraph(edit.detail, 'approval-note'));
     for (const link of edit.links || []) {
       const anchor = document.createElement('a');

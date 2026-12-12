@@ -347,6 +347,23 @@ assert(gh.missingScopes('repo', 'ghp_x').join() === 'workflow', 'A classic token
 assert(gh.tools().length === 10 && gh.tools().every((tool) => /^github_[a-z_]+$/.test(tool.name)), 'Ten GitHub tools should be offered once connected.');
 assert(/github_commit/.test(gh.note(true)) && /goliath-edit/.test(gh.note(false)), 'The note should match whether the model can use tools.');
 
+/* A model without tools gets the file list and the text of the files the request names, so it can edit part of a file. */
+let repoView = await gh.editContext([{ role: 'user', content: 'In app.js, change b to 5' }], 48000);
+assert(repoView.paths.includes('scripts/run.sh') && repoView.paths.includes('app.js'), 'Every file path should be listed, not only the root. Got ' + repoView.paths.join());
+assert(repoView.read.length === 1 && repoView.read[0].path === 'app.js' && repoView.read[0].text.includes('const b = 2;'), 'The named file should be read in full. Got ' + repoView.read.map((file) => file.path).join());
+let fallback = gh.note(false, repoView);
+assert(fallback.includes('=== app.js ===') && fallback.includes('const b = 2;') && /"edits"/.test(fallback), 'The fallback note should carry the file text and ask for find-and-replace edits.');
+repoView = await gh.editContext([{ role: 'user', content: 'Make the game harder' }], 48000);
+assert(repoView.read.some((file) => file.path === 'app.js') && !repoView.read.some((file) => file.path === 'logo.bin'), 'With no file named, the main text files should be read and binaries skipped. Got ' + repoView.read.map((file) => file.path).join());
+repoView = await gh.editContext([{ role: 'user', content: 'fix app.js' }], 700);
+assert(repoView.read[0]?.cut === false || repoView.read.length === 0 || repoView.read[0].text.length <= 700, 'A small budget should cut the text it gives.');
+
+/* The edit block with find-and-replace edits becomes a commit that changes only those lines. */
+const partial = splitGitHubEdit('Done.\n```goliath-edit\n{"message":"Raise b","files":[{"path":"app.js","edits":[{"find":"const b = 2;","replace":"const b = 5;"}]}]}\n```', target);
+assert(partial.edit && partial.edit.files[0].edits[0].replace === 'const b = 5;' && partial.edit.files[0].content === undefined, 'An edits entry should stay edits, not become a whole file.');
+const partialPlan = await gh.planCommit({ repo: 'ada/tools', branch: 'goliath/raise-b', message: partial.edit.message, files: partial.edit.files }, undefined);
+assert(partialPlan.changes[0].after === 'const a = 1;\nconst b = 5;\nconsole.log(a + b);\n', 'Only the found text should change. Got ' + JSON.stringify(partialPlan.changes[0].after));
+
 const tool = (name) => gh.tools().find((item) => item.name === name);
 const asked = [];
 const allow = async (request) => {
@@ -568,10 +585,11 @@ context.fetch = async (url, options) => {
   const body = JSON.parse(options.body);
   assert(!body.tools, 'The phone engine should not be sent tools.');
   assert(/goliath-edit/.test(body.messages[0].content), 'The phone engine should be told about the edit block.');
+  assert(/=== app\.js ===\nconst a = 1;/.test(body.messages[0].content) && body.messages[0].content.length < 14000, 'The phone engine should see the named file, within its small budget.');
   return sse(['data: {"choices":[{"delta":{"content":"Hi"},"finish_reason":"stop"}]}\n', 'data: [DONE]\n']);
 };
 const phone = { id: 'qwen.gguf', endpoint: { token: '', addressSpace: 'loopback', base: 'http://127.0.0.1:8080', provider: context.modelProviders.goliath } };
-assert(await context.generateLocalReply(phone, [{ role: 'user', content: 'hi' }], new AbortController().signal, () => {}, {}) === 'Hi', 'The phone engine should still answer.');
+assert(await context.generateLocalReply(phone, [{ role: 'user', content: 'Change app.js so b is 5' }], new AbortController().signal, () => {}, {}) === 'Hi', 'The phone engine should still answer.');
 
 /* A local model that rejects tools is retried with the edit block. */
 let tries = 0;
@@ -581,6 +599,7 @@ context.fetch = async (url, options) => {
   const body = JSON.parse(options.body);
   if (body.tools) return new Response('{"error":"llama3 does not support tools"}', { status: 400 });
   assert(/goliath-edit/.test(body.messages[0].content) && !/github_commit/.test(body.messages[0].content), 'The retry should switch to the edit block guidance.');
+  assert(/Its files: .*scripts\/run\.sh/.test(body.messages[0].content), 'The retry should list files inside folders too.');
   return new Response('{"message":{"content":"Hello."},"done":true}\n');
 };
 const ollama = { id: 'llama3', endpoint: { token: '', addressSpace: 'loopback', base: 'http://127.0.0.1:11434', provider: context.modelProviders.ollama } };
