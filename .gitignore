@@ -5,3 +5,8 @@ android/app/src/main/jniLibs/
 android/app/src/main/assets/www/
 android/local.properties
 android/.engine-cache/
+
+# Signing keys and their passwords never go in this repository.
+android/keystore.properties
+*.jks
+*.keystore
