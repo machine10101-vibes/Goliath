@@ -250,9 +250,14 @@ let activeRun = null;
 let connecting = false;
 let connectTicket = 0;
 
+const feedbackMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
 function setFeedback(state, message) {
+  const changed = feedback.textContent !== message;
   feedback.dataset.state = state;
   feedback.textContent = message;
+  if (changed && feedback.animate && !(feedbackMotion && feedbackMotion.matches)) {
+    feedback.animate([{ opacity: 0.3, transform: 'translateY(3px)' }, { opacity: 1, transform: 'none' }], { duration: 240, easing: 'ease-out' });
+  }
 }
 
 function idleHint(model) {

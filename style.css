@@ -259,15 +259,15 @@ h2 > i {
   animation: orbit 140s linear infinite reverse;
 }
 .orbit-sweep {
-  inset: 4%;
-  background: conic-gradient(from 0deg, transparent 0 290deg, #73e6ff10 320deg, #73e6ff55 358deg, #b3f4ff 360deg);
-  -webkit-mask: radial-gradient(closest-side, transparent 72%, #000 74%, #000 99%, transparent 100%);
-  mask: radial-gradient(closest-side, transparent 72%, #000 74%, #000 99%, transparent 100%);
-  animation: orbit 7s linear infinite; opacity: .7;
+  inset: 1.5%;
+  background: conic-gradient(from 0deg, transparent 0 300deg, #73e6ff0a 328deg, #73e6ff47 356deg, #b3f4ffbb 360deg);
+  -webkit-mask: radial-gradient(closest-side, transparent 88.5%, #000 90.5%, #000 97%, transparent 99%);
+  mask: radial-gradient(closest-side, transparent 88.5%, #000 90.5%, #000 97%, transparent 99%);
+  animation: orbit 7s linear infinite; opacity: .85;
 }
 .processing .orbit-sweep { animation-duration: 1.8s; opacity: 1;
-  background: conic-gradient(from 0deg, transparent 0 260deg, #c6b7ff18 300deg, #c6b7ff77 356deg, #efeaff 360deg); }
-body[data-core="error"] .orbit-sweep { background: conic-gradient(from 0deg, transparent 0 290deg, #ffc5df55 358deg, #ffe3ef 360deg); }
+  background: conic-gradient(from 0deg, transparent 0 270deg, #c6b7ff14 310deg, #c6b7ff6b 356deg, #e4ddffcc 360deg); }
+body[data-core="error"] .orbit-sweep { background: conic-gradient(from 0deg, transparent 0 300deg, #ffc5df47 356deg, #ffd9e8bb 360deg); }
 @keyframes orbit { to { transform: rotate(360deg); } }
 
 .hud-stats { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; }
@@ -586,32 +586,32 @@ body[data-core="error"] .hud-core b { color: var(--rose); text-shadow: 0 0 14px 
     grid-template-rows: auto auto auto auto auto; align-content: center;
     grid-template-areas: ". ring ." "sa ring sb" "sc ring sd" ". ring ." "read read read";
   }
-  .hud-ring { grid-area: ring; width: min(52vh, 36vw, 640px); width: min(80cqh, 58cqw, 680px); margin-inline: -5%; }
+  .hud-ring { grid-area: ring; width: min(52vh, 36vw, 640px); width: min(80cqh, max(50cqw, calc(100cqw - 260px)), 680px); margin-inline: -5%; }
   .hud-stats { display: contents; }
   .sat {
     position: relative; z-index: 2; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; width: 100%;
-    max-width: 220px; padding: 8px 34px 8px 0; margin: 18% 0; text-align: right; justify-self: end;
+    max-width: 220px; padding: 8px 24px 8px 0; margin: 18% 0; text-align: right; justify-self: end;
   }
   .sat-a { grid-area: sa; align-self: end; }
   .sat-b { grid-area: sb; align-self: end; }
   .sat-c { grid-area: sc; align-self: start; }
   .sat-d { grid-area: sd; align-self: start; }
-  .sat-b, .sat-d { justify-self: start; align-items: flex-start; text-align: left; padding: 8px 0 8px 34px; }
+  .sat-b, .sat-d { justify-self: start; align-items: flex-start; text-align: left; padding: 8px 0 8px 24px; }
   /* A trace from each status into the core. */
   .sat::before {
-    content: ""; position: absolute; top: 50%; right: 0; width: 28px; height: 1px;
+    content: ""; position: absolute; top: 50%; right: 0; width: 18px; height: 1px;
     background: linear-gradient(90deg, #73e6ff, #73e6ff22); box-shadow: 0 0 6px #73e6ff;
   }
   .sat::after {
-    content: ""; position: absolute; top: calc(50% - 3px); right: 26px; width: 5px; height: 5px; border-radius: 50%;
+    content: ""; position: absolute; top: calc(50% - 3px); right: 16px; width: 5px; height: 5px; border-radius: 50%;
     background: var(--cyan); box-shadow: 0 0 8px var(--cyan);
   }
   .sat-b::before, .sat-d::before { right: auto; left: 0; background: linear-gradient(270deg, #73e6ff, #73e6ff22); }
-  .sat-b::after, .sat-d::after { right: auto; left: 26px; }
+  .sat-b::after, .sat-d::after { right: auto; left: 16px; }
   .sat:not([data-live]):not([aria-pressed="true"])::after { background: #2d4a63; box-shadow: none; }
   .sat i { font-size: 9.5px; letter-spacing: .26em; }
   .sat b { max-width: 100%; font: 600 13px/1.35 system-ui, sans-serif; letter-spacing: .02em; text-transform: none;
-    white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+    white-space: normal; overflow-wrap: break-word; text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .speak-toggle.sat {
     position: relative; top: auto; right: auto; flex-direction: row; align-items: center; gap: 8px; width: auto; min-height: 0;
     color: var(--muted); background: transparent; border: 0; border-radius: 0; font: 600 13px/1.35 system-ui, sans-serif;
@@ -626,7 +626,7 @@ body[data-core="error"] .hud-core b { color: var(--rose); text-shadow: 0 0 14px 
   .deck:has(.turn) .hud {
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); justify-items: center; gap: 0 4px; padding: 8px 0 4px;
   }
-  .deck:has(.turn) .hud-ring { grid-area: ring; width: min(52vh, 36vw, 640px); width: min(80cqh, 58cqw, 680px); }
+  .deck:has(.turn) .hud-ring { grid-area: ring; width: min(52vh, 36vw, 640px); width: min(80cqh, max(50cqw, calc(100cqw - 260px)), 680px); }
   .deck:has(.turn) .orbit-ticks, .deck:has(.turn) .orbit-outer, .deck:has(.turn) .sat-c { display: block; }
   .deck:has(.turn) .sat-c { display: flex; }
   .deck:has(.turn) .hud-readout { text-align: center; align-self: auto; }
@@ -645,17 +645,173 @@ body[data-core="error"] .hud-core b { color: var(--rose); text-shadow: 0 0 14px 
 }
 @media (min-width: 1280px) {
   .deck {
-    grid-template-columns: minmax(240px, 280px) minmax(0, 1fr) minmax(380px, 460px);
+    /* The side panels narrow a little on smaller screens so Goliath keeps its size between them. */
+    grid-template-columns: clamp(220px, 19vw, 280px) minmax(0, 1fr) clamp(380px, 31vw, 460px);
     grid-template-areas: "log core talk" "log dock talk";
   }
   .wing-log { display: flex; }
 }
+
+/* Motion and feedback. Controls ease between states, give a little when pressed, and new things arrive
+   instead of appearing. Everything here is switched off for people who ask for reduced motion. */
+button, .checklist-link, input, select, textarea {
+  transition: background-color .16s ease, border-color .16s ease, color .16s ease,
+    box-shadow .22s ease, opacity .16s ease, transform .12s ease;
+}
+.brand img { transition: filter .25s ease; }
+.brand:hover img { filter: drop-shadow(0 0 16px #22c9ffcc); }
+.checklist-link:active { transform: translateY(1px) scale(.97); }
+
+/* Hover and focus where they were missing. */
+.settings button:not(:disabled):hover, .mcp-list button:not(:disabled):hover {
+  background: #19304a; border-color: var(--cyan); box-shadow: 0 0 14px #73e6ff26;
+}
+.settings button[aria-pressed="true"]:not(:disabled):hover, .settings button[aria-checked="true"]:not(:disabled):hover { background: #b3f4ff; }
+.desktop-models button:not(:disabled):hover { background: #33250f; border-color: var(--amber); box-shadow: 0 0 14px #ffc46b29; }
+.settings input:hover, .settings select:hover, .project-bar input:hover, .project-bar select:hover,
+.project-options textarea:hover, .model-panel input:hover, .model-panel select:hover, .thread-toolbar select:hover { border-color: #4f7593; }
+.settings input:focus, .settings select:focus, .project-bar input:focus, .project-bar select:focus,
+.project-options textarea:focus, .model-panel input:focus, .model-panel select:focus, .model-panel textarea:focus,
+.thread-toolbar select:focus {
+  outline: none; border-color: var(--cyan); box-shadow: 0 0 0 3px #73e6ff24;
+}
+.mode-switch button:not([aria-selected="true"]):not(:disabled):hover { color: var(--ink); border-color: var(--cyan); }
+.mode-switch #chat-clear:not(:disabled):hover { color: var(--rose); border-color: #8b536e; background: #3a223640; }
+.project-bar button:not(:disabled):hover { background: #19304a; border-color: var(--cyan); }
+.model-chip:hover { border-color: var(--cyan); box-shadow: 0 0 14px #73e6ff22; }
+.voice-button:hover:not(:disabled), #mode-project:hover { box-shadow: 0 0 12px #73e6ff1f; }
+#run:hover { box-shadow: 0 0 16px #73e6ff66; }
+.md a { text-decoration-color: #73e6ff66; text-underline-offset: 2px; transition: color .16s ease, text-decoration-color .16s ease; }
+.md a:hover { color: #b3f4ff; text-decoration-color: currentColor; }
+
+/* Disclosure toggles get one chevron that turns as they open. */
+.settings-more > summary, .model-guide > summary, .project-options > summary {
+  list-style: none; display: flex; align-items: center; gap: 9px;
+}
+.settings-more > summary::-webkit-details-marker, .model-guide > summary::-webkit-details-marker,
+.project-options > summary::-webkit-details-marker { display: none; }
+.settings-more > summary::before, .model-guide > summary::before, .project-options > summary::before {
+  content: ""; flex: none; width: 6px; height: 6px; margin: 0 1px 2px 2px;
+  border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg); transition: transform .2s ease;
+}
+.settings-more[open] > summary::before, .model-guide[open] > summary::before, .project-options[open] > summary::before { transform: rotate(45deg); }
+.settings-more > summary:hover, .model-guide > summary:hover, .project-options > summary:hover { color: #b3f4ff; }
+
+/* Press: buttons give way a little. */
+button:not(:disabled):active { transform: translateY(1px) scale(.97); }
+
+/* The command box: the run key waits until there is something to run; the box turns violet while Goliath works. */
+.composer:has(#prompt:invalid) #run:not(:hover):not(:focus-visible) { opacity: .45; }
+.processing .composer { border-color: #7464c4; box-shadow: 0 0 0 3px #c6b7ff1c, 0 0 26px #8f7cff26; }
+#stop { animation: stop-pulse 1.8s ease-in-out infinite; }
+@keyframes stop-pulse { 50% { box-shadow: 0 0 0 3px #ffc5df1f, 0 0 16px #ff8fc033; } }
+.voice-button[data-listening] { animation: listen-ring 1.5s ease-out infinite; }
+@keyframes listen-ring { from { box-shadow: 0 0 0 0 #ffcae466; } to { box-shadow: 0 0 0 7px #ffcae400; } }
+.model-chip[data-connected] .dot { animation: online 2.8s ease-out infinite; }
+@keyframes online { 0% { box-shadow: 0 0 0 0 #7df0b866, 0 0 8px #4fe6a299; } 70%, 100% { box-shadow: 0 0 0 6px #7df0b800, 0 0 8px #4fe6a299; } }
+.model-chip:not([data-connected]) .chip-action { animation: invite 2.6s ease-in-out infinite; }
+@keyframes invite { 50% { box-shadow: 0 0 14px #73e6ff8c; } }
+
+/* The transcript: new turns rise in, the reply being written carries a live edge, and copying confirms itself. */
+.turn { position: relative; }
+.turn[data-role="user"] {
+  background: linear-gradient(160deg, #164466 0%, #11304a 100%);
+  box-shadow: inset 0 1px 0 #73e6ff1f, 0 6px 18px #02060d59;
+}
+.turn[data-enter] { animation: turn-in .34s cubic-bezier(.2, .8, .2, 1) backwards; }
+.turn[data-enter][data-role="user"] { animation-name: turn-in-user; transform-origin: 100% 100%; }
+@keyframes turn-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes turn-in-user { from { opacity: 0; transform: translateY(8px) scale(.97); } }
+.turn[data-streaming][data-role="assistant"]::before {
+  content: ""; position: absolute; left: -8px; top: 2px; bottom: 2px; width: 2px; border-radius: 2px;
+  background: linear-gradient(180deg, transparent, var(--cyan), var(--violet), var(--cyan), transparent);
+  background-size: 100% 300%; box-shadow: 0 0 10px #73e6ff73;
+  animation: stream-edge 1.6s linear infinite;
+}
+@keyframes stream-edge { from { background-position: 0 100%; } to { background-position: 0 -200%; } }
+.thread-action[data-done="ok"] { color: var(--green); border-color: #2c6650; background: #0f2a22; }
+.thread-action[data-done="fail"] { color: var(--rose); border-color: #8b536e; background: #3a2236; }
+@media (hover: hover) and (pointer: fine) {
+  /* Earlier turns keep their actions quiet until you point at them; the latest turn always shows them. */
+  .turn:not(:last-child) .turn-foot .thread-action { opacity: .5; }
+  .turn:not(:last-child):hover .turn-foot .thread-action,
+  .turn:not(:last-child):focus-within .turn-foot .thread-action { opacity: 1; }
+}
+.thread-empty { animation: rise .4s ease-out backwards; }
+.quick button { animation: rise .4s ease-out backwards; }
+.quick button:nth-child(2) { animation-delay: .05s; }
+.quick button:nth-child(3) { animation-delay: .1s; }
+.quick button:nth-child(4) { animation-delay: .15s; }
+.quick button:not(:disabled):hover { color: var(--cyan); border-color: var(--cyan); background: #102238; box-shadow: 0 0 16px #73e6ff22; transform: translateY(-1px); }
+.quick button:not(:disabled):active { transform: translateY(0) scale(.97); }
+.model-panel:not([hidden]) { animation: rise .28s ease-out backwards; }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+.console-body, .settings-body, .code pre, .table-wrap { scrollbar-width: thin; scrollbar-color: #2c5a78 transparent; }
+
+/* The activity log: the newest entry slides in and its node flashes; a running entry keeps pulsing. */
+.hud-log li:first-child { animation: log-in .45s cubic-bezier(.2, .8, .2, 1) backwards; }
+.hud-log li:first-child::before { animation: node-flash 1.2s ease-out; }
+.hud-log li[data-state="running"]::before { animation: node-pulse 1.2s ease-in-out infinite; }
+@keyframes log-in { from { opacity: 0; transform: translateX(-10px); } }
+@keyframes node-flash { 0% { background: var(--cyan); box-shadow: 0 0 0 0 #73e6ffcc, 0 0 14px var(--cyan); } 100% { box-shadow: 0 0 0 8px #73e6ff00, 0 0 8px #73e6ff88; } }
+@keyframes node-pulse { 50% { box-shadow: 0 0 0 4px #c6b7ff33, 0 0 14px var(--violet); } }
+.processing .core-state { animation: tag-pulse 1.6s ease-in-out infinite; }
+@keyframes tag-pulse { 50% { box-shadow: 0 0 12px #c6b7ff55; } }
+body[data-core="error"] .core-state { color: var(--rose); border-color: #8b536e; background: #3a2236; }
+
+/* The status labels around Goliath: a changed value flashes and its trace carries the change into the core. */
+.sat[data-flash] b { animation: sat-flash 1.1s ease-out; }
+@keyframes sat-flash { 0% { color: #fff; text-shadow: 0 0 18px #73e6ff, 0 0 4px #fff; } }
+.sat[data-flash]::before { animation: trace-flash 1s ease-out; }
+@keyframes trace-flash { 0% { filter: brightness(2.4); box-shadow: 0 0 14px #b3f4ff, 0 0 4px #fff; } }
+.sat[data-live]::after, .speak-toggle.sat[aria-pressed="true"]::after { animation: live-dot 2.6s ease-in-out infinite; }
+@keyframes live-dot { 50% { box-shadow: 0 0 0 3px #73e6ff2e, 0 0 12px var(--cyan); } }
+.speak-toggle:not(.sat):hover { box-shadow: 0 0 14px #73e6ff26; }
+
+/* Progress bars carry a moving sheen so a long download still looks alive. */
+.meter > span { position: relative; overflow: hidden; }
+.meter > span::after {
+  content: ""; position: absolute; inset: 0; transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, #ffffff59, transparent);
+  animation: sheen 1.8s ease-in-out infinite;
+}
+@keyframes sheen { to { transform: translateX(100%); } }
+
+/* Settings open and close instead of cutting in. */
+.settings {
+  transition: opacity .22s ease, transform .26s cubic-bezier(.2, .8, .2, 1), overlay .26s allow-discrete, display .26s allow-discrete;
+}
+.settings:not([open]) { opacity: 0; transform: translateY(10px) scale(.985); }
+@starting-style { .settings[open] { opacity: 0; transform: translateY(16px) scale(.98); } }
+.settings::backdrop { transition: background-color .26s ease, overlay .26s allow-discrete, display .26s allow-discrete; }
+.settings:not([open])::backdrop { background-color: #03060c00; }
+@starting-style { .settings[open]::backdrop { background-color: #03060c00; } }
+
+@media (max-width: 959px) {
+  /* On a phone, Goliath rises in, and docks into the strip above the conversation with a short slide. */
+  .hud { animation: hud-in .5s cubic-bezier(.2, .8, .2, 1) backwards; }
+  .deck:has(.turn) .hud { animation: hud-dock .45s cubic-bezier(.2, .8, .2, 1) backwards; }
+}
+@keyframes hud-in { from { opacity: 0; transform: translateY(12px); } }
+@keyframes hud-dock { from { opacity: 0; transform: translateY(-10px); } }
+
 @media (prefers-reduced-motion: reduce) {
   .meter.busy > span, .voice-button[data-listening] svg, .orbit, .stage::after, .turn[data-streaming] .md ::after { animation: none; }
   .meter > span { transition: none; }
+  /* !important: several of these animations sit on more specific selectors (states, :has, :first-child). */
+  .meter > span::after, #stop, .voice-button[data-listening], .model-chip .dot, .model-chip .chip-action,
+  .turn, .turn::before, .thread-empty, .quick button, .model-panel, .hud-log li, .hud-log li::before,
+  .core-state, .sat b, .sat::before, .sat::after, .hud { animation: none !important; }
+  button, .checklist-link, input, select, textarea, .settings, .settings::backdrop, .brand img, .md a,
+  .settings-more > summary::before, .model-guide > summary::before, .project-options > summary::before { transition: none !important; }
+  button:not(:disabled):active, .checklist-link:active, .quick button:not(:disabled):hover, .quick button:not(:disabled):active { transform: none; }
 }
 #add-cloud-key { margin-top: 10px; }
 
+/* Outside a project the bar above the conversation only holds Clear, so it stays slim. */
+.work-mode:has(#mode-chat[hidden]):has(#project-chip[hidden]) { padding-block: 3px; }
+.work-mode:has(#mode-chat[hidden]):has(#project-chip[hidden]) .mode-switch button { min-height: 30px; padding-block: 2px; }
 /* Nothing to show above the conversation outside a project with no messages yet. */
 .work-mode:has(#mode-chat[hidden]):has(#chat-clear[hidden]) { display: none; }
 .tool-approval pre { margin: 0 0 8px; max-height: 180px; overflow: auto; padding: 6px 8px; border-radius: 8px; background: #08121f; font: 12px/1.4 var(--mono); white-space: pre-wrap; word-break: break-word; }
