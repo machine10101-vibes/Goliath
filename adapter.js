@@ -387,7 +387,8 @@ const goliathMcp = {
   limit(signal, ms) {
     const timer = AbortSignal.timeout(ms);
     if (!signal) return timer;
-    return typeof AbortSignal.any === 'function' ? AbortSignal.any([signal, timer]) : signal;
+    if (typeof AbortSignal.any !== 'function' || !(signal instanceof AbortSignal)) return signal;
+    return AbortSignal.any([signal, timer]);
   },
 
   async post(server, body, signal, ms) {

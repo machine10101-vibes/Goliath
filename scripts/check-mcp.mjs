@@ -85,7 +85,7 @@ async function run(label, model, answerFor) {
     return answerFor(requests.length, body);
   };
   let last = '';
-  const reply = await context.generateLocalReply(model, [{ role: 'user', content: 'What is on my grocery note?' }], { aborted: false }, (partial) => {
+  const reply = await context.generateLocalReply(model, [{ role: 'user', content: 'What is on my grocery note?' }], new AbortController().signal, (partial) => {
     last = partial;
   }, {});
   assert(requests.length === 2, label + ': the model should be asked twice, before and after the tool.');
@@ -156,7 +156,7 @@ context.fetch = async (url, options) => {
   return new Response('{"message":{"content":"Hello."},"done":true}\n');
 };
 const info = {};
-const plain = await context.generateLocalReply(ollamaModel, [{ role: 'user', content: 'hi' }], { aborted: false }, () => {}, info);
+const plain = await context.generateLocalReply(ollamaModel, [{ role: 'user', content: 'hi' }], new AbortController().signal, () => {}, info);
 assert(plain === 'Hello.' && attempts === 2 && /does not support tools/.test(info.toolNote), 'A model without tools should still answer, with a note.');
 
 /* Phone engines are never offered tools. */
@@ -167,7 +167,7 @@ context.fetch = async (url, options) => {
   return sse(['data: {"choices":[{"delta":{"content":"Hi"}}]}\n', 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n', 'data: [DONE]\n']);
 };
 const phone = { id: 'qwen.gguf', endpoint: { token: '', addressSpace: 'loopback', base: 'http://127.0.0.1:8080', provider: context.modelProviders.goliath } };
-assert(await context.generateLocalReply(phone, [{ role: 'user', content: 'hi' }], { aborted: false }, () => {}, {}) === 'Hi', 'The phone engine should answer without tools.');
+assert(await context.generateLocalReply(phone, [{ role: 'user', content: 'hi' }], new AbortController().signal, () => {}, {}) === 'Hi', 'The phone engine should answer without tools.');
 
 assert(goliathMcp.toolName('My Files!', 'read/file', new Set()) === 'My_Files__read_file', 'Tool names should be made safe for every provider.');
 
