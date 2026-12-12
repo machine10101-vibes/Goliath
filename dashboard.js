@@ -149,12 +149,31 @@ function modelStatus(message) {
   if (note && message) note.textContent = message;
 }
 
+/* A tap on Download waits for the app to answer. Older apps could stay silent when an earlier download was cancelled. */
+let downloadAsk = null;
+
 function downloadCatalogModel(model) {
   const native = window.GoliathNative;
   window.goliathDisplay?.push('Download ' + model.name, 'running');
-  modelStatus('Downloading ' + model.name + '…');
+  modelStatus('Starting ' + model.name + ' (' + formatModelSize(model.bytes) + ')…');
   if (native && typeof native.downloadModel === 'function') {
-    native.downloadModel(model.url, model.file, model.name, String(model.bytes));
+    const ask = { name: model.name, timer: 0 };
+    if (downloadAsk) clearTimeout(downloadAsk.timer);
+    downloadAsk = ask;
+    ask.timer = setTimeout(() => {
+      if (downloadAsk !== ask) return;
+      downloadAsk = null;
+      modelStatus(model.name + ' did not start. An earlier download that was cancelled can block new ones. Update Goliath in Settings → Apps, then tap Download again.');
+      window.goliathDisplay?.push('Download ' + model.name, 'error');
+    }, 5000);
+    try {
+      native.downloadModel(model.url, model.file, model.name, String(model.bytes));
+    } catch (error) {
+      clearTimeout(ask.timer);
+      downloadAsk = null;
+      modelStatus('Could not start ' + model.name + '. ' + (error && error.message ? error.message : ''));
+      window.goliathDisplay?.push('Download ' + model.name, 'error');
+    }
     return;
   }
   if (model.file === 'qwen3.5-4b-q4.gguf' && native && typeof native.downloadQwen === 'function') {
@@ -248,7 +267,13 @@ function paintModelProgress(status) {
   const meter = byId('settings-model-meter');
   const bar = byId('settings-model-meter-bar');
   if (!status) return;
-  if (note && status.detail && (status.phase === 'download' || status.phase === 'loading' || status.phase === 'ready' || status.phase === 'error')) {
+  const answered = downloadAsk && status.detail && (status.phase === 'download' || status.phase === 'error' || /download/i.test(status.detail));
+  if (answered) {
+    clearTimeout(downloadAsk.timer);
+    if (status.phase === 'error') window.goliathDisplay?.push('Download ' + downloadAsk.name, 'error');
+    downloadAsk = null;
+  }
+  if (note && status.detail && (answered || status.phase === 'download' || status.phase === 'loading' || status.phase === 'ready' || status.phase === 'error')) {
     note.textContent = status.detail;
   }
   if (meter && bar) {

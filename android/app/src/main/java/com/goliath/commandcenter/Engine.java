@@ -168,8 +168,27 @@ final class Engine {
     }
 
     void downloadModel(String url, String file, String title, long bytes) {
-        if (busy || modelDownloadId >= 0) {
-            publish("A model download is already running.");
+        if (modelDownloadId < 0) modelDownloadId = prefs.getLong("model_download_id", -1);
+        if (modelDownloadId >= 0) {
+            DownloadManager manager = (DownloadManager) app.getSystemService(Context.DOWNLOAD_SERVICE);
+            if (manager != null && stillRunning(manager, modelDownloadId)) {
+                report("download", "Already downloading " + downloadTitle() + ". Wait for it to finish, then download the next model.", percent, progressDone, progressTotal, downloadTitle());
+                scheduleTick();
+                return;
+            }
+            /* The last download was cancelled or vanished without a final status: forget it so new downloads can start. */
+            if (manager != null) {
+                try {
+                    manager.remove(modelDownloadId);
+                } catch (RuntimeException ignored) {
+                    /* Already gone. */
+                }
+            }
+            clearDownload(true);
+            busy = false;
+        }
+        if (busy) {
+            report("error", "Goliath is still copying a model. Try again when it finishes.", -1, 0, 0, cleanTitle(title));
             return;
         }
         if (!allowedModelUrl(url)) {
@@ -190,7 +209,7 @@ final class Engine {
         long need = (bytes > 0 ? bytes : 1_200_000_000L) + 200_000_000L;
         long free = new StatFs(modelsDir().getAbsolutePath()).getAvailableBytes();
         if (free < need) {
-            report("error", "This phone needs about " + (need / 1_000_000L) + " MB free for " + label + ".", -1, 0, 0, label);
+            report("error", "Not enough space for " + label + ". It needs about " + gb(need) + " free and this phone has " + gb(free) + ". Remove a model or free up storage, then try again.", -1, 0, 0, label);
             return;
         }
         busy = true;
@@ -585,6 +604,10 @@ final class Engine {
         return safe == null ? "model.gguf" : safe;
     }
 
+    private static String gb(long bytes) {
+        return String.format(java.util.Locale.US, "%.1f GB", bytes / 1e9);
+    }
+
     private static String cleanTitle(String title) {
         if (title == null) return "Model";
         String label = title.trim();
@@ -687,7 +710,14 @@ final class Engine {
         request.setAllowedOverMetered(true);
         request.setAllowedOverRoaming(true);
         request.setDestinationInExternalFilesDir(app, null, subPath);
-        long id = manager.enqueue(request);
+        long id;
+        try {
+            id = manager.enqueue(request);
+        } catch (RuntimeException error) {
+            busy = false;
+            report("error", "Could not start downloading " + title + ". " + (error.getMessage() == null ? "" : error.getMessage()), -1, 0, 0, title);
+            return;
+        }
         if (model) {
             modelDownloadId = id;
             prefs.edit().putLong("model_download_id", id).apply();
@@ -701,7 +731,15 @@ final class Engine {
 
     private boolean stillRunning(DownloadManager manager, long id) {
         try (Cursor cursor = manager.query(new DownloadManager.Query().setFilterById(id))) {
-            if (cursor == null || !cursor.moveToFirst()) return false;
+            if (cursor == null || !cursor.moveToFirst()) {
+                /* Cancelled from the notification, or cleared by the system. */
+                clearDownload(model);
+                if (model) {
+                    busy = false;
+                    report("error", "The " + downloadTitle() + " download was cancelled. Tap Download to start it again.", -1, 0, 0, downloadTitle());
+                }
+                return false;
+            }
             int state = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
             return state == DownloadManager.STATUS_PENDING
                     || state == DownloadManager.STATUS_RUNNING
@@ -730,7 +768,15 @@ final class Engine {
         DownloadManager manager = (DownloadManager) app.getSystemService(Context.DOWNLOAD_SERVICE);
         if (manager == null) return false;
         try (Cursor cursor = manager.query(new DownloadManager.Query().setFilterById(id))) {
-            if (cursor == null || !cursor.moveToFirst()) return false;
+            if (cursor == null || !cursor.moveToFirst()) {
+                /* Cancelled from the notification, or cleared by the system. */
+                clearDownload(model);
+                if (model) {
+                    busy = false;
+                    report("error", "The " + downloadTitle() + " download was cancelled. Tap Download to start it again.", -1, 0, 0, downloadTitle());
+                }
+                return false;
+            }
             int state = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
             long done = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
             long total = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
@@ -763,9 +809,19 @@ final class Engine {
             }
             busy = false;
             failed = model;
-            report("error", "Download failed. Check the connection and try again.", -1, done, total, title);
+            int reasonIndex = cursor.getColumnIndex(DownloadManager.COLUMN_REASON);
+            int reason = reasonIndex >= 0 ? cursor.getInt(reasonIndex) : 0;
+            String why = reason == DownloadManager.ERROR_INSUFFICIENT_SPACE
+                    ? "Download failed: this phone ran out of storage. Free up space or remove a model, then try again."
+                    : reason == DownloadManager.ERROR_FILE_ERROR || reason == DownloadManager.ERROR_DEVICE_NOT_FOUND
+                    ? "Download failed: the phone could not save the file. Free up storage, then try again."
+                    : "Download failed. Check the connection and try again.";
+            report("error", why, -1, done, total, title);
             return false;
         } catch (RuntimeException error) {
+            /* Never leave a dead download blocking new ones. */
+            clearDownload(model);
+            if (model) busy = false;
             return false;
         }
     }
