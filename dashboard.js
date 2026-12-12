@@ -1214,7 +1214,7 @@ async function commitGitHub(message, mode = 'pull') {
       setFeedback('complete', 'Merged pull request #' + edit.pr.number + ' in ' + edit.repo + '.');
       record('Merged · ' + edit.repo, 'complete');
     } else {
-      const files = edit.files.map((file) => ({ path: file.path, content: file.content }));
+      const files = edit.files.map((file) => file.edits ? { path: file.path, edits: file.edits } : { path: file.path, content: file.content });
       const links = edit.links || (edit.links = []);
       if (mode === 'direct') {
         const plan = await goliathGitHub.planCommit({ repo: edit.repo, branch: edit.branch, message: edit.message, files }, signal);

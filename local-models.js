@@ -500,6 +500,13 @@ const toolProviders = new Set(['anthropic', 'cloud', 'ollama', 'openai']);
 const maxToolRounds = 16;
 
 /* Adds a note to the system turn, or starts one. */
+/* Characters of repository text a model without tools is given: the phone engine runs with an 8K-token context. */
+function repoBudget(name) {
+  if (name === 'goliath') return 10000;
+  if (name === 'pocketpal') return 16000;
+  return 48000;
+}
+
 function withSystemNote(messages, note) {
   if (!note) return messages.slice();
   const out = messages.slice();
@@ -701,8 +708,17 @@ async function generateLocalReply(model, messages, signal, onDelta, info) {
   if (agent && toolProviders.has(name)) tools.unshift(goliathAgents.planTool(plan));
   const maxRounds = agent ? agent.steps : maxToolRounds;
   const prompt = (canUseTools) => modelAdapter.normalizeMessages(agent ? goliathAgents.withPrompt(agent, messages, canUseTools) : messages);
-  /* A model with the GitHub tools is told how to use them; one without them gets the edit block instead. */
-  let convo = withSystemNote(prompt(tools.length > 0), github ? github.note(tools.some((tool) => tool.github)) : '');
+  /* A model with the GitHub tools is told how to use them; one without them gets the edit block and the files it needs. */
+  const editNote = async () => {
+    let files = null;
+    try {
+      files = await github.editContext(messages, repoBudget(name), signal);
+    } catch (error) {
+      if (signal.aborted) throw signal.reason ?? error;
+    }
+    return github.note(false, files);
+  };
+  let convo = withSystemNote(prompt(tools.length > 0), !github ? '' : tools.some((tool) => tool.github) ? github.note(true) : await editNote());
   /* Tool activity stays in the reply above the answer, so the thread shows what ran. An agent's plan sits on top. */
   let shown = '';
   const view = (extra = '') => goliathAgents.planText(plan) + shown + extra;
@@ -718,7 +734,7 @@ async function generateLocalReply(model, messages, signal, onDelta, info) {
     } catch (error) {
       if (error?.toolsRejected && round === 0) {
         tools = [];
-        convo = withSystemNote(prompt(false), github ? github.note(false) : '');
+        convo = withSystemNote(prompt(false), github ? await editNote() : '');
         if (info) info.toolNote = 'This model does not support tools, so ' + (agent ? 'the agent ran without them.' : 'tools were left out.');
         round -= 1;
         continue;
