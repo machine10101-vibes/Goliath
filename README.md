@@ -108,3 +108,14 @@ Open **Settings → MCP servers**, enter the server's address (and a token if it
 - If a local model does not support tools, Goliath asks again without them and notes it under the reply.
 - Each tool call waits under the reply with **Allow**, **Always allow** and **Deny**, showing the tool and its input. A denied call does not run, and the model is told you declined. **Run tools without asking** in Settings → MCP servers (or **Always allow**) skips the question. A reply can make up to eight rounds of tool calls.
 - The server must allow this page's origin (CORS) and expose the `Mcp-Session-Id` header.
+
+## Run agents
+
+An agent is a saved profile that takes your command as a goal and works through it in steps. Make one in **Settings → Agents**:
+
+- **Name** and **Instructions**: what the agent is for and what a good result looks like.
+- **Model**: follow the model chosen under the command box (local or cloud), or pin one of your cloud models.
+- **Tools**: every MCP server, only the servers you tick, or none.
+- **Most steps per run** (1–30, default 12) and **Run this agent's tools without asking**.
+
+Pick the agent from the violet chip beside the model chip, then type a goal. The agent first shows a plan as a checklist at the top of its reply, calls its tools, updates the plan as steps finish, and ends with a short report. The orb and the activity log show which step it is on. When the step budget runs out, the agent must stop calling tools and write its report. Choose **No agent** to go back to plain chat. The phone engine and PocketPal cannot call tools, so there the agent answers in one reply.

@@ -654,12 +654,20 @@ const speaker = (() => {
 
 let settleVoiceTurn = () => {};
 
+/* The model a command runs on: the active agent's pinned cloud model, or the one chosen under the command box. */
+function runModel() {
+  return goliathAgents.model(goliathAgents.active()) || localModel;
+}
+
 function beginRun(command) {
-  if (activeRun || !localModel) return null;
+  const model = runModel();
+  if (activeRun || !model) return null;
+  const agent = goliathAgents.active();
   const run = {
     command,
-    model: localModel,
-    label: modelLabel(localModel.id),
+    model,
+    agent,
+    label: (agent ? agent.name + ' · ' : '') + modelLabel(model.id),
     controller: new AbortController(),
     /* The limit is on silence, not on total length: a long reply on a phone can take minutes. */
     touch() {
@@ -673,7 +681,7 @@ function beginRun(command) {
   speaker.begin();
   record('Queued · ' + run.label, 'queued');
   setRunning(true);
-  setFeedback('running', 'Waiting for ' + modelLabel(localModel.id) + '…');
+  setFeedback('running', agent ? agent.name + ' is starting on ' + modelLabel(model.id) + '…' : 'Waiting for ' + modelLabel(model.id) + '…');
   run.touch();
   return run;
 }
@@ -906,7 +914,7 @@ const chat = setupChat({
   persist,
   setFeedback,
   isRunning: () => Boolean(activeRun),
-  getModel: () => localModel,
+  getModel: runModel,
   fillPrompt,
   beginRun,
   githubNote,
@@ -920,7 +928,22 @@ const chat = setupChat({
     }
     speaker.feed(text.replace(/```goliath-edit[\s\S]*$/i, ''), false);
   },
-  finish: finishRun
+  finish: finishRun,
+  /* An agent's progress shows around the orb and in the activity log as it works. */
+  onAgentStep(run, progress) {
+    if (activeRun !== run || !run.agent) return;
+    const text = run.agent.name + (progress.final ? ' · writing the report' : ' · step ' + progress.step + ' of ' + progress.max);
+    run.replying = false;
+    setFeedback('running', text + '…');
+    window.goliathDisplay?.commandState(text, true);
+    if (progress.step > 1) window.goliathDisplay?.push(text, 'running');
+  },
+  onAgentPlan(run, plan) {
+    if (activeRun !== run || !run.agent) return;
+    const done = plan.filter((step) => step.status === 'done').length;
+    const current = plan.find((step) => step.status === 'running') || plan.find((step) => step.status === 'pending');
+    window.goliathDisplay?.push('Plan ' + done + '/' + plan.length + (current ? ' · ' + current.title : ' · all done'), done === plan.length ? 'complete' : 'running');
+  }
 });
 
 const modeChat = byId('mode-chat');
@@ -1039,7 +1062,7 @@ form.addEventListener('submit', async (event) => {
     settleVoiceTurn();
     return;
   }
-  if (!localModel) {
+  if (!runModel()) {
     const ticket = ++connectTicket;
     connecting = true;
     showBusy();
@@ -1579,6 +1602,7 @@ function enableVoiceControl() {
 
 enableVoiceControl();
 setupSettings();
+setupAgents();
 renderModelCatalog();
 {
   const applyStatus = window.goliathApplyStatus;
@@ -1749,4 +1773,207 @@ function setupSettings() {
     if (event.target === dialog) dialog.close();
   });
   render(readServers());
+}
+
+/* Agents: saved in Settings, picked from the violet chip beside the model chip. */
+function setupAgents() {
+  const list = byId('agent-list');
+  const form = byId('agent-form');
+  const pick = byId('agent-pick');
+  const chip = byId('agent-chip');
+  if (!list || !form || !pick) return;
+  const status = byId('agent-status');
+  const editId = byId('agent-edit-id');
+  const nameInput = byId('agent-name');
+  const instructionsInput = byId('agent-instructions');
+  const modelSelect = byId('agent-model');
+  const toolsSelect = byId('agent-tools');
+  const serverBox = byId('agent-servers');
+  const stepsInput = byId('agent-steps');
+  const autoInput = byId('agent-auto');
+  const cancel = byId('agent-cancel');
+
+  function note(message) {
+    if (status) status.textContent = message;
+  }
+
+  function cloudOptions(selected) {
+    const options = [new Option('The model chosen under the command box', '')];
+    const store = readCloudStore();
+    for (const provider of Object.keys(store.keys)) {
+      for (const id of store.models[provider] || []) {
+        options.push(new Option(cloudProviders[provider].label + ' · ' + id, 'cloud:' + provider + ':' + id));
+      }
+    }
+    if (selected && !options.some((option) => option.value === selected)) {
+      options.push(new Option(selected.split(':').slice(1).join(' · ') + ' (key missing)', selected));
+    }
+    modelSelect.replaceChildren(...options);
+    modelSelect.value = selected || '';
+  }
+
+  function renderServers(chosen) {
+    const servers = goliathMcp.servers();
+    serverBox.replaceChildren();
+    serverBox.hidden = toolsSelect.value !== 'pick';
+    if (!servers.length) {
+      const empty = document.createElement('p');
+      empty.className = 'settings-note';
+      empty.textContent = 'No MCP servers yet. Add one under MCP servers.';
+      serverBox.append(empty);
+      return;
+    }
+    for (const server of servers) {
+      const label = document.createElement('label');
+      label.className = 'mcp-auto';
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.value = server.id;
+      box.checked = chosen.includes(server.id);
+      label.append(box, ' ' + server.name);
+      serverBox.append(label);
+    }
+  }
+
+  function describeAgent(agent) {
+    const model = agent.model ? agent.model.split(':').slice(2).join(':') : 'chosen model';
+    const tools = agent.tools === 'none' ? 'plan only' : agent.tools === 'pick' ? agent.servers.length + ' server' + (agent.servers.length === 1 ? '' : 's') : 'all tools';
+    return model + ' · ' + tools + ' · up to ' + agent.steps + ' steps' + (agent.autoRun ? ' · runs tools without asking' : '');
+  }
+
+  function paintPick() {
+    const agents = goliathAgents.list();
+    const active = goliathAgents.active();
+    pick.replaceChildren(new Option('No agent', ''), ...agents.map((agent) => new Option(agent.name, agent.id)), new Option(agents.length ? 'Manage agents…' : 'Create an agent…', '__manage'));
+    pick.value = active ? active.id : '';
+    if (chip) {
+      chip.toggleAttribute('data-active', Boolean(active));
+      chip.title = active ? active.name + ' runs your next command as a goal. ' + describeAgent(active) : 'Run the command as an agent';
+    }
+  }
+
+  function render() {
+    const agents = goliathAgents.list();
+    const active = goliathAgents.active();
+    list.replaceChildren();
+    if (!agents.length) {
+      const empty = document.createElement('li');
+      empty.textContent = 'No agents yet. Make one below.';
+      list.append(empty);
+    }
+    for (const agent of agents) {
+      const item = document.createElement('li');
+      const title = document.createElement('strong');
+      title.textContent = agent.name + (active?.id === agent.id ? ' · active' : '');
+      const detail = document.createElement('span');
+      detail.textContent = describeAgent(agent);
+      const actions = document.createElement('div');
+      actions.className = 'mcp-actions';
+      const use = document.createElement('button');
+      use.type = 'button';
+      use.textContent = active?.id === agent.id ? 'Stop using' : 'Use';
+      use.addEventListener('click', () => {
+        goliathAgents.active(active?.id === agent.id ? '' : agent.id);
+        refresh();
+        note(active?.id === agent.id ? 'Commands go straight to the model again.' : agent.name + ' will run your next command.');
+      });
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.textContent = 'Edit';
+      edit.addEventListener('click', () => fill(agent));
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = 'Remove';
+      remove.addEventListener('click', () => {
+        goliathAgents.save(goliathAgents.list().filter((item) => item.id !== agent.id));
+        if (goliathAgents.active() === null) goliathAgents.active('');
+        if (editId.value === agent.id) fill(null);
+        refresh();
+        note('Removed ' + agent.name + '.');
+      });
+      actions.append(use, edit, remove);
+      item.append(title, actions, detail);
+      list.append(item);
+    }
+  }
+
+  function fill(agent) {
+    editId.value = agent ? agent.id : '';
+    nameInput.value = agent ? agent.name : '';
+    instructionsInput.value = agent ? agent.instructions : '';
+    toolsSelect.value = agent ? agent.tools : 'all';
+    stepsInput.value = String(agent ? agent.steps : goliathAgents.defaultSteps);
+    autoInput.checked = agent ? agent.autoRun : false;
+    cloudOptions(agent ? agent.model : '');
+    renderServers(agent ? agent.servers : []);
+    byId('agent-save').textContent = agent ? 'Save changes' : 'Save agent';
+    cancel.hidden = !agent;
+    if (agent) nameInput.focus();
+  }
+
+  function refresh() {
+    render();
+    paintPick();
+  }
+
+  toolsSelect.addEventListener('change', () => {
+    renderServers([...serverBox.querySelectorAll('input:checked')].map((box) => box.value));
+  });
+  cancel.addEventListener('click', () => fill(null));
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const agents = goliathAgents.list();
+    const id = editId.value || newId();
+    const agent = goliathAgents.normalize({
+      id,
+      name: nameInput.value,
+      instructions: instructionsInput.value,
+      model: modelSelect.value,
+      tools: toolsSelect.value,
+      servers: [...serverBox.querySelectorAll('input:checked')].map((box) => box.value),
+      steps: stepsInput.value,
+      autoRun: autoInput.checked
+    });
+    if (!agent) {
+      note('Give the agent a name.');
+      return;
+    }
+    if (agent.tools === 'pick' && !agent.servers.length) {
+      note('Tick at least one server, or choose another Tools option.');
+      return;
+    }
+    const index = agents.findIndex((item) => item.id === id);
+    if (index >= 0) agents[index] = agent;
+    else agents.push(agent);
+    goliathAgents.save(agents);
+    if (index < 0 && !goliathAgents.active()) goliathAgents.active(agent.id);
+    fill(null);
+    refresh();
+    note(index >= 0 ? 'Saved ' + agent.name + '.' : 'Created ' + agent.name + '. Pick it beside the model to run a command as a goal.');
+    window.goliathDisplay?.push((index >= 0 ? 'Updated agent ' : 'Created agent ') + agent.name, 'complete');
+  });
+
+  pick.addEventListener('change', () => {
+    if (pick.value === '__manage') {
+      paintPick();
+      byId('open-settings')?.click();
+      requestAnimationFrame(() => byId('settings-agents')?.scrollIntoView({ block: 'start' }));
+      return;
+    }
+    goliathAgents.active(pick.value);
+    const agent = goliathAgents.active();
+    refresh();
+    setFeedback('idle', agent ? agent.name + ' will take your next command as a goal and work through it in steps.' : 'Commands go straight to the model.');
+    window.goliathDisplay?.push(agent ? 'Agent · ' + agent.name : 'Agent off', 'complete');
+    chat.refresh();
+  });
+
+  /* Cloud keys and MCP servers can change while Settings is open, so read them again each time it opens. */
+  byId('open-settings')?.addEventListener('click', () => {
+    if (!editId.value) fill(null);
+    render();
+  });
+  fill(null);
+  refresh();
 }

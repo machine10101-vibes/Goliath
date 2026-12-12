@@ -706,7 +706,7 @@ function setupChat(hooks) {
       role: 'assistant',
       content: '',
       status: 'partial',
-      model: modelLabel(run.model.id),
+      model: (run.agent ? run.agent.name + ' · ' : '') + modelLabel(run.model.id),
       meta: '',
       createdAt: new Date().toISOString()
     };
@@ -719,7 +719,10 @@ function setupChat(hooks) {
     let firstAt = 0;
     const info = {
       onTool: (label) => window.goliathDisplay?.push(label, 'running'),
-      approve: (request) => askApproval(run, assistant, request)
+      approve: (request) => askApproval(run, assistant, request),
+      agent: run.agent || null,
+      onStep: (progress) => hooks.onAgentStep?.(run, progress),
+      onPlan: (plan) => hooks.onAgentPlan?.(run, plan)
     };
     try {
       const text = await generateLocalReply(run.model, request, run.controller.signal, (partial) => {
@@ -733,7 +736,8 @@ function setupChat(hooks) {
       assistant.content = prepared.text;
       if (prepared.edit) assistant.edit = prepared.edit;
       assistant.status = 'complete';
-      assistant.meta = describe(startedAt, firstAt, info.usage) + (info.toolNote ? ' · ' + info.toolNote : '');
+      assistant.meta = (run.agent && info.steps ? info.steps + (info.steps === 1 ? ' step · ' : ' steps · ') : '')
+        + describe(startedAt, firstAt, info.usage) + (info.toolNote ? ' · ' + info.toolNote : '');
       thread.title = titleFrom(thread.messages);
       return { result: 'complete', text: prepared.text, meta: assistant.meta };
     } catch (error) {
