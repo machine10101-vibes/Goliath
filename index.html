@@ -19,14 +19,14 @@
 </script>
 <base href="./">
 <link rel="icon" href="logo.png" type="image/png">
-<link rel="stylesheet" href="style.css?v=20261212w">
+<link rel="stylesheet" href="style.css?v=20261212x">
 <script src="records.js?v=20261211x" defer></script>
-<script src="adapter.js?v=20261212u" defer></script>
+<script src="adapter.js?v=20261212v" defer></script>
 <script src="local-models.js?v=20261212u" defer></script>
 <script src="devices.js?v=20261211p" defer></script>
 <script src="chat.js?v=20261212w" defer></script>
 <script src="command-display.js?v=20261212w" defer></script>
-<script src="dashboard.js?v=20261212w" defer></script>
+<script src="dashboard.js?v=20261212x" defer></script>
 </head>
 <body>
 <a class="skip" href="#prompt">Skip to command box</a>
@@ -241,7 +241,34 @@
             <button type="button" id="voice-steady" role="radio" aria-checked="true">Steady</button>
             <button type="button" id="voice-bright" role="radio" aria-checked="false">Bright</button>
           </div>
-          <p class="settings-note">Steady is lower and slower. Bright is lighter and quicker.</p>
+          <p class="settings-note" id="voice-choice-note">Steady is lower and calmer. Bright is lighter and quicker.</p>
+          <label>Voice engine
+            <select id="tts-engine">
+              <option value="device">This device (free, offline)</option>
+              <option value="elevenlabs">ElevenLabs (most human)</option>
+              <option value="openai">OpenAI (your OpenAI key)</option>
+              <option value="gemini">Google Gemini (your Gemini key)</option>
+              <option value="local">Local voice server (Kokoro)</option>
+            </select>
+          </label>
+          <p class="settings-note" id="tts-engine-note"></p>
+          <div id="tts-eleven" hidden>
+            <label>ElevenLabs API key
+              <input id="tts-eleven-key" type="password" autocomplete="off" maxlength="256" spellcheck="false" placeholder="sk_…">
+            </label>
+            <p class="settings-note">The key stays on this device. Get one at elevenlabs.io under Developers.</p>
+          </div>
+          <div id="tts-local" hidden>
+            <label>Server address
+              <input id="tts-local-url" type="url" autocomplete="off" maxlength="200" spellcheck="false" placeholder="http://localhost:8880/v1">
+            </label>
+            <label>Voices (Steady, Bright)
+              <input id="tts-local-voices" type="text" autocomplete="off" maxlength="200" spellcheck="false" placeholder="am_michael, af_heart">
+            </label>
+            <p class="settings-note">Any OpenAI-compatible speech server works. For Kokoro run: <code>docker run -p 8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu</code></p>
+          </div>
+          <button type="button" id="tts-test">Play a sample</button>
+          <p class="settings-note" id="tts-status" role="status"></p>
         </div>
         <button type="button" id="settings-speak" aria-pressed="false"><span id="settings-speak-label">Speak replies · off</span></button>
         <p class="settings-note">Talk, beside the command box, stays on. Goliath listens, answers in the voice above, then listens again.</p>

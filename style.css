@@ -107,6 +107,13 @@ button.checklist-link { cursor: pointer; }
 .settings button[aria-pressed="true"], .settings button[aria-checked="true"] { background: var(--cyan); color: var(--cyan-ink); border-color: var(--cyan); }
 .voice-choice { display: flex; gap: 8px; margin: 0 0 8px; }
 .voice-choice button { flex: 1; }
+#voice-options { display: flex; flex-direction: column; gap: 8px; }
+#voice-options .settings-note { margin: 0; }
+#voice-options code { font: 12px/1.4 var(--mono); color: var(--cyan); word-break: break-all; }
+#tts-eleven, #tts-local { display: flex; flex-direction: column; gap: 8px; }
+#tts-eleven[hidden], #tts-local[hidden], #voice-options[hidden] { display: none; }
+#tts-status:empty { display: none; }
+#tts-status[data-state="error"] { color: var(--rose); }
 .settings-more > summary {
   cursor: pointer; color: var(--cyan); font: 700 12px/1.3 var(--mono); letter-spacing: .1em;
   text-transform: uppercase; padding: 4px 0;
