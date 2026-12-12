@@ -347,7 +347,7 @@ function setExecutionModel(model) {
   setupChip?.toggleAttribute('data-connected', Boolean(model));
   if (model && changed) setModelSetup(false);
   if (!model && goliathAppShell) openModelSettings();
-  promptInput.placeholder = '';
+  promptInput.placeholder = 'Ask Goliath';
   chat.showCapabilities(model);
   if (!model && activeRun?.model) {
     activeRun.controller.abort();
@@ -1570,6 +1570,20 @@ function finishRun(run, outcome) {
 }
 
 stopButton.addEventListener('click', stopEverything);
+
+// The + key opens the tray above the text box: model, agent, repository, Talk and Project.
+(() => {
+  const more = byId('composer-more');
+  if (!more) return;
+  const setTray = (open) => {
+    form.toggleAttribute('data-tray', open);
+    more.setAttribute('aria-expanded', String(open));
+  };
+  more.addEventListener('click', () => setTray(!form.hasAttribute('data-tray')));
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && form.hasAttribute('data-tray') && form.contains(document.activeElement)) setTray(false);
+  });
+})();
 document.addEventListener('keydown', (event) => {
   const target = event.target;
   const typing = target instanceof HTMLElement && /^(?:INPUT|TEXTAREA|SELECT)$/.test(target.tagName);
