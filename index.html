@@ -19,15 +19,15 @@
 </script>
 <base href="./">
 <link rel="icon" href="logo.png" type="image/png">
-<link rel="stylesheet" href="style.css?v=20261212y">
-<script src="records.js?v=20261212y" defer></script>
-<script src="adapter.js?v=20261212u" defer></script>
-<script src="github-repositories.js?v=20261212y" defer></script>
-<script src="local-models.js?v=20261212y" defer></script>
+<link rel="stylesheet" href="style.css?v=20261212ai">
+<script src="records.js?v=20261212ai" defer></script>
+<script src="adapter.js?v=20261212ah" defer></script>
+<script src="github-repositories.js?v=20261212ai" defer></script>
+<script src="local-models.js?v=20261212ai" defer></script>
 <script src="devices.js?v=20261211p" defer></script>
-<script src="chat.js?v=20261212y" defer></script>
+<script src="chat.js?v=20261212ai" defer></script>
 <script src="command-display.js?v=20261212w" defer></script>
-<script src="dashboard.js?v=20261212y" defer></script>
+<script src="dashboard.js?v=20261212ai" defer></script>
 </head>
 <body>
 <a class="skip" href="#prompt">Skip to command box</a>
@@ -143,9 +143,15 @@
     </section>
     <div class="dock">
       <form id="command-form" class="composer">
+        <div class="chip-row">
         <button type="button" class="model-chip" id="command-manage" aria-expanded="false" aria-controls="model-setup-panel">
           <i class="dot" aria-hidden="true"></i><span id="command-target">No model yet</span><span class="chip-action" id="command-manage-label">Set up</span>
         </button>
+        <label class="agent-chip" id="agent-chip" title="Run the command as an agent">
+          <span class="agent-glyph" aria-hidden="true">◇</span><span class="sr-only">Agent</span>
+          <select id="agent-pick"><option value="">No agent</option></select>
+        </label>
+        </div>
         <div class="composer-row">
           <label class="sr-only" for="prompt">Command or prompt</label>
           <textarea id="prompt" rows="1" placeholder="" aria-describedby="command-target feedback" required maxlength="4000" autocomplete="off" enterkeyhint="send"></textarea>
@@ -234,6 +240,40 @@
         </form>
         <p class="settings-note" id="cloud-status" role="status"></p>
       </section>
+      <section id="settings-agents" class="agents">
+        <h3>Agents</h3>
+        <p class="settings-note">An agent takes your command as a goal and works through it in steps: it plans, calls its MCP tools, checks the results and reports back. Pick one beside the model under the command box. Agents are saved in this browser only.</p>
+        <ul class="mcp-list agent-list" id="agent-list"></ul>
+        <form id="agent-form">
+          <input type="hidden" id="agent-edit-id">
+          <label>Name
+            <input id="agent-name" required maxlength="60" autocomplete="off" placeholder="Researcher">
+          </label>
+          <label>Instructions
+            <textarea id="agent-instructions" maxlength="4000" rows="4" placeholder="What this agent is for, how it should work, and what a good result looks like."></textarea>
+          </label>
+          <label>Model
+            <select id="agent-model"><option value="">The model chosen under the command box</option></select>
+          </label>
+          <label>Tools
+            <select id="agent-tools">
+              <option value="all">Every MCP server</option>
+              <option value="pick">Only the servers ticked below</option>
+              <option value="none">No MCP tools (plan only)</option>
+            </select>
+          </label>
+          <div class="agent-servers" id="agent-servers" hidden></div>
+          <label>Most steps per run
+            <input id="agent-steps" type="number" min="1" max="30" step="1" value="12">
+          </label>
+          <label class="mcp-auto"><input type="checkbox" id="agent-auto"> Run this agent’s tools without asking</label>
+          <div class="agent-form-actions">
+            <button type="submit" id="agent-save">Save agent</button>
+            <button type="button" id="agent-cancel" hidden>Cancel</button>
+          </div>
+        </form>
+        <p class="settings-note" id="agent-status" role="status"></p>
+      </section>
       <section>
         <h3>Voice</h3>
         <div id="voice-options">
@@ -242,7 +282,56 @@
             <button type="button" id="voice-steady" role="radio" aria-checked="true">Steady</button>
             <button type="button" id="voice-bright" role="radio" aria-checked="false">Bright</button>
           </div>
-          <p class="settings-note">Steady is lower and slower. Bright is lighter and quicker.</p>
+          <p class="settings-note" id="voice-choice-note">Steady is lower and calmer. Bright is lighter and quicker.</p>
+          <label>Voice engine
+            <select id="tts-engine">
+              <option value="device">This device (free, offline)</option>
+              <option value="elevenlabs">ElevenLabs (most human)</option>
+              <option value="openai">OpenAI (your OpenAI key)</option>
+              <option value="gemini">Google Gemini (your Gemini key)</option>
+              <option value="local">Local voice server (Kokoro)</option>
+            </select>
+          </label>
+          <p class="settings-note" id="tts-engine-note"></p>
+          <div id="tts-eleven" hidden>
+            <label>ElevenLabs API key
+              <input id="tts-eleven-key" type="password" autocomplete="off" maxlength="256" spellcheck="false" placeholder="sk_…">
+            </label>
+            <p class="settings-note">The key stays on this device. Get one at elevenlabs.io under Developers.</p>
+          </div>
+          <div id="tts-local" hidden>
+            <label>Server address
+              <input id="tts-local-url" type="url" autocomplete="off" maxlength="200" spellcheck="false" placeholder="http://localhost:8880/v1">
+            </label>
+            <label>Voices (Steady, Bright)
+              <input id="tts-local-voices" type="text" autocomplete="off" maxlength="200" spellcheck="false" placeholder="am_michael, af_heart">
+            </label>
+            <p class="settings-note">Any OpenAI-compatible speech server works. For Kokoro run: <code>docker run -p 8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu</code></p>
+          </div>
+          <button type="button" id="tts-test">Play a sample</button>
+          <p class="settings-note" id="tts-status" role="status"></p>
+        </div>
+        <div id="listen-options">
+          <label>Listening engine
+            <select id="listen-engine">
+              <option value="device">This device (built-in recognition)</option>
+              <option value="openai">OpenAI (your OpenAI key)</option>
+              <option value="elevenlabs">ElevenLabs Scribe (your ElevenLabs key)</option>
+              <option value="gemini">Google Gemini (your Gemini key)</option>
+              <option value="local">Local Whisper server</option>
+            </select>
+          </label>
+          <p class="settings-note" id="listen-engine-note"></p>
+          <div id="listen-local" hidden>
+            <label>Whisper server address
+              <input id="listen-url" type="url" autocomplete="off" maxlength="200" spellcheck="false" placeholder="http://localhost:8000/v1">
+            </label>
+            <label>Model
+              <input id="listen-model" type="text" autocomplete="off" maxlength="120" spellcheck="false" placeholder="Systran/faster-whisper-small">
+            </label>
+            <p class="settings-note">Any OpenAI-compatible transcription server works. For Speaches run: <code>docker run -p 8000:8000 ghcr.io/speaches-ai/speaches:latest-cpu</code></p>
+          </div>
+          <p class="settings-note" id="listen-status" role="status"></p>
         </div>
         <button type="button" id="settings-speak" aria-pressed="false"><span id="settings-speak-label">Speak replies · off</span></button>
         <p class="settings-note">Talk, beside the command box, stays on. Goliath listens, answers in the voice above, then listens again.</p>

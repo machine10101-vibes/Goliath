@@ -437,29 +437,34 @@ public final class MainActivity extends AppCompatActivity implements Engine.List
         }
     }
 
+    /* Picks the most natural installed English voice: highest quality first, then the wanted gender, then US English. */
     private void chooseEngineVoice(boolean deeper) {
         if (tts == null || android.os.Build.VERSION.SDK_INT < 21) return;
         try {
             java.util.Set<android.speech.tts.Voice> voices = tts.getVoices();
             if (voices == null) return;
-            android.speech.tts.Voice fallback = null;
+            android.speech.tts.Voice best = null;
+            int bestScore = Integer.MIN_VALUE;
             for (android.speech.tts.Voice voice : voices) {
                 if (voice.isNetworkConnectionRequired()) continue;
                 if (voice.getLocale() == null || !"en".equals(voice.getLocale().getLanguage())) continue;
+                java.util.Set<String> features = voice.getFeatures();
+                if (features != null && features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) continue;
                 String name = voice.getName() == null ? "" : voice.getName().toLowerCase(Locale.US);
-                boolean female = name.contains("female") || name.contains("-sfg") || name.contains("sfb");
-                boolean male = name.contains("male") || name.contains("-iob") || name.contains("-iom");
-                if (deeper && male) {
-                    tts.setVoice(voice);
-                    return;
+                boolean female = name.contains("female") || name.contains("-sfg") || name.contains("-tpf") || name.contains("-tpc") || name.contains("sfb");
+                boolean male = !female && (name.contains("male") || name.contains("-iob") || name.contains("-iom") || name.contains("-iol") || name.contains("-tpd"));
+                int score = voice.getQuality() * 2;
+                if (voice.getLatency() >= android.speech.tts.Voice.LATENCY_VERY_HIGH) score -= 100;
+                if ((deeper && male) || (!deeper && female)) score += 150;
+                else if (male || female) score -= 150;
+                if ("US".equals(voice.getLocale().getCountry())) score += 20;
+                if (name.contains("legacy") || name.contains("compact")) score -= 200;
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = voice;
                 }
-                if (!deeper && female) {
-                    tts.setVoice(voice);
-                    return;
-                }
-                if (fallback == null) fallback = voice;
             }
-            if (fallback != null) tts.setVoice(fallback);
+            if (best != null && !best.equals(tts.getVoice())) tts.setVoice(best);
         } catch (RuntimeException ignored) {
             tts.setLanguage(Locale.US);
         }
