@@ -19,14 +19,14 @@
 </script>
 <base href="./">
 <link rel="icon" href="logo.png" type="image/png">
-<link rel="stylesheet" href="style.css?v=20261212t">
+<link rel="stylesheet" href="style.css?v=20261212u">
 <script src="records.js?v=20261211x" defer></script>
-<script src="adapter.js?v=20261212t" defer></script>
-<script src="local-models.js?v=20261212t" defer></script>
+<script src="adapter.js?v=20261212u" defer></script>
+<script src="local-models.js?v=20261212u" defer></script>
 <script src="devices.js?v=20261211p" defer></script>
-<script src="chat.js?v=20261212t" defer></script>
+<script src="chat.js?v=20261212u" defer></script>
 <script src="command-display.js?v=20261211r" defer></script>
-<script src="dashboard.js?v=20261212t" defer></script>
+<script src="dashboard.js?v=20261212u" defer></script>
 </head>
 <body>
 <a class="skip" href="#prompt">Skip to command box</a>
@@ -267,7 +267,9 @@
       </details>
       <details class="settings-more">
         <summary>MCP servers</summary>
-        <p class="settings-note">Add a server by its address. Chat then lets the model use its tools, and each reply shows which tools ran. Ollama, LM Studio and cloud models can use tools; the phone engine cannot. The address and token stay on this device.</p>
+        <p class="settings-note">Add a server by its address. Chat then lets the model use its tools. It asks before each tool runs, and each reply shows which tools ran. Ollama, LM Studio and cloud models can use tools; the phone engine cannot. The address and token stay on this device.</p>
+        <label class="mcp-auto"><input type="checkbox" id="mcp-auto"> Run tools without asking</label>
+        <p class="settings-note">When this is off, each tool call waits for you to choose Allow or Deny.</p>
         <ul class="mcp-list" id="mcp-list"></ul>
         <form id="mcp-form">
           <label>Name

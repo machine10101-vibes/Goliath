@@ -1684,6 +1684,19 @@ function setupSettings() {
     render(servers);
   }
 
+  const auto = byId('mcp-auto');
+  if (auto) {
+    auto.checked = goliathMcp.autoApprove();
+    auto.addEventListener('change', () => {
+      goliathMcp.autoApprove(auto.checked);
+      note(auto.checked ? 'Tools now run without asking.' : 'Each tool call now asks first.');
+    });
+    /* Always allow under a reply turns this on too, so read it again each time Settings opens. */
+    byId('open-settings')?.addEventListener('click', () => {
+      auto.checked = goliathMcp.autoApprove();
+    });
+  }
+
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     let url;
