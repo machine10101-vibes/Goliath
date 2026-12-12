@@ -97,6 +97,50 @@
       return dots;
     });
 
+    /* Two tilted orbits circle the sphere; their dots pass behind it and in front of it. */
+    const orbits = [
+      { tilt: 0.34, roll: 0.36, speed: 0.55, radius: 1.58, dots: Array.from({ length: 14 }, (_, i) => i / 14 + Math.random() * 0.02) },
+      { tilt: 0.46, roll: -0.5, speed: -0.4, radius: 1.36, dots: Array.from({ length: 9 }, (_, i) => i / 9 + Math.random() * 0.03) }
+    ];
+    function orbitPoint(orbit, angle, R, c) {
+      const r = R * orbit.radius;
+      const x0 = Math.cos(angle) * r;
+      const z0 = Math.sin(angle) * r;
+      const y0 = -z0 * Math.sin(orbit.tilt);
+      const z = z0 * Math.cos(orbit.tilt);
+      const cr = Math.cos(orbit.roll);
+      const sr = Math.sin(orbit.roll);
+      return [c + x0 * cr - y0 * sr, c + x0 * sr + y0 * cr, z / r];
+    }
+    function orbitPass(front, R, c, tone, e) {
+      const steps = 120;
+      for (const orbit of orbits) {
+        ctx.lineWidth = front ? 1.4 : 0.9;
+        ctx.strokeStyle = 'rgba(' + tone + ',' + (front ? 0.62 + e * 0.38 : 0.22).toFixed(3) + ')';
+        ctx.beginPath();
+        let open = false;
+        for (let i = 0; i <= steps; i += 1) {
+          const [x, y, z] = orbitPoint(orbit, (i / steps) * Math.PI * 2, R, c);
+          if ((z > 0) === front) {
+            if (open) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+            open = true;
+          } else {
+            open = false;
+          }
+        }
+        ctx.stroke();
+        for (const dot of orbit.dots) {
+          const [x, y, z] = orbitPoint(orbit, dot * Math.PI * 2 + spin * orbit.speed, R, c);
+          if ((z > 0) !== front) continue;
+          const size = (front ? 1.6 : 1) * (1 + z * 0.5) * (1 + e * 0.8) * Math.max(1, R / 90);
+          ctx.fillStyle = 'rgba(' + (front ? '235,253,255' : tone) + ',' + (front ? 0.95 : 0.4) + ')';
+          ctx.beginPath();
+          ctx.arc(x, y, size, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
     function fit() {
       const box = canvas.getBoundingClientRect();
       const next = Math.round(Math.min(box.width, box.height));
@@ -181,6 +225,7 @@
         projected[i][1] = c + y * R * depth;
         projected[i][2] = z;
       }
+      orbitPass(false, R, c, tone, e);
       const body = ctx.createRadialGradient(c - R * 0.3, c - R * 0.35, R * 0.1, c, c, R);
       body.addColorStop(0, '#12404a');
       body.addColorStop(1, '#04141a');
@@ -212,6 +257,7 @@
       ctx.beginPath();
       ctx.arc(c, c, R * 1.02, 0, Math.PI * 2);
       ctx.stroke();
+      orbitPass(true, R, c, tone, e);
     }
 
     function frame(now) {
@@ -323,6 +369,22 @@
     render();
   }
 
+  /* Each status around the orb shows a small label over its value, and lights up when it is live. */
+  function stat(node, name, value, live) {
+    if (!node) return;
+    let label = node.firstElementChild;
+    let text = label && label.nextElementSibling;
+    if (!text) {
+      label = document.createElement('i');
+      text = document.createElement('b');
+      node.replaceChildren(label, text);
+    }
+    label.textContent = name;
+    text.textContent = value;
+    node.title = name + ' · ' + value;
+    node.toggleAttribute('data-live', live);
+  }
+
   function applyMeter(node, bar, percent, busy) {
     if (!node || !bar) return;
     const active = busy || (typeof percent === 'number' && percent >= 0);
@@ -353,12 +415,12 @@
     percentNode.textContent = typeof view.percent === 'number' && view.percent >= 0 ? view.percent + '%' : '';
     detailNode.textContent = view.detail || view.title || 'Awaiting command';
     applyMeter(meter, meterBar, view.percent, view.phase === 'loading');
-    if (engineNode) {
-      const engine = { download: 'downloading', update: 'updating', loading: 'loading', ready: 'ready', error: 'needs attention' }[native.phase];
-      engineNode.textContent = engine ? 'Engine · ' + engine : command ? 'Engine · working' : 'Engine · standing by';
-    }
-    if (modelNode) modelNode.textContent = modelName ? 'Model · ' + modelName : 'Model · none loaded';
-    if (linkNode) linkNode.textContent = 'Link · ' + (linkName || (native.phase === 'ready' ? 'on this phone' : 'not connected'));
+    const engine = { download: 'downloading', update: 'updating', loading: 'loading', ready: 'ready', error: 'needs attention' }[native.phase];
+    stat(engineNode, 'Engine', engine || (command ? 'working' : 'standing by'), engine === 'ready' || Boolean(command));
+    stat(modelNode, 'Model', modelName || 'none loaded', Boolean(modelName));
+    const link = linkName || (native.phase === 'ready' ? 'on this phone' : '');
+    stat(linkNode, 'Link', link || 'not connected', Boolean(link));
+    document.body.dataset.core = view.phase;
     const core = document.getElementById('core-state');
     const caption = document.getElementById('core-caption');
     if (core && (deviceBusy || !command)) core.textContent = label.charAt(0) + label.slice(1).toLowerCase();
