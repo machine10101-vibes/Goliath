@@ -103,20 +103,32 @@ async function requestLocalModel(endpoint, path, signal, body) {
   }
 }
 
-async function readModelHttpError(response) {
+async function readModelHttpError(response, endpoint) {
   let detail = '';
   try {
     const data = await response.json();
-    const error = data && data.error;
+    const error = Array.isArray(data) ? data[0]?.error : data && data.error;
     if (typeof error === 'string') detail = error;
-    else if (error && typeof error === 'object') detail = error.code || error.message || '';
+    else if (error && typeof error === 'object') {
+      detail = endpoint?.cloud
+        ? [error.code, error.type, error.status, error.message].filter((part) => typeof part === 'string' && part).join(' · ')
+        : error.code || error.message || '';
+    }
   } catch {
     /* Status text is enough when the body is not JSON. */
   }
+  if (endpoint?.cloud) return modelAdapter.mapCloudHttpError(response.status, detail, endpoint.provider.label);
   return modelAdapter.mapHttpError(response.status, detail);
 }
 
+function unreachableMessage(endpoint) {
+  return endpoint?.cloud
+    ? 'Could not reach ' + endpoint.provider.label + '. Check this device’s internet connection.'
+    : 'Could not reach the model server. Check the address, server CORS settings, and local network permission.';
+}
+
 function providerName(model) {
+  if (model.endpoint.cloud) return model.endpoint.provider.format === 'anthropic' ? 'anthropic' : 'cloud';
   if (model.endpoint.provider === modelProviders.ollama) return 'ollama';
   if (model.endpoint.provider === modelProviders.pocketpal) return 'pocketpal';
   if (model.endpoint.provider === modelProviders.goliath) return 'goliath';
@@ -126,6 +138,11 @@ function providerName(model) {
 function chatRequestBody(model, messages) {
   const name = providerName(model);
   const body = { model: model.id, messages, stream: true };
+  if (name === 'cloud') {
+    body[model.endpoint.provider.maxTokensField || 'max_tokens'] = 8192;
+    body.stream_options = { include_usage: true };
+    return body;
+  }
   if (name !== 'ollama') {
     body.max_tokens = 2048;
     body.stream_options = { include_usage: true };
@@ -335,14 +352,21 @@ async function generateLocalReply(model, messages, signal, onDelta, info) {
   const name = providerName(model);
   const normalized = modelAdapter.normalizeMessages(messages);
   const headers = { Accept: 'application/json, text/event-stream, application/x-ndjson' };
-  if (model.endpoint.token) headers.Authorization = 'Bearer ' + model.endpoint.token;
+  let body = chatRequestBody(model, normalized);
+  if (name === 'anthropic') {
+    Object.assign(headers, anthropicHeaders(model.endpoint.token));
+    body = anthropicRequestBody(model, normalized);
+    if (body.fallbacks) headers['anthropic-beta'] = 'server-side-fallback-2026-07-01';
+  } else if (model.endpoint.token) {
+    headers.Authorization = 'Bearer ' + model.endpoint.token;
+  }
   headers['Content-Type'] = 'application/json';
   let response;
   try {
     const options = {
       method: 'POST',
       headers,
-      body: JSON.stringify(chatRequestBody(model, normalized)),
+      body: JSON.stringify(body),
       signal,
       mode: 'cors',
       credentials: 'omit',
@@ -350,13 +374,13 @@ async function generateLocalReply(model, messages, signal, onDelta, info) {
       referrerPolicy: 'no-referrer',
       cache: 'no-store'
     };
-    options.targetAddressSpace = model.endpoint.addressSpace;
+    if (!model.endpoint.cloud) options.targetAddressSpace = model.endpoint.addressSpace;
     response = await fetchLocal(model.endpoint.base + model.endpoint.provider.chat, options);
   } catch (error) {
     if (signal.aborted) throw signal.reason ?? error;
-    throw new Error('Could not reach the model server. Check the address, server CORS settings, and local network permission.', { cause: error });
+    throw new Error(unreachableMessage(model.endpoint), { cause: error });
   }
-  if (!response.ok) throw new Error(await readModelHttpError(response));
+  if (!response.ok) throw new Error(await readModelHttpError(response, model.endpoint));
   if (!response.body) {
     const data = await response.json();
     const reply = data && model.endpoint.provider.answer(data);
@@ -371,7 +395,9 @@ async function generateLocalReply(model, messages, signal, onDelta, info) {
     throw new Error('The model returned no text. Choose a chat model and try again.');
   }
 
-  const consume = name === 'ollama' ? modelAdapter.consumeOllama : modelAdapter.consumeOpenAI;
+  const consume = name === 'ollama' ? modelAdapter.consumeOllama
+    : name === 'anthropic' ? modelAdapter.consumeAnthropic
+      : modelAdapter.consumeOpenAI;
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
@@ -396,7 +422,7 @@ async function generateLocalReply(model, messages, signal, onDelta, info) {
     }
     if (done) break;
     if (parsed.done) {
-      if (name === 'ollama' || !info || info.usage) break;
+      if (name === 'ollama' || name === 'anthropic' || !info || info.usage) break;
       finished = true;
     }
   }
@@ -759,4 +785,305 @@ function setupLocalModels(onConnectionChange) {
       fn(active || null);
     }
   };
+}
+
+/* Hosted models reached with the user's own API key. Each request goes straight from this page to the provider. */
+const cloudProviders = {
+  anthropic: {
+    key: 'anthropic',
+    label: 'Anthropic',
+    format: 'anthropic',
+    base: 'https://api.anthropic.com/v1',
+    list: '/models?limit=100',
+    chat: '/messages',
+    keyHint: 'sk-ant-…',
+    preferred: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
+    models: (data) => Array.isArray(data.data) ? data.data.map((entry) => entry?.id) : null,
+    answer: (data) => Array.isArray(data.content)
+      ? data.content.filter((block) => block?.type === 'text').map((block) => block.text).join('')
+      : ''
+  },
+  openai: {
+    key: 'openai',
+    label: 'OpenAI',
+    format: 'openai',
+    base: 'https://api.openai.com/v1',
+    list: '/models',
+    chat: '/chat/completions',
+    keyHint: 'sk-…',
+    maxTokensField: 'max_completion_tokens',
+    models: (data) => Array.isArray(data.data)
+      ? data.data.map((entry) => entry?.id).filter((id) => typeof id === 'string' &&
+        /^(?:gpt-|o\d|chatgpt-)/.test(id) &&
+        !/(?:audio|realtime|tts|transcribe|image|embedding|search|instruct|moderation|codex)/.test(id))
+      : null,
+    answer: (data) => modelAdapter.visibleAnswer(data.choices?.[0]?.message?.content || '')
+  },
+  gemini: {
+    key: 'gemini',
+    label: 'Google Gemini',
+    format: 'openai',
+    base: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    list: '/models',
+    chat: '/chat/completions',
+    keyHint: 'AIza…',
+    models: (data) => Array.isArray(data.data)
+      ? data.data.map((entry) => String(entry?.id || '').replace(/^models\//, ''))
+        .filter((id) => /^gemini-/.test(id) && !/(?:embedding|tts|image|audio|live)/.test(id))
+      : null,
+    answer: (data) => modelAdapter.visibleAnswer(data.choices?.[0]?.message?.content || '')
+  },
+  openrouter: {
+    key: 'openrouter',
+    label: 'OpenRouter',
+    format: 'openai',
+    base: 'https://openrouter.ai/api/v1',
+    list: '/models',
+    chat: '/chat/completions',
+    keyHint: 'sk-or-…',
+    models: (data) => Array.isArray(data.data)
+      ? data.data.filter((entry) => {
+        const output = entry?.architecture?.output_modalities;
+        return !Array.isArray(output) || output.includes('text');
+      }).map((entry) => entry?.id)
+      : null,
+    answer: (data) => modelAdapter.visibleAnswer(data.choices?.[0]?.message?.content || '')
+  }
+};
+
+const cloudStorageKey = 'goliath.cloud';
+
+function cloudEndpoint(provider, key) {
+  return { base: provider.base, provider, token: key, addressSpace: 'public', cloud: true };
+}
+
+function cloudChoice(provider, key, id) {
+  return {
+    endpoint: cloudEndpoint(provider, key),
+    id,
+    device: null,
+    source: provider.label,
+    label: provider.label + ' · ' + id
+  };
+}
+
+function anthropicHeaders(key) {
+  return {
+    'x-api-key': key,
+    'anthropic-version': '2026-10-21',
+    'anthropic-dangerous-direct-browser-access': 'true'
+  };
+}
+
+/* Claude takes the system prompt as its own field, and the first turn must be the user's. */
+function anthropicRequestBody(model, messages) {
+  const system = messages.filter((item) => item.role === 'system').map((item) => item.content).join('\n\n');
+  const turns = messages.filter((item) => item.role !== 'system');
+  while (turns.length && turns[0].role !== 'user') turns.shift();
+  const body = { model: model.id, max_tokens: 16000, stream: true, messages: turns };
+  if (system) body.system = system;
+  /* These models can decline a request; with fallbacks the server retries it on another Claude model instead. */
+  if (/^claude-(?:fable-5-[12]|opus-5(?:-5)?|sonnet-5-5)$/.test(model.id)) body.fallbacks = 'default';
+  return body;
+}
+
+function sortCloudModels(provider, ids) {
+  const unique = [...new Set(ids.filter((id) => typeof id === 'string' && id.trim()))];
+  const rank = (id) => {
+    const index = (provider.preferred || []).indexOf(id);
+    return index < 0 ? Infinity : index;
+  };
+  return unique.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+}
+
+async function listCloudModels(provider, key, signal) {
+  const headers = { Accept: 'application/json' };
+  if (provider.format === 'anthropic') Object.assign(headers, anthropicHeaders(key));
+  else headers.Authorization = 'Bearer ' + key;
+  const endpoint = cloudEndpoint(provider, key);
+  let response;
+  try {
+    response = await fetch(provider.base + provider.list, {
+      method: 'GET', headers, signal, mode: 'cors', credentials: 'omit',
+      redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store'
+    });
+  } catch (error) {
+    if (signal?.aborted) throw signal.reason ?? error;
+    throw new Error(unreachableMessage(endpoint), { cause: error });
+  }
+  if (!response.ok) throw new Error(await readModelHttpError(response, endpoint));
+  const data = await response.json();
+  const ids = data && provider.models(data);
+  if (!Array.isArray(ids)) throw new Error(provider.label + ' returned an unexpected model list.');
+  return sortCloudModels(provider, ids);
+}
+
+function readCloudStore() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(cloudStorageKey) || 'null');
+    const store = { keys: {}, models: {}, active: null };
+    if (!raw || typeof raw !== 'object') return store;
+    for (const name of Object.keys(cloudProviders)) {
+      if (typeof raw.keys?.[name] === 'string' && raw.keys[name]) {
+        store.keys[name] = raw.keys[name];
+        store.models[name] = Array.isArray(raw.models?.[name]) ? raw.models[name].filter((id) => typeof id === 'string').slice(0, 800) : [];
+      }
+    }
+    if (raw.active && store.keys[raw.active.provider] && typeof raw.active.id === 'string') store.active = raw.active;
+    return store;
+  } catch {
+    return { keys: {}, models: {}, active: null };
+  }
+}
+
+function writeCloudStore(store) {
+  localStorage.setItem(cloudStorageKey, JSON.stringify(store));
+}
+
+function setupCloudModels(models) {
+  const element = (id) => document.getElementById(id);
+  const form = element('cloud-form');
+  if (!form) return null;
+  const providerInput = element('cloud-provider');
+  const keyInput = element('cloud-key');
+  const list = element('cloud-list');
+  const status = element('cloud-status');
+  const selection = element('cloud-selection');
+  const select = element('cloud-model-id');
+  let store = readCloudStore();
+  let pending = null;
+
+  function report(message, error = false) {
+    status.textContent = message;
+    status.dataset.state = error ? 'error' : 'idle';
+  }
+
+  function choiceFor(name, id) {
+    const provider = cloudProviders[name];
+    return provider && store.keys[name] ? cloudChoice(provider, store.keys[name], id) : null;
+  }
+
+  function renderPicker() {
+    const groups = [];
+    for (const [name, provider] of Object.entries(cloudProviders)) {
+      const ids = store.models[name] || [];
+      if (!store.keys[name] || !ids.length) continue;
+      const group = document.createElement('optgroup');
+      group.label = provider.label;
+      for (const id of ids) group.append(new Option(id, name + '\n' + id));
+      groups.push(group);
+    }
+    select.replaceChildren(...groups);
+    selection.hidden = !groups.length;
+    const active = models.getActive();
+    if (active?.endpoint.cloud) select.value = active.endpoint.provider.key + '\n' + active.id;
+  }
+
+  function renderList() {
+    list.replaceChildren();
+    for (const [name, provider] of Object.entries(cloudProviders)) {
+      if (!store.keys[name]) continue;
+      const item = document.createElement('li');
+      const copy = document.createElement('div');
+      copy.className = 'model-copy';
+      const title = document.createElement('strong');
+      title.textContent = provider.label;
+      const detail = document.createElement('span');
+      const count = (store.models[name] || []).length;
+      detail.textContent = 'Key ending ' + store.keys[name].slice(-4) + ' · ' + count + (count === 1 ? ' model' : ' models');
+      copy.append(title, detail);
+      const actions = document.createElement('div');
+      actions.className = 'model-actions';
+      const refresh = document.createElement('button');
+      refresh.type = 'button';
+      refresh.textContent = 'Refresh';
+      refresh.addEventListener('click', () => addKey(name, store.keys[name]));
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.dataset.role = 'remove';
+      remove.textContent = 'Remove';
+      remove.addEventListener('click', () => removeKey(name));
+      actions.append(refresh, remove);
+      item.append(copy, actions);
+      list.append(item);
+    }
+    list.hidden = !list.childElementCount;
+  }
+
+  function render() {
+    renderList();
+    renderPicker();
+  }
+
+  async function addKey(name, key) {
+    const provider = cloudProviders[name];
+    if (!provider || !key || pending) return;
+    pending = new AbortController();
+    const timer = setTimeout(() => pending?.abort(new DOMException('Timed out.', 'TimeoutError')), 20000);
+    report('Checking the key with ' + provider.label + '…');
+    try {
+      const ids = await listCloudModels(provider, key, pending.signal);
+      if (!ids.length) throw new Error(provider.label + ' accepted the key but offered no chat models.');
+      store.keys[name] = key;
+      store.models[name] = ids.slice(0, 800);
+      writeCloudStore(store);
+      keyInput.value = '';
+      render();
+      report(provider.label + ' connected with ' + ids.length + (ids.length === 1 ? ' model' : ' models') + '. Pick one from the model button.');
+      window.goliathDisplay?.push('Connected ' + provider.label, 'complete');
+      if (!models.getActive()) use(name, ids[0]);
+    } catch (error) {
+      report(error?.name === 'TimeoutError' ? provider.label + ' did not answer in time. Retry.' : error.message, true);
+    } finally {
+      clearTimeout(timer);
+      pending = null;
+    }
+  }
+
+  function removeKey(name) {
+    const active = models.getActive();
+    delete store.keys[name];
+    delete store.models[name];
+    if (store.active?.provider === name) store.active = null;
+    writeCloudStore(store);
+    if (active?.endpoint.cloud && active.endpoint.provider.key === name) models.disconnect();
+    render();
+    report(cloudProviders[name].label + ' key removed from this device.');
+  }
+
+  function use(name, id) {
+    const choice = choiceFor(name, id);
+    if (!choice) return;
+    models.connect(choice);
+  }
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const key = keyInput.value.trim();
+    if (!key) {
+      report('Paste an API key first.', true);
+      return;
+    }
+    addKey(providerInput.value, key);
+  });
+  providerInput.addEventListener('change', () => {
+    keyInput.placeholder = cloudProviders[providerInput.value]?.keyHint || '';
+  });
+  keyInput.placeholder = cloudProviders[providerInput.value]?.keyHint || '';
+  element('activate-cloud-model')?.addEventListener('click', () => {
+    const [name, id] = String(select.value).split('\n');
+    use(name, id);
+  });
+
+  if (store.active && !models.getActive()) use(store.active.provider, store.active.id);
+  models.onChange((model) => {
+    const next = model?.endpoint.cloud ? { provider: model.endpoint.provider.key, id: model.id } : null;
+    if (JSON.stringify(next) !== JSON.stringify(store.active)) {
+      store.active = next;
+      writeCloudStore(store);
+    }
+    renderPicker();
+  });
+  render();
+  return { hasKeys: () => Object.keys(store.keys).length > 0 };
 }

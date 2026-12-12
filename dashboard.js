@@ -280,7 +280,8 @@ function setExecutionModel(model) {
   localModel = model;
   if (window.goliathDisplay) {
     const host = model ? model.endpoint.base.replace(/^https?:\/\//, '').replace(/\/.*$/, '') : '';
-    const link = !model ? '' : model.endpoint.addressSpace !== 'loopback' ? host
+    const link = !model ? '' : model.endpoint.cloud ? model.source + ' · cloud'
+      : model.endpoint.addressSpace !== 'loopback' ? host
       : (model.source || 'server') + (model.device ? ' on this phone' : ' on this device');
     window.goliathDisplay.setModel(model ? modelLabel(model.id) : '', link);
   }
@@ -1115,6 +1116,14 @@ document.addEventListener('keydown', (event) => {
 
 const models = setupLocalModels(setExecutionModel);
 setupDevices(models);
+setupCloudModels(models);
+byId('add-cloud-key')?.addEventListener('click', () => {
+  const dialog = byId('settings');
+  if (!dialog) return;
+  if (!dialog.open) dialog.showModal();
+  byId('settings-cloud')?.scrollIntoView({ block: 'start' });
+  byId('cloud-key')?.focus();
+});
 if (location.hash === '#models' || location.hash === '#devices' || (goliathAppShell && !localModel)) openModelSettings();
 
 function enginePhase() {
