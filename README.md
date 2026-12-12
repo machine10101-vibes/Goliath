@@ -10,7 +10,20 @@ The phone app runs the command center and a local llama.cpp server. It does not 
 
 Voice asks for the microphone the first time you tap it, and later taps listen without asking again. The installed app checks `main` and replaces its interface when that commit changes, so page and script updates do not need a new install. When a newer APK is published, the app asks you to download it. Choose **Download update** and Android then asks you to confirm the install. Install that build only. The signing key is in this repository so those updates match the app you already installed.
 
-**Download APK** on the dashboard saves that same file from this site (`goliath.apk`). The phone download stays in this tab instead of opening GitHub’s release link in a new tab, which was leaving Chrome on “Downloading” after the bytes finished.
+**Settings → Apps** has the Android download (`goliath.apk` from the `android` release) and the Windows download.
+
+## Windows app
+
+**Settings → Apps → Download .exe** gets `Goliath-Setup.exe` from the `windows` release. Run it; it installs for your Windows account without asking for admin rights and adds a Start menu shortcut. The app is not code-signed, so the first time Windows may say it protected your PC: choose **More info**, then **Run anyway**.
+
+It updates the way the Android app does:
+
+- **Interface:** the window shows the published site, saving each file as it loads. Changes merged to `main` appear the next time the app opens or you press F5. Without a connection it shows the saved copy, or the copy built into the installer.
+- **The app itself:** it checks the `windows` release when it starts and every 4 hours, downloads a newer version in the background, then offers **Restart now**. Choose **Later** and it installs when you close Goliath.
+
+Inside the app the page can reach Ollama, LM Studio, phones on your network and the cloud providers without any CORS setup. F5 reloads, F11 is full screen, F12 opens developer tools.
+
+The Windows workflow (`.github/workflows/windows.yml`) builds the installer on every change under `desktop/` and publishes it from `main`. The version is `major.minor` from `desktop/package.json` plus the run number, so each build on `main` is newer than the last. To build it yourself on Windows: `cd desktop && npm ci && npm run dist`, which writes `desktop/dist/Goliath-Setup.exe`. `npm start` runs it without installing.
 
 The APK is arm64 (a phone such as the Red Magic 9 Pro). After this change is on `main`, the Android workflow publishes the release. To build it yourself:
 
