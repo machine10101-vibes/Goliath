@@ -348,17 +348,36 @@ function readPhoneEndpoint(host, port, token) {
   return readModelEndpoint(address, modelProviders.pocketpal, token);
 }
 
-async function generateLocalReply(model, messages, signal, onDelta, info) {
-  const name = providerName(model);
-  const normalized = modelAdapter.normalizeMessages(messages);
+/* Providers whose chat API takes tool definitions. The phone engines run small models without them. */
+const toolProviders = new Set(['anthropic', 'cloud', 'ollama', 'openai']);
+const maxToolRounds = 8;
+
+function toolDefinitions(name, tools) {
+  if (name === 'anthropic') {
+    return tools.map((tool) => ({ name: tool.name, description: tool.description, input_schema: tool.schema, eager_input_streaming: true }));
+  }
+  return tools.map((tool) => ({ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.schema } }));
+}
+
+/* One request and its stream. Returns the visible answer and any tool calls the model made. */
+async function streamReply(model, name, messages, tools, lastRound, signal, onVisible, info) {
   const headers = { Accept: 'application/json, text/event-stream, application/x-ndjson' };
-  let body = chatRequestBody(model, normalized);
+  let body = chatRequestBody(model, messages);
   if (name === 'anthropic') {
     Object.assign(headers, anthropicHeaders(model.endpoint.token));
-    body = anthropicRequestBody(model, normalized);
+    body = anthropicRequestBody(model, messages);
     if (body.fallbacks) headers['anthropic-beta'] = 'server-side-fallback-2026-07-01';
   } else if (model.endpoint.token) {
     headers.Authorization = 'Bearer ' + model.endpoint.token;
+  }
+  if (tools.length) {
+    if (name === 'ollama') {
+      if (!lastRound) body.tools = toolDefinitions(name, tools);
+    } else {
+      body.tools = toolDefinitions(name, tools);
+      /* Once the tool rounds are used up, the model must answer in words. */
+      if (lastRound) body.tool_choice = name === 'anthropic' ? { type: 'none' } : 'none';
+    }
   }
   headers['Content-Type'] = 'application/json';
   let response;
@@ -380,13 +399,25 @@ async function generateLocalReply(model, messages, signal, onDelta, info) {
     if (signal.aborted) throw signal.reason ?? error;
     throw new Error(unreachableMessage(model.endpoint), { cause: error });
   }
-  if (!response.ok) throw new Error(await readModelHttpError(response, model.endpoint));
+  if (!response.ok) {
+    /* A local model without tool support rejects the request; the caller retries without tools. */
+    if (body.tools && !model.endpoint.cloud && response.status >= 400 && response.status < 500) {
+      const detail = await response.clone().text().catch(() => '');
+      if (/tool/i.test(detail)) {
+        const error = new Error('This model does not support tools.');
+        error.toolsRejected = true;
+        throw error;
+      }
+    }
+    throw new Error(await readModelHttpError(response, model.endpoint));
+  }
+  const calls = { blocks: [], list: [], stop: '' };
   if (!response.body) {
     const data = await response.json();
     const reply = data && model.endpoint.provider.answer(data);
     if (typeof reply === 'string' && reply.trim()) {
-      onDelta?.(reply.trim());
-      return reply.trim();
+      onVisible(reply.trim());
+      return { answer: reply.trim(), calls: [] };
     }
     const thought = data?.choices?.[0]?.message?.reasoning_content || data?.message?.thinking;
     if (typeof thought === 'string' && thought.trim()) {
@@ -398,6 +429,7 @@ async function generateLocalReply(model, messages, signal, onDelta, info) {
   const consume = name === 'ollama' ? modelAdapter.consumeOllama
     : name === 'anthropic' ? modelAdapter.consumeAnthropic
       : modelAdapter.consumeOpenAI;
+  const collector = tools.length ? calls : undefined;
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
@@ -410,15 +442,20 @@ async function generateLocalReply(model, messages, signal, onDelta, info) {
       ? await Promise.race([reader.read(), new Promise((resolve) => setTimeout(() => resolve({ done: true }), 1500))])
       : await reader.read();
     const piece = decoder.decode(value || new Uint8Array(), { stream: !done });
-    const parsed = consume(buffer, piece + (done && buffer + piece && !(buffer + piece).endsWith('\n') ? '\n' : ''));
+    const parsed = consume(buffer, piece + (done && buffer + piece && !(buffer + piece).endsWith('\n') ? '\n' : ''), collector);
     buffer = parsed.rest;
     if (parsed.error) throw new Error(parsed.error);
-    if (parsed.usage && info) info.usage = parsed.usage;
+    if (parsed.usage && info) {
+      info.usage = {
+        promptTokens: parsed.usage.promptTokens,
+        completionTokens: parsed.usage.completionTokens + (info.priorTokens || 0)
+      };
+    }
     if (parsed.reasoning.length) reasoning += parsed.reasoning.join('');
     if (parsed.deltas.length) {
       text += parsed.deltas.join('');
       const visible = modelAdapter.visibleAnswer(text);
-      if (visible.trim()) onDelta?.(visible);
+      if (visible.trim()) onVisible(visible);
     }
     if (done) break;
     if (parsed.done) {
@@ -427,15 +464,27 @@ async function generateLocalReply(model, messages, signal, onDelta, info) {
     }
   }
   reader.cancel().catch(() => {});
+  if (info?.usage) info.priorTokens = info.usage.completionTokens;
   const answer = modelAdapter.visibleAnswer(text).trim();
-  if (answer) return answer;
+  if (collector) {
+    const found = name === 'anthropic' ? modelAdapter.anthropicCalls(calls)
+      : name === 'ollama' ? calls.list
+        : modelAdapter.openaiCalls(calls);
+    if (found.length && !lastRound) {
+      if (calls.stop === 'max_tokens' || calls.stop === 'length') {
+        throw new Error('The reply ran out of room before its tool call was complete. Ask again with a shorter request.');
+      }
+      return { answer, calls: found, raw: calls, text };
+    }
+  }
+  if (answer) return { answer, calls: [] };
   if (buffer.trim()) {
     try {
       const data = JSON.parse(buffer);
       const reply = model.endpoint.provider.answer(data);
       if (typeof reply === 'string' && reply.trim()) {
-        onDelta?.(reply.trim());
-        return reply.trim();
+        onVisible(reply.trim());
+        return { answer: reply.trim(), calls: [] };
       }
     } catch {
       /* Stream did not include a complete JSON object. */
@@ -445,7 +494,86 @@ async function generateLocalReply(model, messages, signal, onDelta, info) {
   if (reasoning.trim()) {
     throw new Error('The model thought about this and did not answer. Update the app, then ask again.');
   }
-  throw new Error('The model returned no text. Choose a chat model and try again.');
+  return { answer: '', calls: [] };
+}
+
+/* Adds the model's tool turn and the tool results to the conversation, in that provider's format. */
+function appendToolTurn(name, convo, turn, results) {
+  if (name === 'anthropic') {
+    convo.push(modelAdapter.anthropicTurn(turn.raw));
+    convo.push({
+      role: 'user',
+      content: results.map(({ call, result }) => ({ type: 'tool_result', tool_use_id: call.id, content: result.text, is_error: result.isError }))
+    });
+    return;
+  }
+  if (name === 'ollama') {
+    convo.push({
+      role: 'assistant',
+      content: turn.text || '',
+      tool_calls: results.map(({ call }) => ({ function: { name: call.name, arguments: call.args } }))
+    });
+    for (const { call, result } of results) convo.push({ role: 'tool', tool_name: call.name, content: result.text });
+    return;
+  }
+  convo.push({
+    role: 'assistant',
+    content: turn.text || null,
+    tool_calls: results.map(({ call }) => ({ id: call.id, type: 'function', function: { name: call.name, arguments: call.partial || JSON.stringify(call.args) } }))
+  });
+  for (const { call, result } of results) convo.push({ role: 'tool', tool_call_id: call.id, content: result.text });
+}
+
+async function generateLocalReply(model, messages, signal, onDelta, info) {
+  const name = providerName(model);
+  const convo = modelAdapter.normalizeMessages(messages);
+  let tools = [];
+  if (toolProviders.has(name) && typeof goliathMcp !== 'undefined' && goliathMcp.servers().length) {
+    try {
+      const found = await goliathMcp.tools(signal);
+      tools = found.tools;
+      if (found.failed.length && info) info.toolNote = 'Could not reach ' + found.failed.join(', ') + '.';
+    } catch (error) {
+      if (signal.aborted) throw signal.reason ?? error;
+    }
+  }
+  /* Tool activity stays in the reply above the answer, so the thread shows what ran. */
+  let shown = '';
+  for (let round = 0; ; round += 1) {
+    let turn;
+    try {
+      turn = await streamReply(model, name, convo, tools, round >= maxToolRounds, signal, (visible) => onDelta?.(shown + visible), info);
+    } catch (error) {
+      if (error?.toolsRejected && round === 0) {
+        tools = [];
+        if (info) info.toolNote = 'This model does not support tools, so MCP tools were left out.';
+        round -= 1;
+        continue;
+      }
+      throw error;
+    }
+    if (!turn.calls.length) {
+      const reply = (shown + turn.answer).trim();
+      if (reply) return reply;
+      throw new Error('The model returned no text. Choose a chat model and try again.');
+    }
+    if (turn.answer) shown += turn.answer + '\n\n';
+    const results = [];
+    for (const call of turn.calls) {
+      const entry = tools.find((tool) => tool.name === call.name);
+      const label = entry ? entry.label : call.name || 'unknown tool';
+      onDelta?.(shown + '> Running **' + label + '**…');
+      info?.onTool?.(label);
+      let result;
+      if (!entry) result = { text: 'There is no tool named ' + call.name + '.', isError: true };
+      else if (call.invalid) result = { text: 'The tool input was not valid JSON, so the tool did not run: ' + call.invalid.slice(0, 2000), isError: true };
+      else result = await goliathMcp.call(entry, call.args, signal);
+      shown += '> ' + (result.isError ? 'Tried' : 'Used') + ' **' + label + '**' + (result.isError ? ': ' + result.text.split('\n')[0].slice(0, 160) : '') + '\n\n';
+      onDelta?.(shown);
+      results.push({ call, result });
+    }
+    appendToolTurn(name, convo, turn, results);
+  }
 }
 
 function renderFindSteps() {

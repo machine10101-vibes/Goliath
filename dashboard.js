@@ -1641,6 +1641,7 @@ function setupSettings() {
       remove.addEventListener('click', () => {
         const next = readServers().filter((item) => item.id !== server.id);
         writeServers(next);
+        goliathMcp.reset();
         render(next);
         note('Removed ' + server.name + '.');
       });
@@ -1651,49 +1652,7 @@ function setupSettings() {
   }
 
   async function probe(server) {
-    const headers = {
-      Accept: 'application/json, text/event-stream',
-      'Content-Type': 'application/json',
-      'MCP-Protocol-Version': '2025-03-26'
-    };
-    if (server.token) headers.Authorization = 'Bearer ' + server.token;
-    let response;
-    try {
-      response = await fetch(server.url, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          jsonrpc: '2.0',
-          id: 1,
-          method: 'initialize',
-          params: {
-            protocolVersion: '2025-03-26',
-            capabilities: {},
-            clientInfo: { name: 'Goliath', version: '1.4.4' }
-          }
-        }),
-        credentials: 'omit',
-        redirect: 'error',
-        referrerPolicy: 'no-referrer',
-        cache: 'no-store',
-        signal: AbortSignal.timeout(12000)
-      });
-    } catch {
-      throw new Error('The browser could not reach that server. Check the address and that it allows this page.');
-    }
-    const text = await response.text();
-    if (!response.ok) throw new Error('The server returned HTTP ' + response.status + '.');
-    const payload = text.trim().startsWith('{') ? text : (text.match(/data:\s*(\{[\s\S]*\})/) || [])[1];
-    let data;
-    try {
-      data = JSON.parse(payload || '');
-    } catch {
-      throw new Error('The server answered, but not as an MCP initialize result.');
-    }
-    if (data.error) throw new Error(data.error.message || 'The server refused the connection.');
-    const info = data.result?.serverInfo;
-    const name = info && typeof info.name === 'string' ? info.name : server.name;
-    return 'Connected · ' + name;
+    return goliathMcp.check(server);
   }
 
   async function checkServer(id) {
@@ -1728,6 +1687,7 @@ function setupSettings() {
     const server = { id: newId(), name, url, token, detail: '' };
     servers.unshift(server);
     writeServers(servers);
+    goliathMcp.reset();
     form.reset();
     render(readServers());
     checkServer(server.id);

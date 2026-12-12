@@ -645,7 +645,7 @@ function setupChat(hooks) {
     renderThread();
     const startedAt = performance.now();
     let firstAt = 0;
-    const info = {};
+    const info = { onTool: (label) => window.goliathDisplay?.push(label, 'running') };
     try {
       const text = await generateLocalReply(run.model, request, run.controller.signal, (partial) => {
         if (!firstAt) firstAt = performance.now();
@@ -658,7 +658,7 @@ function setupChat(hooks) {
       assistant.content = prepared.text;
       if (prepared.edit) assistant.edit = prepared.edit;
       assistant.status = 'complete';
-      assistant.meta = describe(startedAt, firstAt, info.usage);
+      assistant.meta = describe(startedAt, firstAt, info.usage) + (info.toolNote ? ' · ' + info.toolNote : '');
       thread.title = titleFrom(thread.messages);
       return { result: 'complete', text: prepared.text, meta: assistant.meta };
     } catch (error) {
