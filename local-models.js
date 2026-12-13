@@ -1594,6 +1594,15 @@ function pullNote(state) {
   return state.percent + '% · ' + formatBytes(state.done) + ' of ' + formatBytes(state.total);
 }
 
+/* Ollama answers 403 with no body when the page's origin is not in OLLAMA_ORIGINS. */
+function ollamaOriginHelp() {
+  const origin = typeof location === 'object' ? location.origin : '';
+  const desktop = typeof navigator === 'object' && /GoliathDesktop/.test(navigator.userAgent || '');
+  return desktop
+    ? 'Ollama refused the download (HTTP 403) because it does not trust the Goliath app yet. Close and reopen Goliath to install the update that fixes this. Until then, set the Windows environment variable OLLAMA_ORIGINS to goliath://app, quit Ollama from the tray, and start it again.'
+    : 'Ollama refused the download (HTTP 403) because it does not trust this page. Set OLLAMA_ORIGINS to ' + origin + ', restart Ollama, then try again.';
+}
+
 async function pullOllamaModel(endpoint, tag, signal, onProgress) {
   let response;
   try {
@@ -1611,8 +1620,12 @@ async function pullOllamaModel(endpoint, tag, signal, onProgress) {
     });
   } catch (error) {
     if (signal.aborted) throw signal.reason ?? error;
-    throw new Error('Could not reach Ollama at ' + endpoint.base + '. Start Ollama with OLLAMA_ORIGINS set to ' + location.origin + ', then try again.', { cause: error });
+    const desktop = typeof navigator === 'object' && /GoliathDesktop/.test(navigator.userAgent || '');
+    throw new Error(desktop
+      ? 'Could not reach Ollama at ' + endpoint.base + '. Press Install Ollama above if it is not on this PC yet. If it is, check that its llama icon is in the tray, then close and reopen Goliath to get the latest update.'
+      : 'Could not reach Ollama at ' + endpoint.base + '. Start Ollama with OLLAMA_ORIGINS set to ' + location.origin + ', then try again.', { cause: error });
   }
+  if (response.status === 403) throw new Error(ollamaOriginHelp());
   if (!response.ok) throw new Error(await readModelHttpError(response));
   let state = pullProgress(null, { status: 'starting' });
   const reader = response.body.getReader();
@@ -1657,6 +1670,13 @@ function setupDesktopModels(models) {
   if (!list) return null;
   let installed = new Set();
   let pulling = null;
+  let installingOllama = false;
+  let watchTimer = null;
+  const missing = element('ollama-missing');
+  const installButton = element('ollama-install');
+  const installStatus = element('ollama-install-status');
+  const installMeter = element('ollama-install-meter');
+  const installBar = element('ollama-install-meter-bar');
 
   try {
     const saved = localStorage.getItem(desktopVramKey);
@@ -1695,13 +1715,101 @@ function setupDesktopModels(models) {
     try {
       const data = await requestLocalModel(target, '/api/tags', request.signal);
       installed = new Set((modelProviders.ollama.models(data) || []).map(String));
+      ollamaFound(true);
       render();
+      return true;
     } catch {
-      /* Ollama is not running yet; the catalog still shows. */
+      /* Ollama is not running yet; the catalog still shows, with the offer to install it. */
+      ollamaFound(false);
+      return false;
     } finally {
       clearTimeout(timer);
     }
   }
+
+  /* Only on a PC: a phone downloads to a PC it is linked to, so it has nothing to install. */
+  function ollamaFound(found) {
+    if (!missing) return;
+    const offer = !found && !inGoliathApp() && !isMobileDevice();
+    if (!offer && !missing.hidden && found) {
+      installStatus.textContent = '';
+      window.goliathDisplay?.push('Ollama is running', 'complete');
+    }
+    missing.hidden = !offer;
+    if (installButton && !installingOllama) {
+      installButton.textContent = window.goliathDesktop ? 'Install Ollama' : 'Download Ollama';
+    }
+    if (found) stopWatching();
+  }
+
+  function stopWatching() {
+    clearInterval(watchTimer);
+    watchTimer = null;
+  }
+
+  /* After the installer starts, look for Ollama every few seconds for ten minutes. */
+  function watchForOllama() {
+    stopWatching();
+    const until = Date.now() + 10 * 60 * 1000;
+    watchTimer = setInterval(() => {
+      if (Date.now() > until) {
+        stopWatching();
+        if (installStatus) installStatus.textContent = 'Still no Ollama. Finish the installer, open Ollama from the Start menu, then press Check Ollama.';
+        return;
+      }
+      refreshInstalled();
+    }, 4000);
+  }
+
+  async function installOllama() {
+    const desktop = window.goliathDesktop;
+    if (!desktop?.installOllama) {
+      /* A browser, or an older Windows app: open Ollama's download page. */
+      window.open('https://ollama.com/download', '_blank', 'noopener');
+      if (installStatus) installStatus.textContent = 'Run the installer from ollama.com, then come back. Goliath looks for Ollama on its own.';
+      watchForOllama();
+      return;
+    }
+    if (installingOllama) return;
+    installingOllama = true;
+    installButton.disabled = true;
+    installButton.textContent = 'Downloading…';
+    const activity = 'Install Ollama';
+    const display = window.goliathDisplay;
+    display?.push(activity, 'running');
+    display?.progress?.(activity, -1, 'Downloading the installer…');
+    installStatus.textContent = 'Downloading the Ollama installer…';
+    const off = desktop.onOllamaProgress?.((state) => {
+      const note = state.percent >= 0 ? state.percent + '% · ' + formatBytes(state.done) + ' of ' + formatBytes(state.total) : formatBytes(state.done);
+      installStatus.textContent = 'Downloading the Ollama installer · ' + note;
+      if (installMeter && installBar) {
+        installMeter.hidden = false;
+        installBar.style.width = Math.max(0, state.percent) + '%';
+      }
+      display?.progress?.(activity, state.percent, note);
+    });
+    try {
+      const result = await desktop.installOllama();
+      if (!result?.ok) throw new Error(result?.error || 'The Ollama install did not start.');
+      display?.progress?.(activity, null, 'complete');
+      display?.push('Ollama installer opened', 'complete');
+      installStatus.textContent = result.opened === 'page'
+        ? 'Install Ollama from the page that opened. Goliath looks for it on its own.'
+        : 'The Ollama installer is open. Click Install, and Goliath finds Ollama as soon as it starts.';
+      watchForOllama();
+    } catch (error) {
+      display?.progress?.(activity, null, 'error');
+      display?.push('Install Ollama failed: ' + error.message, 'error');
+      installStatus.textContent = error.message + ' You can also get it from ollama.com/download.';
+    } finally {
+      off?.();
+      if (installMeter) installMeter.hidden = true;
+      installingOllama = false;
+      installButton.disabled = false;
+      installButton.textContent = 'Install Ollama';
+    }
+  }
+  installButton?.addEventListener('click', installOllama);
 
   function isInstalled(tag) {
     return installed.has(tag) || (!tag.includes(':') && installed.has(tag + ':latest'));
@@ -1751,6 +1859,7 @@ function setupDesktopModels(models) {
     } catch (error) {
       const stopped = request.signal.aborted;
       if (stopped) ended = 'complete';
+      if (!stopped && /Could not reach Ollama/.test(error.message)) ollamaFound(false);
       report(stopped ? 'Stopped ' + model.name + '. Download again to resume where it left off.' : error.message, !stopped);
       display?.progress?.(activity, null, ended);
       display?.push(stopped ? 'Stopped ' + model.name + ' download' : 'Download ' + model.name + ' failed: ' + error.message, stopped ? 'complete' : 'error');

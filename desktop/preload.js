@@ -1,10 +1,17 @@
 'use strict';
-const { contextBridge } = require('electron');
+const { contextBridge, ipcRenderer } = require('electron');
 
 const match = /GoliathDesktop\/([\d.]+)/.exec(navigator.userAgent);
 
 /* Lets the dashboard show which Windows build is running. */
 contextBridge.exposeInMainWorld('goliathDesktop', {
   version: match ? match[1] : '',
-  platform: process.platform
+  platform: process.platform,
+  /* Downloads the official Ollama installer and starts it. Resolves with { ok, error }. */
+  installOllama: () => ipcRenderer.invoke('ollama:install'),
+  onOllamaProgress: (listener) => {
+    const handler = (_event, progress) => listener(progress);
+    ipcRenderer.on('ollama:progress', handler);
+    return () => ipcRenderer.removeListener('ollama:progress', handler);
+  }
 });
