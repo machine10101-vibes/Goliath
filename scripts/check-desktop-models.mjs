@@ -33,10 +33,10 @@ vm.runInNewContext(
   readFileSync('local-models.js', 'utf8') +
     '\nthis.DESKTOP_MODELS = DESKTOP_MODELS; this.desktopModelGroups = desktopModelGroups; this.desktopModelNeed = desktopModelNeed;' +
     ' this.pullProgress = pullProgress; this.pullOllamaModel = pullOllamaModel; this.readModelEndpoint = readModelEndpoint; this.modelProviders = modelProviders;' +
-    ' this.desktopPullTarget = desktopPullTarget;',
+    ' this.desktopPullTarget = desktopPullTarget; this.pullNote = pullNote;',
   context
 );
-const { DESKTOP_MODELS, desktopModelGroups, desktopModelNeed, pullProgress, pullOllamaModel, readModelEndpoint, modelProviders, desktopPullTarget } = context;
+const { DESKTOP_MODELS, desktopModelGroups, desktopModelNeed, pullProgress, pullOllamaModel, readModelEndpoint, modelProviders, desktopPullTarget, pullNote } = context;
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
@@ -62,6 +62,11 @@ assert(state.percent === -1, 'No percent before any layer reports a size.');
 state = pullProgress(state, { status: 'pulling a', digest: 'a', total: 100, completed: 50 });
 state = pullProgress(state, { status: 'pulling b', digest: 'b', total: 100, completed: 0 });
 assert(state.percent === 25, 'Progress adds up every layer: ' + state.percent);
+assert(state.done === 50 && state.total === 200, 'Progress keeps the bytes it has and needs.');
+assert(pullNote(pullProgress(null, { status: 'pulling manifest' })) === 'Pulling manifest…', 'Before sizes arrive the note shows what Ollama is doing.');
+assert(pullNote({ status: 'pulling a', percent: 42, done: 2.1e9, total: 5e9 }) === '42% · 2.1 GB of 5.0 GB', 'The note shows percent and gigabytes.');
+assert(pullNote({ status: 'pulling a', percent: 5, done: 250e6, total: 5e9 }) === '5% · 250 MB of 5.0 GB', 'Small amounts show in megabytes.');
+assert(pullNote({ status: 'verifying sha256 digest', percent: 100, done: 5e9, total: 5e9 }) === 'Verifying…', 'After the bytes arrive the note says it is verifying.');
 let threw = false;
 try { pullProgress(state, { error: 'pull model manifest: file does not exist' }); } catch (error) { threw = /Ollama: pull model/.test(error.message); }
 assert(threw, 'Ollama errors must surface.');
