@@ -1,7 +1,7 @@
 'use strict';
 const path = require('node:path');
 const { app, BrowserWindow, dialog, net, protocol, session, shell } = require('electron');
-const { createSiteHandler } = require('./site');
+const { createSiteHandler, dropLocalOrigin } = require('./site');
 
 const SCHEME = 'goliath';
 const HOME = SCHEME + '://app/index.html';
@@ -146,6 +146,9 @@ if (!app.requestSingleInstanceLock()) {
       callback(ALLOWED_PERMISSIONS.has(permission));
     });
     ses.setPermissionCheckHandler((_contents, permission) => ALLOWED_PERMISSIONS.has(permission));
+    ses.webRequest.onBeforeSendHeaders((details, callback) => {
+      callback(dropLocalOrigin(details));
+    });
     createWindow();
     setUpUpdates();
     app.on('activate', () => {

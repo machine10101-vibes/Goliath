@@ -1594,6 +1594,15 @@ function pullNote(state) {
   return state.percent + '% · ' + formatBytes(state.done) + ' of ' + formatBytes(state.total);
 }
 
+/* Ollama answers 403 with no body when the page's origin is not in OLLAMA_ORIGINS. */
+function ollamaOriginHelp() {
+  const origin = typeof location === 'object' ? location.origin : '';
+  const desktop = typeof navigator === 'object' && /GoliathDesktop/.test(navigator.userAgent || '');
+  return desktop
+    ? 'Ollama refused the download (HTTP 403) because it does not trust the Goliath app yet. Close and reopen Goliath to install the update that fixes this. Until then, set the Windows environment variable OLLAMA_ORIGINS to goliath://app, quit Ollama from the tray, and start it again.'
+    : 'Ollama refused the download (HTTP 403) because it does not trust this page. Set OLLAMA_ORIGINS to ' + origin + ', restart Ollama, then try again.';
+}
+
 async function pullOllamaModel(endpoint, tag, signal, onProgress) {
   let response;
   try {
@@ -1613,6 +1622,7 @@ async function pullOllamaModel(endpoint, tag, signal, onProgress) {
     if (signal.aborted) throw signal.reason ?? error;
     throw new Error('Could not reach Ollama at ' + endpoint.base + '. Start Ollama with OLLAMA_ORIGINS set to ' + location.origin + ', then try again.', { cause: error });
   }
+  if (response.status === 403) throw new Error(ollamaOriginHelp());
   if (!response.ok) throw new Error(await readModelHttpError(response));
   let state = pullProgress(null, { status: 'starting' });
   const reader = response.body.getReader();

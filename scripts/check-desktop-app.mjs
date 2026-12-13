@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const require = createRequire(import.meta.url);
-const { createSiteHandler, relativePath, typeOf } = require('../desktop/site.js');
+const { createSiteHandler, relativePath, typeOf, isLocalAddress, dropLocalOrigin } = require('../desktop/site.js');
 
 assert.equal(relativePath('goliath://app/'), 'index.html');
 assert.equal(relativePath('goliath://app/index.html'), 'index.html');
@@ -87,3 +87,16 @@ assert.match(index, /releases\/download\/android\/goliath\.apk/);
 assert.doesNotMatch(index.split('<main')[0], /download-apk/, 'the APK link lives in Settings, not the header');
 
 console.log('Desktop app checks passed.');
+
+// Local servers get no Origin (Ollama refuses goliath://); cloud requests keep it.
+for (const url of ['http://127.0.0.1:11434/api/pull', 'http://localhost:1234/v1/models', 'http://192.168.1.20:11434/api/tags', 'http://10.0.0.5:8080/', 'http://[::1]:11434/']) {
+  if (!isLocalAddress(url)) throw new Error('Should count as local: ' + url);
+}
+for (const url of ['https://api.anthropic.com/v1/messages', 'goliath://app/index.html', 'http://172.32.0.1/', 'https://8.8.8.8/']) {
+  if (isLocalAddress(url)) throw new Error('Should not count as local: ' + url);
+}
+const stripped = dropLocalOrigin({ url: 'http://127.0.0.1:11434/api/pull', requestHeaders: { Origin: 'goliath://app', 'Content-Type': 'application/json' } });
+if ('Origin' in stripped.requestHeaders || stripped.requestHeaders['Content-Type'] !== 'application/json') throw new Error('Origin must go, other headers stay.');
+const kept = dropLocalOrigin({ url: 'https://api.openai.com/v1/chat/completions', requestHeaders: { Origin: 'goliath://app' } });
+if (kept.requestHeaders.Origin !== 'goliath://app') throw new Error('Cloud requests keep their Origin.');
+console.log('Local requests drop their Origin.');
