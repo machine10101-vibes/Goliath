@@ -268,6 +268,10 @@ h2 > i {
 .hud-log time { color: var(--dim); font-size: 10px; letter-spacing: .08em; }
 .hud-log span { min-width: 0; color: var(--ink); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
 .hud-log li[data-state="error"] span { color: #ffb4b4; }
+/* A download's bar and its line of detail, under its log entry. */
+.log-progress { display: grid; gap: 4px; margin-top: 4px; }
+.log-progress .meter { margin-top: 0; }
+.log-progress small { color: var(--muted); font: 11px/1.3 var(--mono); font-variant-numeric: tabular-nums; }
 .wing-quiet { margin: 14px 0 0; color: var(--dim); font-size: 13px; }
 .hud-log:not(:empty) + .wing-quiet { display: none; }
 .wing-foot {

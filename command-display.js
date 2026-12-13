@@ -13,6 +13,8 @@
   const log = [];
   let native = { phase: 'idle', detail: 'Awaiting command', percent: -1, title: '', done: 0, total: 0 };
   let command = null;
+  /* A download running outside the phone engine (a desktop model pulled into Ollama). */
+  let task = null;
   let modelName = '';
   let linkName = '';
   let response = '';
@@ -734,8 +736,68 @@
       const label = document.createElement('span');
       label.textContent = entry.title;
       item.append(time, label);
+      entry.node = item;
+      paintProgress(entry);
       return item;
     }));
+  }
+
+  /* A running entry with progress carries a bar and a line of detail under its title. It is updated in place,
+     so the entry does not slide in again on every tick. */
+  function paintProgress(entry) {
+    const item = entry.node;
+    if (!item) return;
+    let box = item.querySelector('.log-progress');
+    if (typeof entry.percent !== 'number') {
+      box?.remove();
+      return;
+    }
+    if (!box) {
+      box = document.createElement('div');
+      box.className = 'log-progress';
+      const bar = document.createElement('div');
+      bar.className = 'meter';
+      bar.setAttribute('role', 'progressbar');
+      bar.setAttribute('aria-valuemin', '0');
+      bar.setAttribute('aria-valuemax', '100');
+      bar.append(document.createElement('span'));
+      const note = document.createElement('small');
+      box.append(bar, note);
+      item.append(box);
+    }
+    const bar = box.firstElementChild;
+    const busy = entry.percent < 0;
+    bar.classList.toggle('busy', busy);
+    bar.firstElementChild.style.width = busy ? '' : Math.max(0, Math.min(100, entry.percent)) + '%';
+    if (busy) bar.removeAttribute('aria-valuenow');
+    else bar.setAttribute('aria-valuenow', String(entry.percent));
+    box.lastElementChild.textContent = entry.note || (busy ? 'Starting…' : entry.percent + '%');
+  }
+
+  /* progress(title, percent, note) puts a bar under the running log entry with that title; percent -1 shows a
+     busy bar. progress(title, null, state) ends it and settles the entry as complete or error. */
+  function progress(title, percent, note) {
+    const text = String(title || '').trim();
+    const entry = log.find((item) => item.title === text && item.state === 'running');
+    if (typeof percent !== 'number') {
+      if (task && task.title === text) task = null;
+      if (entry) {
+        delete entry.percent;
+        delete entry.note;
+        entry.state = note === 'error' ? 'error' : 'complete';
+        if (entry.node) entry.node.dataset.state = entry.state;
+        paintProgress(entry);
+      }
+      render();
+      return;
+    }
+    task = { title: text, percent, note: note || '' };
+    if (entry) {
+      entry.percent = percent;
+      entry.note = note || '';
+      paintProgress(entry);
+    }
+    render();
   }
 
   function push(title, state) {
@@ -809,7 +871,9 @@
       ? native
       : command
         ? { phase: 'running', title: command.title, detail: 'Generating a reply…', percent: -1 }
-        : response
+        : task
+          ? { phase: 'download', title: task.title, detail: task.title + (task.note ? ' · ' + task.note : ''), percent: task.percent }
+          : response
           ? { phase: responseState, title: 'Reply', detail: response, percent: -1 }
           : native.phase === 'ready' || native.phase === 'error'
             ? native
@@ -847,6 +911,7 @@
 
   window.goliathDisplay = {
     push,
+    progress,
     setModel,
     commandState,
     showReply,

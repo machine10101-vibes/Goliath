@@ -1567,9 +1567,31 @@ function pullProgress(state, event) {
   }
   const layers = Object.values(next.layers);
   const total = layers.reduce((sum, layer) => sum + layer.total, 0);
-  if (total > 0) next.percent = Math.min(100, Math.floor(layers.reduce((sum, layer) => sum + layer.completed, 0) * 100 / total));
+  const done = layers.reduce((sum, layer) => sum + Math.min(layer.completed, layer.total), 0);
+  next.done = done;
+  next.total = total;
+  if (total > 0) next.percent = Math.min(100, Math.floor(done * 100 / total));
   if (next.status === 'success') next.percent = 100;
   return next;
+}
+
+function formatBytes(bytes) {
+  if (!(bytes > 0)) return '0 MB';
+  const gb = bytes / 1e9;
+  return gb >= 1 ? gb.toFixed(1) + ' GB' : Math.round(bytes / 1e6) + ' MB';
+}
+
+/* One line for the activity log: what Ollama is doing, and how much of the download has arrived. */
+function pullNote(state) {
+  if (!state || state.percent < 0 || !(state.total > 0)) {
+    const status = String(state?.status || '').trim();
+    return status ? status.charAt(0).toUpperCase() + status.slice(1) + '…' : 'Starting…';
+  }
+  if (state.status === 'success') return 'Done';
+  if (state.done >= state.total && /verifying|writing|manifest|removing/i.test(state.status || '')) {
+    return 'Verifying…';
+  }
+  return state.percent + '% · ' + formatBytes(state.done) + ' of ' + formatBytes(state.total);
 }
 
 async function pullOllamaModel(endpoint, tag, signal, onProgress) {
@@ -1703,25 +1725,37 @@ function setupDesktopModels(models) {
     const request = new AbortController();
     pulling = { model, request };
     render();
-    window.goliathDisplay?.push('Download ' + model.name + ' to desktop', 'running');
+    const activity = 'Download ' + model.name + ' to desktop';
+    const display = window.goliathDisplay;
+    display?.push(activity, 'running');
+    display?.progress?.(activity, -1, 'Connecting to Ollama…');
     report('Downloading ' + model.name + ' (' + model.gb + ' GB) into Ollama…');
     showMeter(0);
+    let ended = 'error';
     try {
       await pullOllamaModel(target, model.tag, request.signal, (state) => {
         showMeter(state.percent);
         const button = list.querySelector('button[data-tag="' + CSS.escape(model.tag) + '"]');
         if (button && state.percent >= 0) button.textContent = state.percent + '%';
+        const note = pullNote(state);
         if (state.percent < 0 && state.status) report(model.name + ': ' + state.status + '…');
+        else if (state.percent >= 0) report('Downloading ' + model.name + ' · ' + note);
+        display?.progress?.(activity, state.percent, note);
       });
       installed.add(model.tag);
+      ended = 'complete';
       report(model.name + ' is ready in Ollama.');
-      window.goliathDisplay?.push('Downloaded ' + model.name, 'complete');
+      display?.progress?.(activity, null, 'complete');
+      display?.push('Downloaded ' + model.name, 'complete');
       if (!models.getActive()) use(model, target);
     } catch (error) {
       const stopped = request.signal.aborted;
+      if (stopped) ended = 'complete';
       report(stopped ? 'Stopped ' + model.name + '. Download again to resume where it left off.' : error.message, !stopped);
-      window.goliathDisplay?.push(stopped ? 'Stopped ' + model.name + ' download' : 'Download ' + model.name, stopped ? 'complete' : 'error');
+      display?.progress?.(activity, null, ended);
+      display?.push(stopped ? 'Stopped ' + model.name + ' download' : 'Download ' + model.name + ' failed: ' + error.message, stopped ? 'complete' : 'error');
     } finally {
+      display?.progress?.(activity, null, ended);
       pulling = null;
       showMeter(-1);
       render();
