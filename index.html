@@ -211,6 +211,12 @@
         <h3>Desktop models</h3>
         <div class="catalog-badge" data-device="desktop"><span class="device-tag">Desktop</span><span>Runs on your PC or Mac through Ollama</span></div>
         <p class="settings-note" id="desktop-model-where"></p>
+        <div class="ollama-missing" id="ollama-missing" hidden>
+          <p><strong>Ollama isn't running on this PC.</strong> Goliath downloads and runs desktop models through Ollama, a free app. Install it once, and Goliath finds it on its own.</p>
+          <button type="button" id="ollama-install">Install Ollama</button>
+          <div class="meter" id="ollama-install-meter" hidden><span id="ollama-install-meter-bar"></span></div>
+          <p class="settings-note" id="ollama-install-status" role="status"></p>
+        </div>
         <div class="desktop-filter">
           <label>Your GPU memory
             <select id="desktop-vram">

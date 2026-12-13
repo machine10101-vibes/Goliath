@@ -161,6 +161,12 @@ button.checklist-link { cursor: pointer; }
 .desktop-filter label { flex: 1; min-width: 160px; }
 .desktop-models button { color: var(--amber); border-color: #6b5226; background: #241a0b; }
 .desktop-models .meter > span { background: linear-gradient(90deg, #b8791a, var(--amber)); }
+.ollama-missing { margin: 0 0 12px; padding: 12px; border: 1px solid #6b5226; border-radius: 12px; background: #1a1309; }
+.ollama-missing p { margin: 0 0 10px; font-size: 13px; color: var(--muted); }
+.ollama-missing p strong { color: var(--ink); }
+.ollama-missing .settings-note { margin: 8px 0 0; }
+.ollama-missing .settings-note:empty { display: none; }
+.desktop-models #ollama-install { color: #1a1206; background: var(--amber); border-color: var(--amber); font-weight: 700; }
 .desktop-catalog { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .desktop-catalog .tier-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 6px; }
 .desktop-catalog .tier-head strong { color: var(--amber); font: 700 12px/1.3 var(--mono); letter-spacing: .12em; text-transform: uppercase; }
