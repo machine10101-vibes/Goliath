@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const require = createRequire(import.meta.url);
-const { createSiteHandler, relativePath, typeOf, isLocalAddress, dropLocalOrigin } = require('../desktop/site.js');
+const { createSiteHandler, relativePath, typeOf, isLocalAddress, localRequestHeaders, localResponseHeaders } = require('../desktop/site.js');
 
 assert.equal(relativePath('goliath://app/'), 'index.html');
 assert.equal(relativePath('goliath://app/index.html'), 'index.html');
@@ -88,15 +88,20 @@ assert.doesNotMatch(index.split('<main')[0], /download-apk/, 'the APK link lives
 
 console.log('Desktop app checks passed.');
 
-// Local servers get no Origin (Ollama refuses goliath://); cloud requests keep it.
+// Local servers see Origin http://localhost (Ollama refuses goliath://), and their answers are readable.
 for (const url of ['http://127.0.0.1:11434/api/pull', 'http://localhost:1234/v1/models', 'http://192.168.1.20:11434/api/tags', 'http://10.0.0.5:8080/', 'http://[::1]:11434/']) {
   if (!isLocalAddress(url)) throw new Error('Should count as local: ' + url);
 }
 for (const url of ['https://api.anthropic.com/v1/messages', 'goliath://app/index.html', 'http://172.32.0.1/', 'https://8.8.8.8/']) {
   if (isLocalAddress(url)) throw new Error('Should not count as local: ' + url);
 }
-const stripped = dropLocalOrigin({ url: 'http://127.0.0.1:11434/api/pull', requestHeaders: { Origin: 'goliath://app', 'Content-Type': 'application/json' } });
-if ('Origin' in stripped.requestHeaders || stripped.requestHeaders['Content-Type'] !== 'application/json') throw new Error('Origin must go, other headers stay.');
-const kept = dropLocalOrigin({ url: 'https://api.openai.com/v1/chat/completions', requestHeaders: { Origin: 'goliath://app' } });
-if (kept.requestHeaders.Origin !== 'goliath://app') throw new Error('Cloud requests keep their Origin.');
-console.log('Local requests drop their Origin.');
+const sent = localRequestHeaders({ url: 'http://127.0.0.1:11434/api/pull', requestHeaders: { origin: 'goliath://app', 'Content-Type': 'application/json' } });
+if (sent.requestHeaders.Origin !== 'http://localhost' || 'origin' in sent.requestHeaders || sent.requestHeaders['Content-Type'] !== 'application/json') throw new Error('Local Origin becomes http://localhost, other headers stay.');
+const cloud = localRequestHeaders({ url: 'https://api.openai.com/v1/chat/completions', requestHeaders: { Origin: 'goliath://app' } });
+if (cloud.requestHeaders.Origin !== 'goliath://app') throw new Error('Cloud requests keep their Origin.');
+const answer = localResponseHeaders({ url: 'http://127.0.0.1:11434/api/pull', method: 'POST', statusCode: 200, responseHeaders: { 'Access-Control-Allow-Origin': ['http://localhost'] } });
+if (answer.responseHeaders['Access-Control-Allow-Origin'][0] !== '*' || answer.statusLine) throw new Error('Local answers are readable by the app.');
+const preflight = localResponseHeaders({ url: 'http://127.0.0.1:11434/api/pull', method: 'OPTIONS', statusCode: 403, responseHeaders: {} });
+if (!/204/.test(preflight.statusLine)) throw new Error('A refused local preflight is let through.');
+if (Object.keys(localResponseHeaders({ url: 'https://api.openai.com/x', method: 'POST', statusCode: 200, responseHeaders: {} })).length) throw new Error('Cloud answers are untouched.');
+console.log('Local requests reach Ollama from the app.');

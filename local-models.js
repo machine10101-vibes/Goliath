@@ -1620,7 +1620,10 @@ async function pullOllamaModel(endpoint, tag, signal, onProgress) {
     });
   } catch (error) {
     if (signal.aborted) throw signal.reason ?? error;
-    throw new Error('Could not reach Ollama at ' + endpoint.base + '. Start Ollama with OLLAMA_ORIGINS set to ' + location.origin + ', then try again.', { cause: error });
+    const desktop = typeof navigator === 'object' && /GoliathDesktop/.test(navigator.userAgent || '');
+    throw new Error(desktop
+      ? 'Could not reach Ollama at ' + endpoint.base + '. Check that Ollama is installed (ollama.com/download) and running: its llama icon should be in the tray, and http://127.0.0.1:11434 in a browser should say "Ollama is running". If it is, close and reopen Goliath to get the latest update, then try again.'
+      : 'Could not reach Ollama at ' + endpoint.base + '. Start Ollama with OLLAMA_ORIGINS set to ' + location.origin + ', then try again.', { cause: error });
   }
   if (response.status === 403) throw new Error(ollamaOriginHelp());
   if (!response.ok) throw new Error(await readModelHttpError(response));

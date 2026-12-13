@@ -109,9 +109,13 @@ function createSiteHandler({ fetch, cacheDir, seedDir, site = SITE, now = Date.n
 
 /*
  * Ollama (and other local servers) refuse any request whose Origin is not on their list, and goliath://
- * is not on Ollama's default list, so every POST from the app came back 403. Requests to this PC or the
- * local network go out without an Origin, the way a terminal's would; cloud requests keep theirs.
+ * is not on Ollama's default list, so the app's requests were refused (a refused CORS preflight shows up
+ * as "Could not reach Ollama"). Requests to this PC or the local network go out as http://localhost,
+ * which Ollama allows by default, and their answers are marked readable by the app. Cloud requests are
+ * left alone.
  */
+const LOCAL_ORIGIN = 'http://localhost';
+
 function isLocalAddress(address) {
   let url;
   try {
@@ -128,13 +132,35 @@ function isLocalAddress(address) {
   return a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || a === 0;
 }
 
-function dropLocalOrigin(details) {
-  if (!isLocalAddress(details.url)) return { requestHeaders: details.requestHeaders };
-  const requestHeaders = {};
-  for (const [name, value] of Object.entries(details.requestHeaders || {})) {
-    if (name.toLowerCase() !== 'origin') requestHeaders[name] = value;
+function withoutHeaders(headers, names) {
+  const out = {};
+  for (const [name, value] of Object.entries(headers || {})) {
+    if (!names.includes(name.toLowerCase())) out[name] = value;
   }
+  return out;
+}
+
+function localRequestHeaders(details) {
+  if (!isLocalAddress(details.url)) return { requestHeaders: details.requestHeaders };
+  const requestHeaders = withoutHeaders(details.requestHeaders, ['origin']);
+  requestHeaders.Origin = LOCAL_ORIGIN;
   return { requestHeaders };
 }
 
-module.exports = { SITE, createSiteHandler, relativePath, typeOf, isLocalAddress, dropLocalOrigin };
+function localResponseHeaders(details) {
+  if (!isLocalAddress(details.url)) return {};
+  const responseHeaders = withoutHeaders(details.responseHeaders, [
+    'access-control-allow-origin', 'access-control-allow-methods', 'access-control-allow-headers',
+    'access-control-allow-private-network', 'access-control-allow-credentials'
+  ]);
+  responseHeaders['Access-Control-Allow-Origin'] = ['*'];
+  responseHeaders['Access-Control-Allow-Methods'] = ['GET, POST, PUT, PATCH, DELETE, OPTIONS'];
+  responseHeaders['Access-Control-Allow-Headers'] = ['*'];
+  responseHeaders['Access-Control-Allow-Private-Network'] = ['true'];
+  const result = { responseHeaders };
+  /* A preflight the server refused still answers OK: the real request then carries the allowed Origin. */
+  if (details.method === 'OPTIONS' && details.statusCode >= 400) result.statusLine = 'HTTP/1.1 204 No Content';
+  return result;
+}
+
+module.exports = { SITE, createSiteHandler, relativePath, typeOf, isLocalAddress, localRequestHeaders, localResponseHeaders };
