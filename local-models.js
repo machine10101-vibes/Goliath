@@ -1484,7 +1484,9 @@ function toolChip(supported, title) {
 }
 
 /* Desktop models: pulled through Ollama on a PC or Mac. Sizes are the q4 downloads listed on ollama.com/library (Dec 2026).
-   tools: Ollama tags the model "tools" there, so it accepts tool calls (GitHub, MCP servers, agents). Granite 4.2 and Phi-4 carry no such tag. */
+   tools: Ollama tags the model "tools" there, so it accepts tool calls (GitHub, MCP servers, agents). Granite 4.2 and Phi-4 carry no such tag.
+   hf: a Hugging Face GGUF that Ollama cannot pull by name (its repo also holds split files, which Ollama refuses).
+   The Windows app downloads that one file and creates the model in Ollama from it; a browser gets the file link and the commands. */
 const desktopTiers = [
   { key: 'laptop', label: 'Laptop', max: 8, hint: 'Up to 8 GB of GPU memory, or a 16 GB Mac' },
   { key: 'gaming', label: 'Gaming PC', max: 24, hint: '12 to 24 GB of VRAM, or a 32 GB Mac' },
@@ -1526,6 +1528,10 @@ const DESKTOP_MODELS = [
   { tag: 'nemotron-3.5-lightning:30b-a3b-q4_K_M', name: 'Nemotron 3.5 Lightning 30B', gb: 25, kinds: ['chat', 'fast'], tools: true },
   { tag: 'nemotron-3.5-bolt:74b-a9b', name: 'Nemotron 3.5 Bolt 74B-A9B', gb: 25, kinds: ['chat', 'vision'], tools: true },
   { tag: 'qwen4:35b-a3b-q4_K_M', name: 'Qwen 4 35B-A3B', gb: 37, kinds: ['chat', 'code'], tools: true },
+  {
+    tag: 'qwen4-uncensored:35b-a3b-q4_K_M', name: 'Qwen 4 35B-A3B Uncensored', gb: 38.6, kinds: ['chat', 'uncensored'], tools: false,
+    hf: { repo: 'AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF', file: 'recompute-20261205/gguf/Qwen4-35B-A3B-Uncensored-AD-Q4_K_M.gguf' }
+  },
   { tag: 'ripple-preview:65b-q4_K_M', name: 'Ripple Preview 65B', gb: 39, kinds: ['code'], tools: true },
   { tag: 'deepseek-r1:70b', name: 'DeepSeek R1 70B', gb: 43, kinds: ['reasoning'], tools: true },
   { tag: 'llama3.3:70b', name: 'Llama 3.3 70B', gb: 43, kinds: ['chat'], tools: true },
@@ -1647,6 +1653,56 @@ async function pullOllamaModel(endpoint, tag, signal, onProgress) {
   take(buffer);
   if (state.status !== 'success') throw new Error('Ollama stopped before the download finished. Try again to resume.');
   return state;
+}
+
+function hfFileUrl(hf) {
+  return 'https://huggingface.co/' + hf.repo + '/resolve/main/' + hf.file.split('/').map(encodeURIComponent).join('/') + '?download=true';
+}
+
+/* For a browser: Ollama cannot pull these by name, so download the file and create the model from it. */
+function hfImportCommands(model) {
+  const name = model.hf.file.split('/').pop();
+  return [
+    '# 1. Download ' + name + ' (' + model.gb + ' GB): ' + hfFileUrl(model.hf),
+    '# 2. In the same folder, make a text file named Modelfile that holds this one line:',
+    'FROM ./' + name,
+    '# 3. Then run this in that folder:',
+    'ollama create ' + model.tag + ' -f Modelfile'
+  ].join('\n');
+}
+
+const importPhases = {
+  download: 'Downloading',
+  check: 'Checking the file',
+  copy: 'Copying into Ollama',
+  create: 'Creating the model in Ollama'
+};
+
+function importNote(progress) {
+  const phase = importPhases[progress?.phase] || 'Working';
+  if (progress?.phase === 'create') return phase + '…';
+  if (!(progress?.total > 0)) return phase + (progress?.done ? ' · ' + formatBytes(progress.done) : '…');
+  return phase + ' · ' + progress.percent + '% · ' + formatBytes(progress.done) + ' of ' + formatBytes(progress.total);
+}
+
+/* The Windows app does the download in its main process (see desktop/main.js); only a loopback Ollama is allowed there. */
+async function importHfModel(endpoint, model, signal, onProgress) {
+  const desktop = typeof window === 'object' ? window.goliathDesktop : null;
+  if (!desktop?.importModel) throw new Error('Download ' + model.name + ' in the Goliath Windows app, or press Copy for the commands.');
+  const local = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(endpoint.base);
+  if (!local) throw new Error(model.name + ' can only go into Ollama on this PC. Pick Ollama at 127.0.0.1 first.');
+  const off = desktop.onImportProgress?.(onProgress);
+  const stop = () => desktop.cancelImport?.();
+  signal.addEventListener('abort', stop, { once: true });
+  try {
+    const result = await desktop.importModel({ repo: model.hf.repo, file: model.hf.file, tag: model.tag, base: endpoint.base });
+    if (result?.stopped || signal.aborted) throw signal.reason ?? new DOMException('Stopped', 'AbortError');
+    if (!result?.ok) throw new Error(result?.error || 'The import did not finish.');
+    return result;
+  } finally {
+    off?.();
+    signal.removeEventListener('abort', stop);
+  }
 }
 
 function desktopPullTarget(active) {
@@ -1837,11 +1893,20 @@ function setupDesktopModels(models) {
     const display = window.goliathDisplay;
     display?.push(activity, 'running');
     display?.progress?.(activity, -1, 'Connecting to Ollama…');
-    report('Downloading ' + model.name + ' (' + model.gb + ' GB) into Ollama…');
+    report('Downloading ' + model.name + ' (' + model.gb + ' GB) into Ollama…' + (model.hf ? ' It needs about twice that much free disk while it copies.' : ''));
     showMeter(0);
     let ended = 'error';
     try {
-      await pullOllamaModel(target, model.tag, request.signal, (state) => {
+      if (model.hf) {
+        await importHfModel(target, model, request.signal, (progress) => {
+          showMeter(progress.percent);
+          const button = list.querySelector('button[data-tag="' + CSS.escape(model.tag) + '"]');
+          if (button && progress.percent >= 0) button.textContent = progress.percent + '%';
+          const note = importNote(progress);
+          report(model.name + ' · ' + note);
+          display?.progress?.(activity, progress.phase === 'download' ? progress.percent : -1, note);
+        });
+      } else await pullOllamaModel(target, model.tag, request.signal, (state) => {
         showMeter(state.percent);
         const button = list.querySelector('button[data-tag="' + CSS.escape(model.tag) + '"]');
         if (button && state.percent >= 0) button.textContent = state.percent + '%';
@@ -1872,7 +1937,7 @@ function setupDesktopModels(models) {
   }
 
   async function copyCommand(model, button) {
-    const command = 'ollama pull ' + model.tag;
+    const command = model.hf ? hfImportCommands(model) : 'ollama pull ' + model.tag;
     try {
       await navigator.clipboard.writeText(command);
       button.textContent = 'Copied';
@@ -1943,6 +2008,14 @@ function setupDesktopModels(models) {
         } else if (have && target) {
           primary.textContent = 'Use';
           primary.addEventListener('click', () => use(model, target));
+        } else if (model.hf && !window.goliathDesktop?.importModel) {
+          /* A browser cannot hand a file to Ollama: offer the file itself, and Copy gives the commands. */
+          primary.textContent = 'Get file';
+          primary.title = 'Download the GGUF from Hugging Face';
+          primary.addEventListener('click', () => {
+            window.open(hfFileUrl(model.hf), '_blank', 'noopener');
+            report('When the file is down, press Copy for the two commands that put it into Ollama.');
+          });
         } else {
           primary.textContent = 'Download';
           primary.disabled = !target || Boolean(pulling);
@@ -1952,7 +2025,7 @@ function setupDesktopModels(models) {
         copyButton.type = 'button';
         copyButton.dataset.role = 'copy';
         copyButton.textContent = 'Copy';
-        copyButton.title = 'Copy: ollama pull ' + model.tag;
+        copyButton.title = model.hf ? 'Copy the commands that put this file into Ollama' : 'Copy: ollama pull ' + model.tag;
         copyButton.addEventListener('click', () => copyCommand(model, copyButton));
         actions.append(primary, copyButton);
         item.append(copy, actions);

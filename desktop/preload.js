@@ -13,5 +13,13 @@ contextBridge.exposeInMainWorld('goliathDesktop', {
     const handler = (_event, progress) => listener(progress);
     ipcRenderer.on('ollama:progress', handler);
     return () => ipcRenderer.removeListener('ollama:progress', handler);
+  },
+  /* Downloads one GGUF file from Hugging Face into the local Ollama. Resolves with { ok, error, stopped }. */
+  importModel: (request) => ipcRenderer.invoke('ollama:import', request),
+  cancelImport: () => ipcRenderer.invoke('ollama:import-cancel'),
+  onImportProgress: (listener) => {
+    const handler = (_event, progress) => listener(progress);
+    ipcRenderer.on('ollama:import-progress', handler);
+    return () => ipcRenderer.removeListener('ollama:import-progress', handler);
   }
 });

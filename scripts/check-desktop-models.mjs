@@ -33,10 +33,10 @@ vm.runInNewContext(
   readFileSync('local-models.js', 'utf8') +
     '\nthis.DESKTOP_MODELS = DESKTOP_MODELS; this.desktopModelGroups = desktopModelGroups; this.desktopModelNeed = desktopModelNeed;' +
     ' this.pullProgress = pullProgress; this.pullOllamaModel = pullOllamaModel; this.readModelEndpoint = readModelEndpoint; this.modelProviders = modelProviders;' +
-    ' this.desktopPullTarget = desktopPullTarget; this.pullNote = pullNote;',
+    ' this.desktopPullTarget = desktopPullTarget; this.pullNote = pullNote; this.hfImportCommands = hfImportCommands; this.importNote = importNote; this.hfFileUrl = hfFileUrl;',
   context
 );
-const { DESKTOP_MODELS, desktopModelGroups, desktopModelNeed, pullProgress, pullOllamaModel, readModelEndpoint, modelProviders, desktopPullTarget, pullNote } = context;
+const { DESKTOP_MODELS, desktopModelGroups, desktopModelNeed, pullProgress, pullOllamaModel, readModelEndpoint, modelProviders, desktopPullTarget, pullNote, hfImportCommands, importNote, hfFileUrl } = context;
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
@@ -56,6 +56,17 @@ assert(groups.reduce((sum, group) => sum + group.models.length, 0) === DESKTOP_M
 assert(groups[0].models.length >= 6, 'Laptops need several choices.');
 assert(groups.every((group) => group.models.every((model) => model.need <= group.max)), 'Models must fit their tier.');
 assert(desktopModelNeed(6.1) === 8 && desktopModelNeed(87) === 96, 'Memory estimate: weights plus ~10%, at least 1.5 GB.');
+
+const hfModels = DESKTOP_MODELS.filter((model) => model.hf);
+assert(hfModels.length >= 1, 'The Hugging Face import list is not empty.');
+assert(hfModels.every((model) => /^[\w.-]+\/[\w.-]+$/.test(model.hf.repo) && /\.gguf$/.test(model.hf.file) && !/-0000\d-of-/.test(model.hf.file)), 'Hugging Face models point at one unsplit GGUF file.');
+const uncensored = DESKTOP_MODELS.find((model) => model.tag === 'qwen4-uncensored:35b-a3b-q4_K_M');
+assert(uncensored && desktopModelGroups().find((group) => group.key === 'workstation').models.some((model) => model.tag === uncensored.tag), 'Qwen 4 Uncensored sits in the workstation tier.');
+assert(hfFileUrl(uncensored.hf) === 'https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF/resolve/main/recompute-20261205/gguf/Qwen4-35B-A3B-Uncensored-AD-Q4_K_M.gguf?download=true', 'File link: ' + hfFileUrl(uncensored.hf));
+const commands = hfImportCommands(uncensored);
+assert(commands.includes('FROM ./Qwen4-35B-A3B-Uncensored-AD-Q4_K_M.gguf') && commands.includes('ollama create qwen4-uncensored:35b-a3b-q4_K_M -f Modelfile'), 'Copy gives the create commands.');
+assert(importNote({ phase: 'download', percent: 10, done: 3.9e9, total: 38.6e9 }) === 'Downloading · 10% · 3.9 GB of 38.6 GB', 'Import note: ' + importNote({ phase: 'download', percent: 10, done: 3.9e9, total: 38.6e9 }));
+assert(importNote({ phase: 'create', percent: 100, done: 1, total: 1 }) === 'Creating the model in Ollama…', 'Create note.');
 
 let state = pullProgress(null, { status: 'pulling manifest' });
 assert(state.percent === -1, 'No percent before any layer reports a size.');
