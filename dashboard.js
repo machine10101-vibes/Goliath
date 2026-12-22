@@ -117,7 +117,11 @@ function openModelSettings() {
   renderModelCatalog();
 }
 
+/* `needs` marks a model that only fits some phones.
+   Qwen 4 35B-A3B: about 11.5 GB of the file is an n-gram table the engine reads from storage (llama.cpp --lazy-mode auto),
+   so about 18 GB has to stay in memory. The app can only download single-file GGUFs, not split ones. */
 const MODEL_CATALOG = [
+  { file: 'Qwen4-35B-A3B-IQ3_XXS.gguf', name: 'Qwen 4 35B-A3B', bytes: 29284508192, needs: 'needs a 24 GB phone', url: 'https://huggingface.co/Xylolabs/Qwen4-35B-A3B-GGUF/resolve/main/Qwen4-35B-A3B-IQ3_XXS.gguf' },
   { file: 'qwen3.5-4b-q4.gguf', name: 'Qwen 3.5 4B', bytes: 2783447104, url: 'https://huggingface.co/Hob-forge/Qwen3.5-4B-Instruct-GGUF/resolve/main/Qwen3.5-4B-Instruct-Q4_K_M.gguf' },
   { file: 'gemma-3-4b-it-Q4_0.gguf', name: 'Gemma 3 4B', bytes: 2370065536, url: 'https://huggingface.co/unsloth/gemma-3-4b-it-GGUF/resolve/main/gemma-3-4b-it-Q4_0.gguf' },
   { file: 'gemma-4-E4B-it-Q4_0.gguf', name: 'Gemma 4 E4B', bytes: 4836002944, url: 'https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF/resolve/main/gemma-4-E4B-it-Q4_0.gguf' },
@@ -220,7 +224,7 @@ function renderModelCatalog() {
     const title = document.createElement('strong');
     title.textContent = model.name;
     const size = document.createElement('span');
-    size.textContent = formatModelSize(onPhone ? model.installed.bytes : model.bytes) + (active ? ' · in use' : onPhone ? ' · on this phone' : '');
+    size.textContent = formatModelSize(onPhone ? model.installed.bytes : model.bytes) + (active ? ' · in use' : onPhone ? ' · on this phone' : '') + (model.needs && !active ? ' · ' + model.needs : '');
     const chips = document.createElement('div');
     chips.className = 'chips';
     /* The on-phone engine runs without tools; GitHub edits use the edit block instead. */

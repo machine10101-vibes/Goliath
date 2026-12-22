@@ -8,6 +8,8 @@ Live site: [https://machine10101-vibes.github.io/Goliath/](https://machine10101-
 
 The phone app runs the command center and a local llama.cpp server. It does not read models stored inside PocketPal. In model setup, choose **Download Qwen 3.5 4B** or a GGUF already saved on the phone. The command display and the status line show download progress, then stay on Loading with the elapsed time while that file is pulled into memory. The engine listens on `127.0.0.1:8080`. Tap **Find models on this device** when the display says the model is ready.
 
+On a phone with 24 GB of memory, such as the Red Magic 10 Pro Golden Saga, **Settings → Models** also has **Qwen 4 35B-A3B** (3-bit, about 29 GB of storage). About 18 GB of it stays in memory; the rest is a lookup table the engine reads from storage as it writes. Close other large apps before you load it.
+
 Voice asks for the microphone the first time you tap it, and later taps listen without asking again. The installed app checks `main` and replaces its interface when that commit changes, so page and script updates do not need a new install. When a newer APK is published, the app asks you to download it. Choose **Download update** and Android then asks you to confirm the install. Install that build only. The signing key is in this repository so those updates match the app you already installed.
 
 **Settings → Apps** has the Android download (`goliath.apk` from the `android` release) and the Windows download.

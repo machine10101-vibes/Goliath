@@ -191,3 +191,15 @@ assert(request.chat_template_kwargs.enable_thinking === false, 'On-device reques
 assert(request.temperature === 0.7 && request.presence_penalty === 1.5, 'On-device requests should use Qwen’s non-thinking sampler.');
 
 console.log('Reply stream checks passed.');
+
+/* The app refuses any download that is not a plain single-file GGUF on Hugging Face main (Engine.allowedModelUrl, safeGgufName). */
+const catalogSource = readFileSync('dashboard.js', 'utf8').match(/const MODEL_CATALOG = (\[[\s\S]*?\n\]);/);
+assert(catalogSource, 'The phone catalog should be in dashboard.js.');
+const phoneCatalog = vm.runInNewContext(catalogSource[1]);
+assert(new Set(phoneCatalog.map((model) => model.file)).size === phoneCatalog.length, 'Phone models need distinct file names.');
+for (const model of phoneCatalog) {
+  assert(/^https:\/\/huggingface\.co\/[^?#\\]+\/resolve\/main\/[^?#\\]+\.gguf$/.test(model.url) && !model.url.includes('..') && model.url.length <= 400, model.name + ' has an address the app will refuse.');
+  assert(!/-\d{5}-of-\d{5}\.gguf$/.test(model.url), model.name + ' is a split GGUF, which the app cannot download.');
+  assert(/^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.gguf$/.test(model.file) && !model.file.includes('..'), model.name + ' has a file name the app will refuse.');
+  assert(Number.isInteger(model.bytes) && model.bytes > 0, model.name + ' needs its size in bytes.');
+}
