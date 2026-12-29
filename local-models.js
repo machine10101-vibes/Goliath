@@ -351,8 +351,8 @@ function readPhoneEndpoint(host, port, token) {
 /* Providers whose chat API takes tool definitions. The phone engines run small models without them. */
 /* Agents: saved profiles (instructions, model, tools, step budget) that run a goal as a multi-step tool loop. */
 const goliathAgents = {
-  storageKey: 'goliath.agents',
-  activeKey: 'goliath.agent',
+  storageKey: globalThis.profileKey?.('goliath.agents') ?? 'goliath.agents',
+  activeKey: globalThis.profileKey?.('goliath.agent') ?? 'goliath.agent',
   defaultSteps: 12,
   maxSteps: 30,
 
@@ -1242,7 +1242,7 @@ const cloudProviders = {
   }
 };
 
-const cloudStorageKey = 'goliath.cloud';
+const cloudStorageKey = globalThis.profileKey?.('goliath.cloud') ?? 'goliath.cloud';
 
 function cloudEndpoint(provider, key) {
   return { base: provider.base, provider, token: key, addressSpace: 'public', cloud: true };
@@ -1502,6 +1502,10 @@ function setupCloudModels(models) {
         active: replace && !ids.includes(active.id) ? null : store.active
       })) return;
       if (!refresh) keyInput.value = '';
+      if (!active && typeof profileKey === 'function') {
+        const preferred = JSON.parse(localStorage.getItem(profileKey('goliath.preferred')));
+        if (preferred?.provider === name && ids.includes(preferred.id)) use(name, preferred.id);
+      }
       refreshAfter.set(name, Date.now() + refreshInterval);
       if (replace) {
         if (ids.includes(active.id)) use(name, active.id);
@@ -1584,7 +1588,10 @@ function setupCloudModels(models) {
   models.onChange((model) => {
     const next = model?.endpoint.cloud ? { provider: model.endpoint.provider.key, id: model.id } : null;
     if (!syncing && JSON.stringify(next) !== JSON.stringify(store.active)) {
-      save({ ...store, active: next });
+      if (save({ ...store, active: next }) && typeof profileKey === 'function') {
+        // A new selection supersedes a preference waiting for a provider key.
+        try { localStorage.removeItem(profileKey('goliath.preferred')); } catch { /* Active model takes priority. */ }
+      }
     }
   });
   render();

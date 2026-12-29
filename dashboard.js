@@ -482,9 +482,9 @@ const speaker = (() => {
   const queue = [];
   const kept = new Set();
   try {
-    const speakPref = localStorage.getItem('goliath.speak');
+    const speakPref = localStorage.getItem(profileKey('goliath.speak'));
     on = supported && speakPref !== '0';
-    const stored = localStorage.getItem('goliath.voice');
+    const stored = localStorage.getItem(profileKey('goliath.voice'));
     if (stored && profiles[stored]) current = stored;
   } catch {
     on = false;
@@ -899,7 +899,7 @@ const speaker = (() => {
     if (!supported || !profiles[id]) return;
     current = id;
     try {
-      localStorage.setItem('goliath.voice', id);
+      localStorage.setItem(profileKey('goliath.voice'), id);
     } catch {
       /* The choice still holds for this visit. */
     }
@@ -933,7 +933,7 @@ const speaker = (() => {
     on = !on;
     if (!on && !conversation) cancel();
     try {
-      localStorage.setItem('goliath.speak', on ? '1' : '0');
+      localStorage.setItem(profileKey('goliath.speak'), on ? '1' : '0');
     } catch {
       /* The choice still holds for this visit. */
     }
@@ -2502,7 +2502,7 @@ function setupSettings() {
   const form = byId('mcp-form');
   const status = byId('mcp-status');
   if (!dialog || !list || !form) return;
-  const storageKey = 'goliath.mcp';
+  const storageKey = goliathMcp.storageKey;
 
   function readServers() {
     try {
@@ -2911,7 +2911,7 @@ byId('open-activity').addEventListener('click', () => showSheet(byId('activity')
 
 // Prompt templates are opt-in. Drafts, history, model choices and credentials are never saved here.
 const promptLibrary = (() => {
-  const key = 'goliath.prompts.v1';
+  const key = profileKey('goliath.prompts.v1');
   const dialog = byId('saved-prompts');
   const browser = byId('prompt-browser');
   const search = byId('prompt-search');
@@ -3054,6 +3054,7 @@ function openCommands() {
   const commands = [
     ['Focus command box', '/', () => promptInput.focus()],
     ['Saved prompts', 'Browse or create', () => byId('open-prompts').click()],
+    ['Account', 'Sign in and sync', () => byId('open-account').click()],
     ['Activity', 'Session', () => byId('open-activity').click()],
     ...settingsSections.filter(([id]) => [...settingsPicker.options].some((option) => option.value === id))
       .map(([id, name]) => [name, 'Settings', () => openSettings(id)]),
@@ -3103,3 +3104,5 @@ function openCommands() {
 }
 byId('open-commands').addEventListener('click', openCommands);
 if (/Mac|iPad|iPhone/.test(navigator.platform)) byId('open-commands').querySelector('kbd').textContent = '⌘ K';
+
+setupAccount();

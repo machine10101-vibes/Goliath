@@ -1,4 +1,17 @@
-const recordsKey = 'goliath.records.v1';
+// Each tab has one identity. Freeze its namespace until reload so a late write
+// from the previous dashboard cannot land in another account.
+const accountSessionKey = 'goliath.session.v1';
+const accountSession = (() => {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(accountSessionKey));
+    if (/^[a-f0-9-]{36}$/i.test(value?.user?.id) && value.access_token && value.refresh_token) return value;
+  } catch { /* Guest mode remains usable without storage. */ }
+  return null;
+})();
+function profileKey(key, id = accountSession?.user.id) {
+  return id ? 'goliath.user.' + id + '.' + key : key;
+}
+const recordsKey = profileKey('goliath.records.v1');
 const activityLimit = 40;
 const threadLimit = 20;
 const messageLimit = 40;
@@ -239,4 +252,298 @@ function writeRecords(session) {
   } catch {
     return false;
   }
+}
+
+// Project only portable fields in both directions. Never serialize a credential
+// store, approval, tool list, conversation or arbitrary server-supplied property.
+function portableSetup(raw) {
+  const list = (items) => Array.isArray(items) ? items : [];
+  const prompts = list(raw.prompts).filter(p => typeof p?.id === 'string' &&
+    typeof p.name === 'string' && typeof p.text === 'string').slice(0, 100)
+    .map(p => ({ id: p.id.slice(0, 80), name: p.name.slice(0, 64), text: p.text.slice(0, 4000) }));
+  const agents = list(raw.agents).filter(a => typeof a?.id === 'string' && a.id)
+    .map(goliathAgents.normalize).filter(Boolean).slice(0, 24)
+    .map(({ id, name, instructions, model, steps }) => ({ id, name, instructions, model, steps }));
+  const model = raw.model;
+  return {
+    prompts, agents, agent: agents.some(a => a.id === raw.agent) ? raw.agent : '',
+    voice: raw.voice === 'bright' ? 'bright' : 'steady', speak: raw.speak !== false,
+    model: typeof model?.provider === 'string' && Object.hasOwn(cloudProviders, model.provider)
+      && typeof model.id === 'string' && model.id.length <= 300
+      ? { provider: model.provider, id: model.id } : null
+  };
+}
+
+function deviceSetup(id) {
+  const read = name => localStorage.getItem(profileKey('goliath.' + name, id));
+  return portableSetup({
+    prompts: JSON.parse(read('prompts.v1')), agents: JSON.parse(read('agents')),
+    agent: read('agent'), voice: read('voice'), speak: read('speak') !== '0',
+    model: JSON.parse(read('cloud'))?.active || JSON.parse(read('preferred'))
+  });
+}
+
+function applySetup(id, row) {
+  const key = name => profileKey('goliath.' + name, id);
+  const setup = portableSetup(row.setup);
+  const old = JSON.parse(localStorage.getItem(key('agents')) || '[]');
+  const agents = setup.agents.map(agent => {
+    const existing = old.find(a => a.id === agent.id);
+    // Editing an agent remotely must not inherit this device's authorizations.
+    if (existing && Object.keys(agent).every(k => agent[k] === existing[k])) return existing;
+    return { ...agent, tools: 'none', servers: [], autoRun: false };
+  });
+  const cloud = JSON.parse(localStorage.getItem(key('cloud')));
+  if (cloud) {
+    const m = setup.model;
+    cloud.active = m && cloud.keys?.[m.provider] && cloud.models?.[m.provider]?.includes(m.id) ? m : null;
+    localStorage.setItem(key('cloud'), JSON.stringify(cloud));
+  }
+  localStorage.setItem(key('preferred'), JSON.stringify(setup.model));
+  localStorage.setItem(key('prompts.v1'), JSON.stringify(setup.prompts));
+  localStorage.setItem(key('agents'), JSON.stringify(agents));
+  localStorage.setItem(key('agent'), setup.agent);
+  localStorage.setItem(key('voice'), setup.voice);
+  localStorage.setItem(key('speak'), setup.speak ? '1' : '0');
+  localStorage.setItem(key('sync'), JSON.stringify({ revision: row.revision, setup }));
+}
+
+function setupAccount() {
+  const url = document.querySelector('meta[name="goliath-supabase-url"]').content;
+  const apikey = document.querySelector('meta[name="goliath-supabase-key"]').content;
+  const configured = /^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(url) && /^sb_publishable_[\w-]+$/.test(apikey);
+  const el = name => document.getElementById('account-' + name);
+  const dialog = document.getElementById('account');
+  const open = document.getElementById('open-account');
+  const id = accountSession?.user.id;
+  const label = id ? 'Account' : 'Sign in';
+  let session = accountSession;
+  let signup = false;
+  let busy = false;
+  let pending = null;
+  let expired = false;
+  let lastCheck = 0;
+  let retryAfter = 0;
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const baseline = uid => JSON.parse(localStorage.getItem(profileKey('goliath.sync', uid)));
+
+  function status(message, alert = false) {
+    el('status').textContent = message;
+    el('status').toggleAttribute('data-alert', alert);
+    open.dataset.account = alert ? 'attention' : id ? 'on' : '';
+    open.title = alert ? message : label;
+    open.querySelector('span').textContent = alert && id ? 'Check sync' : label;
+  }
+
+  function setBusy(value) {
+    busy = value;
+    for (const button of dialog.querySelectorAll('button:not([data-close])')) button.disabled = value;
+  }
+
+  function canReload() {
+    if (!activeRun && !connecting) return true;
+    status('Finish or stop the current command first.', true);
+    return false;
+  }
+
+  async function request(path, method, body, token) {
+    const headers = { apikey, 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = 'Bearer ' + token;
+    if (path.startsWith('/rest/') && method !== 'GET') headers.Prefer = 'return=representation';
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    try {
+      const response = await fetch(url + path, {
+        method, headers, body: JSON.stringify(body), signal: controller.signal,
+        redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store'
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw Object.assign(new Error('Account request failed'), {
+        code: response.status, reason: data?.error_code
+      });
+      return data;
+    } finally { clearTimeout(timeout); }
+  }
+
+  function credentials(data) {
+    if (!data?.access_token || !data.refresh_token || !/^[a-f0-9-]{36}$/i.test(data.user?.id) ||
+        (session && data.user.id !== session.user.id)) throw new Error('Unexpected session');
+    return { access_token: data.access_token, refresh_token: data.refresh_token,
+      expires_at: data.expires_at || Date.now() / 1000 + data.expires_in,
+      user: { id: data.user.id, email: data.user.email } };
+  }
+
+  async function refresh() {
+    try {
+      session = credentials(await request('/auth/v1/token?grant_type=refresh_token', 'POST',
+        { refresh_token: session.refresh_token }));
+      if (id) sessionStorage.setItem(accountSessionKey, JSON.stringify(session));
+    } catch (error) {
+      if ([400, 401, 403].includes(error.code)) expired = true;
+      throw error;
+    }
+  }
+
+  async function remote(method, setup, revision, checkOnly = false) {
+    const uid = session.user.id;
+    let path = '/rest/v1/goliath_setups?select=revision' + (checkOnly ? '' : ',setup');
+    if (method !== 'POST') path += '&user_id=eq.' + uid;
+    if (method === 'PATCH') path += '&revision=eq.' + encodeURIComponent(revision);
+    if (session.expires_at <= Date.now() / 1000 + 60) await refresh();
+    const send = () => request(path, method, setup && { setup }, session.access_token);
+    const rows = await send().catch(async error => {
+      if (error.code !== 401) throw error;
+      await refresh();
+      return send();
+    });
+    if (!Array.isArray(rows)) throw new Error('Missing setup response');
+    return rows[0];
+  }
+
+  open.setAttribute('aria-label', label);
+  el('title').textContent = label;
+  el('form').hidden = !!id || !configured;
+  el('controls').hidden = !id;
+  el('user').textContent = session?.user.email || '';
+  open.onclick = () => {
+    showSheet(dialog);
+    if (!el('form').hidden) el('email').focus();
+    if (id && !pending) sync();
+  };
+  dialog.addEventListener('close', () => { el('password').value = ''; });
+  dialog.addEventListener('cancel', event => { if (busy && !id) event.preventDefault(); });
+  el('logout').onclick = async () => {
+    if (!canReload()) return;
+    setBusy(true);
+    sessionStorage.removeItem(accountSessionKey);
+    if (configured) {
+      fetch(url + '/auth/v1/logout?scope=local', { method: 'POST', keepalive: true,
+        headers: { apikey, Authorization: 'Bearer ' + session.access_token },
+        redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer' }).catch(() => {});
+    }
+    location.reload();
+  };
+  if (!configured) {
+    status('Account sync isn’t configured yet. You can keep working as a guest.');
+    el('sync').hidden = true;
+    return;
+  }
+
+  function toggle() {
+    signup = !signup;
+    el('password').value = '';
+    el('password').autocomplete = signup ? 'new-password' : 'current-password';
+    el('password').minLength = signup ? 8 : 1;
+    el('title').textContent = el('submit').textContent = signup ? 'Create account' : 'Sign in';
+    el('toggle').textContent = signup ? 'Sign in instead' : 'Create account';
+    status(signup ? 'Choose a password with at least 8 characters.' : '');
+  }
+  el('toggle').onclick = toggle;
+  el('form').onsubmit = async event => {
+    event.preventDefault();
+    if (busy || id || !canReload()) return;
+    setBusy(true);
+    status('Connecting…');
+    session = null;
+    try {
+      const data = await request('/auth/v1/' + (signup ? 'signup' : 'token?grant_type=password'),
+        'POST', { email: el('email').value.trim(), password: el('password').value });
+      if (signup && data?.id && !data.access_token) {
+        toggle();
+        status('Check your email to confirm your address, then sign in here.');
+        return;
+      }
+      session = credentials(data);
+      const uid = session.user.id;
+      const previous = baseline(uid);
+      let row = await remote('GET');
+      if (!row) {
+        const initial = deviceSetup(!previous && el('copy').checked ? null : uid);
+        row = await remote('POST', initial);
+      }
+      if (!dialog.open || !canReload()) return;
+      if (!previous || same(deviceSetup(uid), previous.setup)) applySetup(uid, row);
+      sessionStorage.setItem(accountSessionKey, JSON.stringify(session));
+      location.reload();
+    } catch (error) {
+      if (session) status('Could not load your setup. Check the connection and sign in again.', true);
+      else if (error.reason === 'email_not_confirmed') status('Confirm your email before signing in.', true);
+      else if (error.reason === 'email_address_not_authorized') status('Public registration is waiting for email delivery setup. You can continue as a guest.', true);
+      else if (error.code === 429) status('Too many attempts. Please try again later.', true);
+      else status(signup ? 'Could not create account. Check your email and password or try signing in.'
+        : 'Sign-in failed. Check your connection, email and password.', true);
+    } finally {
+      el('password').value = '';
+      setBusy(false);
+    }
+  };
+  if (!id) return;
+
+  function offer(row, dirty) {
+    pending = row;
+    el('pull').hidden = false;
+    el('push').hidden = !dirty;
+    el('sync').hidden = true;
+    status(dirty ? 'Both copies changed. Choose which setup to keep. The other copy will be replaced.'
+      : 'New settings are available. Save any drafts before reloading.', true);
+  }
+
+  async function sync(replace = false) {
+    if (busy || expired || (!replace && pending)) return;
+    setBusy(true);
+    lastCheck = Date.now();
+    try {
+      const local = deviceSetup(id);
+      const saved = baseline(id);
+      const dirty = !same(local, saved?.setup);
+      let row;
+      if (replace || (dirty && saved)) row = await remote('PATCH', local, replace ? pending.revision : saved.revision);
+      if (!dirty && saved && !replace) {
+        const head = await remote('GET', undefined, undefined, true);
+        if (head?.revision === saved.revision) row = saved;
+      }
+      if (!row) row = await remote('GET');
+      if (!row) row = await remote('POST', local);
+      const setup = portableSetup(row.setup);
+      if (!same(setup, local)) {
+        offer(row, !same(deviceSetup(id), saved?.setup));
+        return;
+      }
+      localStorage.setItem(profileKey('goliath.sync'), JSON.stringify({ revision: row.revision, setup }));
+      pending = null;
+      retryAfter = 0;
+      el('sync').hidden = false;
+      el('pull').hidden = el('push').hidden = true;
+      const m = setup.model;
+      status('Synced · ' + new Date().toLocaleTimeString() +
+        (m && !readCloudStore().active ? '. Connect ' + cloudProviders[m.provider].label + ' here to use ' + m.id + '.' : ''));
+    } catch {
+      retryAfter = Date.now() + 30000;
+      status(expired ? 'Session expired. Sign out and sign back in to resume sync.'
+        : 'Could not sync. Changes stay on this device. Retry when connected.', true);
+    } finally { setBusy(false); }
+  }
+
+  el('pull').onclick = () => {
+    if (!pending || !canReload()) return;
+    try {
+      applySetup(id, pending);
+      location.reload();
+    } catch { status('Could not store settings. Check available device space.', true); }
+  };
+  el('push').onclick = () => sync(true);
+  el('sync').onclick = () => sync();
+  window.addEventListener('online', () => sync());
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
+  setInterval(() => {
+    if (busy || expired || document.hidden || Date.now() < retryAfter) return;
+    try {
+      const dirty = !same(deviceSetup(id), baseline(id)?.setup);
+      if (pending) {
+        if (dirty && el('push').hidden) offer(pending, true);
+      } else if (Date.now() - lastCheck >= (dirty ? 2000 : 60000)) sync();
+    } catch { status('Cannot read settings. Check device storage.', true); }
+  }, 2000);
+  status('Checking for changes…');
+  sync();
 }

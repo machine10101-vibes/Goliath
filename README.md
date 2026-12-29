@@ -4,6 +4,18 @@ AI command center.
 
 Live site: [https://machine10101-vibes.github.io/Goliath/](https://machine10101-vibes.github.io/Goliath/)
 
+## Accounts and sync
+
+Choose **Sign in → Create account**. Confirm your email and sign in on each device. To bring existing guest preferences into a new profile, check **Start a new profile with my guest settings** the first time you sign in. Existing cloud profiles take priority. Sign-in lasts for the tab or app session and survives a reload.
+
+Goliath syncs saved prompts, agent definitions and selection, voice and spoken reply preferences, and the preferred cloud model. Keep secrets out of prompts and agent instructions. Reconnect providers and grant tools separately on each device. Imported or changed agents start with tools and automatic execution disabled. Chats, projects, API keys, GitHub accounts, local models, MCP connections and approvals stay on the device, separated by account. Signing out returns to guest mode and leaves the device cache in browser storage. Use a private browser profile on shared devices.
+
+Changes upload automatically while the app is open. **Account → Sync now** checks immediately. If another device has changes, save any drafts before loading the cloud copy. Concurrent edits require choosing one copy. While offline, pending changes stay on the device until sync resumes.
+
+### Deployment checks
+
+The Goliath Command project uses Supabase email and password authentication and the owner-only table in `supabase/migrations`. Only the project URL and publishable key belong in `index.html`. Before public registration, configure custom SMTP in Supabase Auth, set the Site URL to `https://machine10101-vibes.github.io/Goliath/` and verify a confirmation email with a non-team address. For local regression tests, run `node scripts/account-smoke.cjs` with Playwright and Chromium available. The tests intercept all network requests.
+
 ## Android app
 
 The phone app runs the command center and a local llama.cpp server. It does not read models stored inside PocketPal. In model setup, choose **Download Qwen 3.5 4B** or a GGUF already saved on the phone. The command display and the status line show download progress, then stay on Loading with the elapsed time while that file is pulled into memory. The engine listens on `127.0.0.1:8080`. Tap **Find models on this device** when the display says the model is ready.
