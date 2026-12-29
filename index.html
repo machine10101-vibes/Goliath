@@ -19,15 +19,15 @@
 </script>
 <base href="./">
 <link rel="icon" href="logo.png" type="image/png">
-<link rel="stylesheet" href="style.css?v=20261229a">
-<script src="records.js?v=20261229a" defer></script>
-<script src="adapter.js?v=20261229a" defer></script>
-<script src="github-repositories.js?v=20261229a" defer></script>
-<script src="local-models.js?v=20261229a" defer></script>
-<script src="devices.js?v=20261229a" defer></script>
-<script src="chat.js?v=20261229a" defer></script>
-<script src="command-display.js?v=20261229a" defer></script>
-<script src="dashboard.js?v=20261229a" defer></script>
+<link rel="stylesheet" href="style.css?v=20261229b">
+<script src="records.js?v=20261229b" defer></script>
+<script src="adapter.js?v=20261229b" defer></script>
+<script src="github-repositories.js?v=20261229b" defer></script>
+<script src="local-models.js?v=20261229b" defer></script>
+<script src="devices.js?v=20261229b" defer></script>
+<script src="chat.js?v=20261229b" defer></script>
+<script src="command-display.js?v=20261229b" defer></script>
+<script src="dashboard.js?v=20261229b" defer></script>
 </head>
 <body>
 <a class="skip" href="#prompt">Skip to command box</a>
@@ -58,7 +58,7 @@
         <canvas id="orb" aria-hidden="true"></canvas>
       </div>
       <div class="hud-readout">
-        <div class="hud-core"><b id="hud-phase" role="status">STANDBY</b><strong id="hud-percent"></strong></div>
+        <div class="hud-core"><b id="hud-phase" role="status">STANDBY</b><strong id="hud-percent"></strong><span id="elapsed" hidden></span></div>
         <p id="hud-detail">Awaiting command</p>
         <div class="meter" id="hud-meter" hidden><span id="hud-meter-bar"></span></div>
       </div>
@@ -78,12 +78,18 @@
     </section>
     <div class="dock">
       <form id="command-form" class="composer">
+        <div id="edit-bar" hidden><span>Sending this edit replaces the messages that follow.</span><button type="button" id="cancel-edit">Cancel edit</button></div>
         <label class="sr-only" for="prompt">Command or prompt</label>
-        <textarea id="prompt" rows="1" placeholder="Ask Goliath anything…" aria-describedby="command-target feedback" required maxlength="4000" autocomplete="off" enterkeyhint="send"></textarea>
+        <div class="draft-field">
+          <textarea id="prompt" rows="1" placeholder="Ask Goliath anything…" aria-describedby="command-target feedback" required maxlength="4000" autocomplete="off" enterkeyhint="send"></textarea>
+          <button id="open-prompts" type="button" title="Saved prompts" aria-label="Saved prompts" aria-haspopup="dialog" aria-controls="saved-prompts">
+            <svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1Z"/></svg>
+          </button>
+        </div>
         <div class="mobile-context"><span id="agent-context"></span><span id="repo-context"></span></div>
         <div class="composer-row">
           <button type="button" class="model-chip" id="command-manage" aria-expanded="false" aria-haspopup="dialog" aria-controls="settings">
-            <svg width="17" height="17" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10M8 4.5l9 5"/></svg><span id="command-target">Select model</span><svg width="14" height="14" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+            <svg width="17" height="17" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10M8 4.5l9 5"/></svg><svg class="cloud-symbol" width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M7 18h11a4.5 4.5 0 0 0 0-9 7 7 0 0 0-13.5 1.5A4 4 0 0 0 7 18Z"/></svg><span id="command-target">Select model</span><svg width="14" height="14" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
           </button>
           <label class="agent-chip" id="agent-chip" title="Run the command as an agent">
             <svg width="17" height="17" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v4m-2-4h2M5 7h14q2 0 2 2v9q0 2-2 2H5q-2 0-2-2V9q0-2 2-2zM8 12v3m8-3v3M1 12v3m22-3v3"/></svg><span class="sr-only">Agent</span>
@@ -165,6 +171,33 @@
       <p id="project-status" role="status"></p>
     </div>
   </dialog>
+  <dialog id="saved-prompts" class="sheet" aria-labelledby="prompts-title">
+    <div class="settings-head">
+      <h2 id="prompts-title">Saved prompts</h2>
+      <button data-close aria-label="Close saved prompts"><svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
+    </div>
+    <div class="sheet-body">
+      <div id="prompt-browser">
+        <div class="project-actions">
+          <button id="prompt-create">New prompt</button>
+          <button id="prompt-from-draft">Save current draft</button>
+        </div>
+        <input type="search" id="prompt-search" placeholder="Search saved prompts…" aria-label="Search saved prompts" autocomplete="off">
+        <div id="prompt-results" class="choices"></div>
+      </div>
+      <form id="prompt-editor" hidden>
+        <label>Name<input id="prompt-name" required maxlength="64" placeholder="Weekly review" autocomplete="off"></label>
+        <label>Prompt<textarea rows="6" id="prompt-body" required maxlength="4000" placeholder="Write the instructions you want to reuse…" autocomplete="off"></textarea></label>
+        <div class="project-actions">
+          <button type="submit" id="prompt-save">Save</button>
+          <button type="button" id="prompt-cancel">Cancel</button>
+          <button type="button" id="prompt-delete">Delete</button>
+        </div>
+      </form>
+      <p id="prompt-notice" role="status"></p>
+      <p class="settings-note">Saved in this browser, including prompts you choose to save from temporary chats. Leave out passwords and keys.</p>
+    </div>
+  </dialog>
   <dialog id="commands" class="sheet" aria-labelledby="commands-title">
     <div class="settings-head"><h2 id="commands-title">Commands</h2><button data-close aria-label="Close commands"><svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M6 18 18 6"/></svg></button></div>
     <div class="sheet-body">
@@ -186,25 +219,30 @@
           <div id="models-panel">
             <h3>Select a model</h3>
             <p class="settings-note" id="pinned-model" hidden></p>
-            <button type="button" data-page="settings-agents">Manage agents</button>
-            <p class="settings-note">Find a running model on this device or connect a cloud provider.</p>
+            <button type="button" data-page="settings-agents" id="manage-pinned" hidden>Manage agents</button>
+            <div id="model-picker" hidden>
+              <input type="search" id="model-search" aria-label="Search models or providers" placeholder="Search models or providers…" autocomplete="off" spellcheck="false">
+              <div class="choices" id="model-results"></div>
+              <p id="model-count" role="status"></p>
+            </div>
+            <p class="settings-note" id="model-intro">Choose where to run your prompts.</p>
             <div id="app-models" hidden>
               <p class="model-status" id="model-download-status" role="status">Download a model to run it on this phone.</p>
               <div class="meter" id="model-meter" hidden><span id="model-meter-bar"></span></div>
               <button type="button" id="open-model-settings">Manage models</button>
             </div>
-            <button type="button" id="discover-models">Find models on this device</button>
+            <div class="model-sources">
+              <button type="button" id="discover-models">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4M8 8l3 2.5L8 13m5 0h3"/></svg>
+                <span>Find models on this device<small>Scan for a running local model</small></span>
+              </button>
+              <button type="button" id="add-cloud-key">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 18h11a4.5 4.5 0 0 0 0-9 7 7 0 0 0-13.5 1.5A4 4 0 0 0 7 18Z"/></svg>
+                <span>Add cloud key<small>Connect a hosted provider</small></span>
+              </button>
+            </div>
             <ol class="model-steps" id="model-steps" hidden></ol>
-            <div class="model-selection" id="model-selection" hidden>
-              <label>Available model <select id="model-id"></select></label>
-              <button type="button" id="activate-model">Use model</button>
-            </div>
-            <div class="model-selection" id="cloud-selection" hidden>
-              <label>Cloud model <select id="cloud-model-id"></select></label>
-              <button type="button" id="activate-cloud-model">Use model</button>
-            </div>
             <div class="connect-actions">
-              <button type="button" id="add-cloud-key">Add cloud key</button>
               <button type="button" data-page="settings-desktop">Desktop models</button>
               <button type="button" data-page="settings-connections">Other servers</button>
             </div>
@@ -280,6 +318,7 @@
             <button type="submit">Add key</button>
           </form>
           <p class="settings-note" id="cloud-status" role="status"></p>
+          <button type="button" id="choose-cloud" data-page="model-setup-panel" hidden>Select model</button>
         </section>
         <section id="settings-agents" class="agents">
           <h3>Agents</h3>
@@ -442,6 +481,8 @@
               <button type="submit" id="discover-lan-device">Find that phone</button>
             </form>
           </details>
+          <p class="model-status" id="device-status" role="status"></p>
+          <button data-page="model-setup-panel" id="choose-local" hidden>Select model</button>
         </details>
         <details class="settings-more" id="settings-mcp">
           <summary>MCP servers</summary>

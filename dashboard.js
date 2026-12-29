@@ -365,6 +365,7 @@ function updateTarget() {
   byId('agent-context').textContent = agent?.name || '';
   const pin = byId('pinned-model');
   pin.hidden = !agent?.model;
+  byId('manage-pinned').hidden = pin.hidden;
   pin.textContent = agent?.model ? agent.name + ' uses ' + agent.model.split(':').slice(2).join(':') +
     (pinned ? '. To switch models, edit the agent or choose No agent.' : '. Add the missing cloud key or edit the agent.') : '';
   setupChip.title = pinned ? agent.name + ' uses ' + target.textContent + '. Change it in Agents.' : target.textContent;
@@ -374,8 +375,15 @@ function updateTarget() {
     const link = model.endpoint.cloud ? model.source + ' · cloud'
       : model.endpoint.addressSpace !== 'loopback' ? host
       : (model.source || 'server') + (model.device ? ' on this phone' : ' on this device');
+    setupChip.title += ' · ' + link;
+    setupChip.setAttribute('aria-label', 'Select model, ' + target.textContent + ', ' + link);
+    setupChip.toggleAttribute('data-cloud', Boolean(model.endpoint.cloud));
     window.goliathDisplay?.setModel(target.textContent, link);
-  } else window.goliathDisplay?.setModel('', '');
+  } else {
+    setupChip.removeAttribute('aria-label');
+    setupChip.removeAttribute('data-cloud');
+    window.goliathDisplay?.setModel('', '');
+  }
   promptInput.placeholder = agent ? 'Give ' + agent.name + ' a goal…' : 'Ask Goliath anything…';
 }
 
@@ -402,8 +410,21 @@ function showBusy() {
   if (transferFocus) (busy ? stopButton : runButton).focus({ preventScroll: true });
 }
 
+let elapsedTimer;
 function setRunning(running) {
   showBusy();
+  const elapsed = byId('elapsed');
+  elapsed.hidden = !running;
+  clearInterval(elapsedTimer);
+  if (running) {
+    const start = performance.now();
+    const tick = () => {
+      const seconds = Math.floor((performance.now() - start) / 1000);
+      elapsed.textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+    };
+    tick();
+    elapsedTimer = setInterval(tick, 1000);
+  }
   byId('core-state').textContent = running ? 'Running' : 'Standby';
   if (window.goliathDisplay) window.goliathDisplay.commandState(running ? (activeRun?.label || 'Command') : '', running);
   document.body.classList.toggle('processing', running);
@@ -1407,11 +1428,14 @@ byId('github-ask')?.addEventListener('change', (event) => {
 // Drafts stay in memory and follow their own thread, even across a project switch.
 let draftId;
 const drafts = new Map();
-function switchDraft(next, editing) {
+function switchDraft(next, originalDraft) {
   if (draftId && draftId !== next) {
-    if (promptInput.value && !editing) drafts.set(draftId, promptInput.value);
+    const draft = originalDraft ?? promptInput.value;
+    if (draft) drafts.set(draftId, draft);
     else drafts.delete(draftId);
     promptInput.value = drafts.get(next) || '';
+    window.goliathDisplay?.showReply('');
+    setFeedback('idle', '');
     sizePrompt();
   }
   draftId = next;
@@ -1422,6 +1446,7 @@ const chat = setupChat({
   setFeedback,
   isRunning: () => Boolean(activeRun) || connecting,
   onThreadChange: switchDraft,
+  getDraft: () => promptInput.value,
   getModel: runModel,
   fillPrompt,
   beginRun,
@@ -1614,7 +1639,7 @@ form.addEventListener('submit', async (event) => {
     settleVoiceTurn();
     return;
   }
-  const picked = repoCommand(command);
+  const picked = chat.isEditing() ? null : repoCommand(command);
   if (picked) {
     promptInput.value = '';
     sizePrompt();
@@ -1692,7 +1717,7 @@ function finishRun(run, outcome) {
   sizePrompt();
   if (result === 'stopped') {
     speaker.abandon();
-    setFeedback('stopped', detailText.trim() ? 'Stopped. The partial reply was kept.' : 'Stopped before the model replied.');
+    setFeedback('stopped', outcome.restored ? 'Stopped. Your previous reply is still here.' : detailText.trim() ? 'Stopped. The partial reply was kept.' : 'Stopped before the model replied.');
     record('Stopped · ' + run.label, 'stopped');
     return;
   }
@@ -1730,8 +1755,6 @@ document.addEventListener('keydown', (event) => {
       stopEverything();
     } else if (chat.cancelEdit()) {
       event.preventDefault();
-      fillPrompt('');
-      setFeedback('idle', 'Edit canceled. The thread is unchanged.');
     }
     return;
   }
@@ -1743,7 +1766,93 @@ document.addEventListener('keydown', (event) => {
 
 const models = setupLocalModels(setExecutionModel);
 setupDevices(models);
-setupCloudModels(models);
+const cloud = setupCloudModels(models);
+setupModelPicker();
+
+function availableModels() {
+  const local = models.choices().map((model) => {
+    const endpoint = model.endpoint;
+    const destination = endpoint.addressSpace === 'loopback' ? 'Local' : new URL(endpoint.base).host;
+    const support = model.toolSupport == null ? '' : model.toolSupport ? ' · Tools' : ' · No tools';
+    return {
+      id: model.id, source: model.source, base: endpoint.base,
+      detail: destination + ' · ' + model.source + support,
+      choose: () => models.connect(model)
+    };
+  });
+  return local.concat(cloud.choices().map((model) => ({ ...model, detail: 'Cloud · ' + model.source })));
+}
+
+function setupModelPicker() {
+  const picker = byId('model-picker');
+  const search = byId('model-search');
+  const list = byId('model-results');
+  const count = byId('model-count');
+  let catalog = [];
+  function render(limit = 24) {
+    const words = search.value.trim().toLowerCase().split(/\s+/);
+    const results = catalog.filter((model) => {
+      const label = (model.id + ' ' + model.detail).toLowerCase();
+      return words.every((word) => label.includes(word));
+    });
+    const pinned = goliathAgents.active()?.model;
+    const buttons = results.slice(0, limit).map((model) => {
+      const button = choice(model.cloud ? model.id : modelLabel(model.id), model.detail, model.choose);
+      button.dataset.kind = model.cloud ? 'cloud' : 'local';
+      button.title = model.id + ' · ' + model.detail;
+      button.disabled = Boolean(pinned);
+      if (model.current) button.setAttribute('aria-current', 'true');
+      return button;
+    });
+    const previousTop = list.scrollTop;
+    list.replaceChildren(...buttons);
+    if (results.length > limit) {
+      const more = choice('Show more', (results.length - limit) + ' left', () => {
+        render(limit + 24);
+        list.children[limit]?.focus({ preventScroll: true });
+      });
+      list.append(more);
+    }
+    count.textContent = results.length ? results.length + (results.length === 1 ? ' model' : ' models') : 'No matches. Try a different name or provider.';
+    list.scrollTop = limit > 24 ? previousTop : 0;
+  }
+  function refresh() {
+    catalog = availableModels();
+    byId('choose-cloud').hidden = !catalog.some((item) => item.cloud);
+    byId('choose-local').hidden = !catalog.some((item) => !item.cloud);
+    picker.hidden = !catalog.length;
+    const active = runModel();
+    for (const entry of catalog) entry.current = entry.id === active?.id && entry.base === active.endpoint.base;
+    catalog.sort((a, b) => Number(b.current) - Number(a.current));
+    render();
+    updateTarget();
+  }
+  search.addEventListener('input', () => render());
+  picker.addEventListener('keydown', (event) => navigateChoices(event, search, list));
+  settingsDialog.addEventListener('sectionchange', () => {
+    if (settingsPicker.value === 'model-setup-panel') {
+      search.value = '';
+      refresh();
+      if (!picker.hidden && !goliathAgents.active()?.model && matchMedia('(pointer:fine)').matches) {
+        queueMicrotask(() => search.focus({ preventScroll: true }));
+      }
+    }
+  });
+  models.onChange(refresh);
+  models.onCatalog(refresh);
+  cloud.onCatalog(refresh);
+}
+
+function navigateChoices(event, search, list) {
+  if (event.isComposing || event.defaultPrevented) return;
+  const item = event.target.closest('.choices button');
+  if (event.key === 'ArrowDown') (item?.nextElementSibling || list.firstElementChild)?.focus();
+  else if (event.key === 'ArrowUp') (item ? item.previousElementSibling || search : list.lastElementChild)?.focus();
+  else if (event.key === 'Enter' && event.target === search) list.firstElementChild?.click();
+  else return;
+  event.preventDefault();
+}
+
 setupDesktopModels(models);
 byId('add-cloud-key').addEventListener('click', () => {
   openSettings('settings-cloud');
@@ -2786,12 +2895,151 @@ for (const sheet of document.querySelectorAll('.sheet')) {
 }
 byId('open-activity').addEventListener('click', () => showSheet(byId('activity')));
 
+// Prompt templates are opt-in. Drafts, history, model choices and credentials are never saved here.
+const promptLibrary = (() => {
+  const key = 'goliath.prompts.v1';
+  const dialog = byId('saved-prompts');
+  const browser = byId('prompt-browser');
+  const search = byId('prompt-search');
+  const results = byId('prompt-results');
+  const editor = byId('prompt-editor');
+  const name = byId('prompt-name');
+  const body = byId('prompt-body');
+  const notice = byId('prompt-notice');
+  const remove = byId('prompt-delete');
+  let editing;
+  let snapshot;
+
+  function read() {
+    try {
+      const raw = localStorage.getItem(key);
+      const saved = JSON.parse(raw || '[]');
+      if (!Array.isArray(saved)) throw new Error();
+      snapshot = raw;
+      return saved.filter((item) => typeof item?.id === 'string' && typeof item.name === 'string'
+        && typeof item.text === 'string' && item.text.length <= promptInput.maxLength);
+    } catch {
+      snapshot = undefined;
+      notice.textContent = 'Saved prompts are unavailable. Check browser storage.';
+      return [];
+    }
+  }
+
+  function insert(item) {
+    const draft = promptInput.value;
+    const next = !draft || draft === item.text ? item.text : item.text + '\n\n' + draft;
+    if (next.length > promptInput.maxLength) {
+      const message = 'Shorten the draft by ' + (next.length - promptInput.maxLength) + ' characters to add this prompt.';
+      if (dialog.open) notice.textContent = message;
+      else setFeedback('error', message);
+      return;
+    }
+    dialog.close();
+    fillPrompt(next);
+  }
+
+  function render() {
+    const items = read();
+    const query = search.value.trim().toLowerCase();
+    results.replaceChildren();
+    search.hidden = !items.length;
+    for (const item of items) {
+      if (!(item.name + ' ' + item.text).toLowerCase().includes(query)) continue;
+      const row = document.createElement('div');
+      const use = choice(item.name, item.text, () => insert(item));
+      use.title = 'Insert into command box';
+      const edit = document.createElement('button');
+      edit.textContent = 'Edit';
+      edit.setAttribute('aria-label', 'Edit ' + item.name);
+      edit.onclick = () => editPrompt(item);
+      row.append(use, edit);
+      results.append(row);
+    }
+    if (!results.childElementCount) results.textContent = items.length
+      ? 'No matching prompts.' : 'Save instructions you use often, then insert them into any chat.';
+  }
+
+  function browse() {
+    editor.hidden = true;
+    browser.hidden = false;
+    byId('prompt-from-draft').hidden = !promptInput.value.trim();
+    notice.textContent = '';
+    search.value = '';
+    render();
+  }
+
+  function editPrompt(item, draft = '') {
+    editing = item;
+    browser.hidden = true;
+    editor.hidden = false;
+    name.value = item?.name || '';
+    body.value = item?.text || draft;
+    remove.hidden = !item;
+    remove.textContent = 'Delete';
+    notice.textContent = '';
+    name.focus();
+  }
+
+  function commit(item) {
+    try {
+      if (snapshot === undefined || localStorage.getItem(key) !== snapshot) {
+        notice.textContent = 'Storage changed. Copy your edits and reopen saved prompts.';
+        return;
+      }
+      const items = read().filter((entry) => entry.id !== editing?.id);
+      if (item) items.unshift(item);
+      if (items.length > 100) {
+        notice.textContent = 'You have 100 saved prompts. Delete one to make room.';
+        return;
+      }
+      localStorage.setItem(key, JSON.stringify(items));
+    } catch {
+      notice.textContent = 'Could not save changes. Check browser storage and try again.';
+      return;
+    }
+    browse();
+    notice.textContent = item ? 'Prompt saved.' : 'Prompt deleted.';
+  }
+
+  editor.onsubmit = (event) => {
+    event.preventDefault();
+    if (!name.value.trim() || !body.value.trim()) {
+      notice.textContent = 'Enter a name and prompt.';
+      return;
+    }
+    commit({ id: editing?.id || newId(), name: name.value.trim(), text: body.value });
+  };
+  remove.onclick = () => {
+    if (remove.textContent === 'Delete') remove.textContent = 'Confirm delete';
+    else commit(null);
+  };
+  byId('prompt-cancel').onclick = browse;
+  byId('prompt-create').onclick = () => editPrompt(null);
+  byId('prompt-from-draft').onclick = () => editPrompt(null, promptInput.value);
+  byId('open-prompts').onclick = () => {
+    browse();
+    showSheet(dialog);
+    if (!search.hidden && matchMedia('(pointer:fine)').matches) search.focus();
+  };
+  dialog.addEventListener('close', () => {
+    editor.reset();
+    results.replaceChildren();
+    editing = null;
+  });
+  search.oninput = render;
+  search.onkeydown = (event) => {
+    if (event.key === 'Enter' && !event.isComposing) results.querySelector('button')?.click();
+  };
+  return { read, insert };
+})();
+
 function openCommands() {
   const dialog = byId('commands');
   const search = byId('command-search');
   const list = byId('command-results');
   const commands = [
     ['Focus command box', '/', () => promptInput.focus()],
+    ['Saved prompts', 'Browse or create', () => byId('open-prompts').click()],
     ['Activity', 'Session', () => byId('open-activity').click()],
     ...settingsSections.filter(([id]) => [...settingsPicker.options].some((option) => option.value === id))
       .map(([id, name]) => [name, 'Settings', () => openSettings(id)]),
@@ -2811,6 +3059,10 @@ function openCommands() {
     for (const repo of goliathGitHub.read()?.repos || []) {
       commands.push([repo.full_name, 'Use repository', () => chooseRepo(repo.full_name)]);
     }
+    for (const item of promptLibrary.read()) commands.push([item.name, 'Insert prompt', () => promptLibrary.insert(item)]);
+    if (!goliathAgents.active()?.model) {
+      for (const model of availableModels()) commands.push([model.id, model.detail, model.choose]);
+    }
     for (const button of byId('quick').children) {
       commands.push([button.textContent, 'Prompt starter', () => button.click()]);
     }
@@ -2826,15 +3078,7 @@ function openCommands() {
   }
   search.value = '';
   search.oninput = filter;
-  dialog.onkeydown = (event) => {
-    if (event.isComposing) return;
-    const item = event.target.closest('.choices button');
-    if (event.key === 'ArrowDown') (item?.nextElementSibling || list.firstElementChild)?.focus();
-    else if (event.key === 'ArrowUp') (item ? item.previousElementSibling || search : list.lastElementChild)?.focus();
-    else if (event.key === 'Enter' && event.target === search) list.firstElementChild?.click();
-    else return;
-    event.preventDefault();
-  };
+  dialog.onkeydown = (event) => navigateChoices(event, search, list);
   filter();
   showSheet(dialog);
   search.focus();

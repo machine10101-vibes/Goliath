@@ -114,6 +114,31 @@ assert(openaiRequests[1].messages.at(-2).tool_calls[0].function.arguments === '{
 
 /* Anthropic Messages format, with a thinking block that must be sent back unchanged. */
 const claude = context.cloudChoice(context.cloudProviders.anthropic, 'sk-ant-test', 'claude-opus-5-5');
+// The server may ignore stream:true and return plain JSON, including a full tool turn.
+const noteCall = { id: 'call_json', function: { name: 'Notes__read_note', arguments: '{"title":"groceries"}' } };
+const full = await run('OpenAI JSON', openaiModel, (n) => Response.json({ choices: [n === 1
+  ? { message: { tool_calls: [noteCall] }, finish_reason: 'tool_calls' }
+  : { message: { content: '<think>private</think>You need milk and eggs.' }, finish_reason: 'stop' }] }));
+assert(full[1].messages.at(-1).tool_call_id === noteCall.id, 'The complete JSON reply should retain the tool id.');
+const blocks = await run('Claude JSON', claude, (n) => Response.json(n === 1
+  ? { content: [{ type: 'tool_use', id: 'block_1', name: 'Notes__read_note', input: { title: 'groceries' } }], stop_reason: 'tool_use' }
+  : { content: [{ type: 'text', text: 'You need milk and eggs.' }], stop_reason: 'end_turn' }));
+assert(blocks[1].messages.at(-2).content[0].input.title === 'groceries', 'Claude JSON tool inputs must round-trip.');
+
+// Even valid arguments must never run if the stream ends early or the output limit was hit.
+for (const reason of [null, 'length', 'content_filter']) {
+  const count = mcpLog.filter((entry) => entry.method === 'tools/call').length;
+  goliathMcp.reset();
+  context.fetch = async (url, options) => String(url).startsWith('https://mcp.example') ? mcpServer(String(url), options)
+    : sse(['data: ' + JSON.stringify({ choices: [{ delta: { tool_calls: [noteCall] }, finish_reason: reason }] }) + '\n']);
+  let failure;
+  try {
+    await context.generateLocalReply(openaiModel, [{ role: 'user', content: 'check' }], new AbortController().signal, () => {}, {});
+  } catch (error) { failure = error; }
+  assert(/before the reply finished|ran out of room|content filter/.test(failure?.message), 'An interrupted call should fail explicitly.');
+  assert(count === mcpLog.filter((entry) => entry.method === 'tools/call').length, 'An interrupted call must not execute.');
+}
+
 const claudeRequests = await run('Anthropic', claude, (n) => n === 1
   ? sse([
     'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":20}}}\n\n',

@@ -320,7 +320,7 @@ function findSteps() {
 function discoveryMessage(result, permission) {
   if (result.choices.length === 1) return 'Found ' + result.choices[0].label + ' on this device.';
   if (result.choices.length > 1) {
-    return 'Found ' + result.choices.length + ' models on this device. Select one and choose Use model.';
+    return 'Found ' + result.choices.length + ' models on this device. Select one to start.';
   }
   if (permission === 'denied') {
     return 'The browser is blocking models on this device. Allow local network access, then tap Find again.';
@@ -526,6 +526,31 @@ function toolDefinitions(name, tools) {
   return tools.map((tool) => ({ type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.schema } }));
 }
 
+/* Some compatible servers return a single JSON message even when streaming was requested. */
+function completeReply(name, data, collector) {
+  if (data?.error) throw new Error(data.error.message || String(data.error));
+  if (name === 'ollama') return modelAdapter.consumeOllama('', JSON.stringify(data) + '\n', collector);
+  if (name !== 'anthropic') {
+    const choice = data?.choices?.[0];
+    if (!choice?.message) throw new Error('The server did not return a chat message.');
+    const frame = { choices: [{ delta: choice.message, finish_reason: choice.finish_reason || 'stop' }], usage: data.usage };
+    return modelAdapter.consumeOpenAI('', 'data: ' + JSON.stringify(frame) + '\n', collector);
+  }
+  const blocks = Array.isArray(data.content) ? data.content : [];
+  if (data.stop_reason === 'refusal') throw new Error('Claude declined this request.');
+  if (!collector && blocks.some((block) => block.type === 'tool_use')) throw new Error('Tools are unavailable for this request.');
+  if (collector) {
+    collector.blocks = blocks.map((block) => block.type === 'tool_use'
+      ? { ...block, partial: JSON.stringify(block.input ?? {}) } : block);
+  }
+  return {
+    done: true, stop: data.stop_reason,
+    deltas: blocks.filter((block) => block.type === 'text').map((block) => block.text),
+    reasoning: blocks.filter((block) => block.type === 'thinking').map((block) => block.thinking),
+    usage: data.usage && { promptTokens: Number(data.usage.input_tokens) || 0, completionTokens: Number(data.usage.output_tokens) || 0 }
+  };
+}
+
 /* One request and its stream. Returns the visible answer and any tool calls the model made. */
 async function streamReply(model, name, messages, tools, lastRound, signal, onVisible, info) {
   const headers = { Accept: 'application/json, text/event-stream, application/x-ndjson' };
@@ -579,89 +604,87 @@ async function streamReply(model, name, messages, tools, lastRound, signal, onVi
     throw new Error(await readModelHttpError(response, model.endpoint));
   }
   const calls = { blocks: [], list: [], stop: '' };
-  if (!response.body) {
-    const data = await response.json();
-    const reply = data && model.endpoint.provider.answer(data);
-    if (typeof reply === 'string' && reply.trim()) {
-      onVisible(reply.trim());
-      return { answer: reply.trim(), calls: [] };
-    }
-    const thought = data?.choices?.[0]?.message?.reasoning_content || data?.message?.thinking;
-    if (typeof thought === 'string' && thought.trim()) {
-      throw new Error('The model thought about this and did not answer. Update the app, then ask again.');
-    }
-    throw new Error('The model returned no text. Choose a chat model and try again.');
-  }
-
   const consume = name === 'ollama' ? modelAdapter.consumeOllama
     : name === 'anthropic' ? modelAdapter.consumeAnthropic
       : modelAdapter.consumeOpenAI;
   const collector = tools.length ? calls : undefined;
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
   let text = '';
-  let reasoning = '';
+  let reasoning = false;
   let finished = false;
-  while (true) {
-    /* After the last text chunk, wait briefly for the usage chunk instead of holding the run open. */
-    const { value, done } = finished
-      ? await Promise.race([reader.read(), new Promise((resolve) => setTimeout(() => resolve({ done: true }), 1500))])
-      : await reader.read();
-    const piece = decoder.decode(value || new Uint8Array(), { stream: !done });
-    const parsed = consume(buffer, piece + (done && buffer + piece && !(buffer + piece).endsWith('\n') ? '\n' : ''), collector);
-    buffer = parsed.rest;
+  let stop = '';
+  let usage;
+  function accept(parsed) {
     if (parsed.error) throw new Error(parsed.error);
-    if (parsed.usage && info) {
-      info.usage = {
-        promptTokens: parsed.usage.promptTokens,
-        completionTokens: parsed.usage.completionTokens + (info.priorTokens || 0)
+    if (parsed.reasoning.length || parsed.usage || parsed.deltas.length) info?.onProgress?.();
+    if (parsed.usage) {
+      usage = {
+        promptTokens: parsed.usage.promptTokens || usage?.promptTokens || 0,
+        completionTokens: parsed.usage.completionTokens + (info?.priorTokens || 0)
       };
     }
-    if (parsed.reasoning.length) reasoning += parsed.reasoning.join('');
+    if (parsed.stop) stop = parsed.stop;
+    if (parsed.done) finished = true;
+    if (parsed.reasoning.some((value) => value?.trim())) reasoning = true;
     if (parsed.deltas.length) {
       text += parsed.deltas.join('');
       const visible = modelAdapter.visibleAnswer(text);
       if (visible.trim()) onVisible(visible);
     }
-    if (done) break;
-    if (parsed.done) {
-      if (name === 'ollama' || name === 'anthropic' || !info || info.usage) break;
-      finished = true;
-    }
   }
-  reader.cancel().catch(() => {});
-  if (info?.usage) info.priorTokens = info.usage.completionTokens;
-  const answer = modelAdapter.visibleAnswer(text).trim();
-  if (collector) {
-    const found = name === 'anthropic' ? modelAdapter.anthropicCalls(calls)
-      : name === 'ollama' ? calls.list
-        : modelAdapter.openaiCalls(calls);
-    if (found.length && !lastRound) {
-      if (calls.stop === 'max_tokens' || calls.stop === 'length') {
-        throw new Error('The reply ran out of room before its tool call was complete. Ask again with a shorter request.');
-      }
-      return { answer, calls: found, raw: calls, text };
-    }
-  }
-  if (answer) return { answer, calls: [] };
-  if (buffer.trim()) {
+  if (!response.body) {
+    accept(completeReply(name, await response.json(), collector));
+  } else {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let format = name === 'ollama' ? 'lines' : '';
+    let timer;
+    let tail;
     try {
-      const data = JSON.parse(buffer);
-      const reply = model.endpoint.provider.answer(data);
-      if (typeof reply === 'string' && reply.trim()) {
-        onVisible(reply.trim());
-        return { answer: reply.trim(), calls: [] };
+      while (true) {
+        // Allow one short grace period for a final usage event, even if the server sends heartbeats.
+        if (finished && !tail) tail = new Promise((resolve) => {
+          timer = setTimeout(() => resolve({ done: true }), 1500);
+        });
+        const { value, done } = tail ? await Promise.race([reader.read(), tail]) : await reader.read();
+        if (signal.aborted) throw signal.reason || new DOMException('Stopped.', 'AbortError');
+        const piece = decoder.decode(value, { stream: !done });
+        if (!format && (buffer + piece).trimStart()) format = (buffer + piece).trimStart()[0] === '{' ? 'json' : 'lines';
+        if (format === 'json') {
+          buffer += piece;
+          if (!done) continue;
+          let data;
+          try { data = JSON.parse(buffer); } catch { throw new Error('The model returned an incomplete JSON reply. Try again.'); }
+          accept(completeReply(name, data, collector));
+        } else {
+          const parsed = consume(buffer, piece + (done ? '\n' : ''), collector);
+          buffer = parsed.rest;
+          accept(parsed);
+        }
+        if (done || (finished && (name === 'ollama' || name === 'anthropic' || !info || usage))) break;
       }
-    } catch {
-      /* Stream did not include a complete JSON object. */
+    } finally {
+      if (timer) clearTimeout(timer);
+      reader.cancel().catch(() => {});
     }
   }
-  /* Thinking is not the reply. Showing it is why a question like "10 + 10" never came back as 20. */
-  if (reasoning.trim()) {
-    throw new Error('The model thought about this and did not answer. Update the app, then ask again.');
+  if (!finished) throw new Error('The connection ended before the reply finished. Check your connection and retry.');
+  if (info && usage) {
+    info.usage = usage;
+    info.priorTokens = usage.completionTokens;
   }
-  return { answer: '', calls: [] };
+  const answer = modelAdapter.visibleAnswer(text).trim();
+  const found = !collector ? [] : name === 'anthropic' ? modelAdapter.anthropicCalls(calls)
+    : name === 'ollama' ? calls.list : modelAdapter.openaiCalls(calls);
+  // Never act on an unfinished call, even when its arguments happen to be valid JSON.
+  if (stop === 'length' || stop === 'max_tokens' || stop === 'model_context_window_exceeded') {
+    if (found.length) throw new Error('The reply ran out of room before its tool call was complete. Ask again with a shorter request.');
+    if (answer) throw new Error('The model reached its output limit. Retry with a shorter request.');
+  }
+  if (stop === 'content_filter') throw new Error('The provider stopped this reply with a content filter.');
+  if (found.length && !lastRound) return { answer, calls: found, raw: calls, text };
+  if (!answer && reasoning) throw new Error('The model did not answer. Try a shorter request or a different model.');
+  return { answer, calls: [] };
 }
 
 /* Adds the model's tool turn and the tool results to the conversation, in that provider's format. */
@@ -830,10 +853,8 @@ function setupLocalModels(onConnectionChange) {
   const tokenInput = element('model-token');
   const findButton = element('discover-models');
   const deviceFindButton = element('discover-device-models');
-  const selection = element('model-selection');
-  const deviceSelection = element('device-model-selection');
-  const modelSelect = element('model-id');
-  const deviceModelSelect = element('device-model-id');
+  const catalogListeners = [];
+  const catalogChanged = () => catalogListeners.forEach((fn) => fn());
   const status = element('model-status');
   const deviceStatus = element('device-status');
   const listeners = [];
@@ -874,31 +895,15 @@ function setupLocalModels(onConnectionChange) {
     findButton.disabled = false;
     if (deviceFindButton) deviceFindButton.disabled = false;
     catalog = [];
-    selection.hidden = true;
-    if (deviceSelection) deviceSelection.hidden = true;
+    catalogChanged();
     showScanLog([]);
     showSteps(false);
   }
 
   function fillChoices(choices) {
     catalog = choices;
-    const options = choices.map((choice, index) => new Option(choice.label, String(index)));
-    modelSelect.replaceChildren(...options.map((option) => option.cloneNode(true)));
-    if (deviceModelSelect) {
-      deviceModelSelect.replaceChildren(...choices.map((choice, index) => new Option(choice.label, String(index))));
-    }
-    selection.hidden = !choices.length;
-    if (deviceSelection) deviceSelection.hidden = !choices.length;
+    catalogChanged();
     markToolSupport(choices);
-    if (active) {
-      const current = choices.findIndex((choice) =>
-        choice.id === active.id && choice.endpoint.base === active.endpoint.base
-      );
-      if (current >= 0) {
-        modelSelect.value = String(current);
-        if (deviceModelSelect) deviceModelSelect.value = String(current);
-      }
-    }
   }
 
   /* Ollama reports each model's capabilities; label the ones that can call tools in the picker. */
@@ -920,19 +925,9 @@ function setupLocalModels(onConnectionChange) {
         }
       }
       if (!toolSupport.has(key) || catalog[index] !== choice) return;
-      const text = choice.label + (toolSupport.get(key) ? ' · tools' : ' · no tools');
-      for (const select of [modelSelect, deviceModelSelect]) {
-        const option = select?.options[index];
-        if (option) option.textContent = text;
-      }
+      choice.toolSupport = toolSupport.get(key);
     }));
-  }
-
-  function connectFromSelect(select) {
-    const choice = catalog[Number(select.value)];
-    if (!choice) return;
-    connect(choice);
-    report('Using ' + choice.label + '.');
+    if (choices === catalog && choices.some((choice) => choice.toolSupport != null)) catalogChanged();
   }
 
   async function scanThisDevice() {
@@ -982,7 +977,7 @@ function setupLocalModels(onConnectionChange) {
 
   function showActive(model) {
     const label = model
-      ? (model.device ? model.device.app + ' · ' + modelLabel(model.id) : modelLabel(model.id))
+      ? (model.source ? model.source + ' · ' : '') + modelLabel(model.id)
       : '';
     element('active-model-name').textContent = label;
     element('model-active').hidden = !model;
@@ -1084,7 +1079,7 @@ function setupLocalModels(onConnectionChange) {
       }
       if (result.choices.length > 1) {
         fillChoices(result.choices);
-        report('Select a model and choose Use model.');
+        report('Choose a model in Select model.');
       }
       return null;
     } catch {
@@ -1144,7 +1139,7 @@ function setupLocalModels(onConnectionChange) {
         device
       };
       fillChoices(ids.map((id) => modelChoice(hit, id)));
-      report(ids.length === 1 ? 'Found ' + ids[0] + '.' : 'Select a model and choose Use model.');
+      report(ids.length === 1 ? 'Found ' + ids[0] + '.' : 'Choose a model in Select model.');
       if (ids.length === 1) connect(catalog[0]);
     } catch (error) {
       if (pending === request) report(error.message, true);
@@ -1158,8 +1153,6 @@ function setupLocalModels(onConnectionChange) {
     }
   });
 
-  element('activate-model').addEventListener('click', () => connectFromSelect(modelSelect));
-
   element('disconnect-model').addEventListener('click', () => {
     disconnect();
     findButton.focus();
@@ -1169,7 +1162,8 @@ function setupLocalModels(onConnectionChange) {
   return {
     connect,
     disconnect,
-    connectFromSelect,
+    choices: () => catalog.slice(),
+    onCatalog: (fn) => catalogListeners.push(fn),
     connectIfReady,
     scanThisDevice,
     setChoices(choices, message, error = false) {
@@ -1326,7 +1320,9 @@ function readCloudStore() {
         store.models[name] = Array.isArray(raw.models?.[name]) ? raw.models[name].filter((id) => typeof id === 'string').slice(0, 800) : [];
       }
     }
-    if (raw.active && store.keys[raw.active.provider] && typeof raw.active.id === 'string') store.active = raw.active;
+    if (raw.active && Array.isArray(store.models[raw.active.provider]) && store.models[raw.active.provider].includes(raw.active.id)) {
+      store.active = { provider: raw.active.provider, id: raw.active.id };
+    }
     return store;
   } catch {
     return { keys: {}, models: {}, active: null };
@@ -1334,7 +1330,12 @@ function readCloudStore() {
 }
 
 function writeCloudStore(store) {
-  localStorage.setItem(cloudStorageKey, JSON.stringify(store));
+  try {
+    localStorage.setItem(cloudStorageKey, JSON.stringify(store));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function setupCloudModels(models) {
@@ -1345,35 +1346,22 @@ function setupCloudModels(models) {
   const keyInput = element('cloud-key');
   const list = element('cloud-list');
   const status = element('cloud-status');
-  const selection = element('cloud-selection');
-  const select = element('cloud-model-id');
+  const submit = form.querySelector('[type=submit]');
+  const listeners = [];
   let store = readCloudStore();
   let pending = null;
+  let syncing = false;
 
   function report(message, error = false) {
     status.textContent = message;
     status.dataset.state = error ? 'error' : 'idle';
   }
 
-  function choiceFor(name, id) {
-    const provider = cloudProviders[name];
-    return provider && store.keys[name] ? cloudChoice(provider, store.keys[name], id) : null;
-  }
-
-  function renderPicker() {
-    const groups = [];
-    for (const [name, provider] of Object.entries(cloudProviders)) {
-      const ids = store.models[name] || [];
-      if (!store.keys[name] || !ids.length) continue;
-      const group = document.createElement('optgroup');
-      group.label = provider.label;
-      for (const id of ids) group.append(new Option(id, name + '\n' + id));
-      groups.push(group);
-    }
-    select.replaceChildren(...groups);
-    selection.hidden = !groups.length;
-    const active = models.getActive();
-    if (active?.endpoint.cloud) select.value = active.endpoint.provider.key + '\n' + active.id;
+  function choices() {
+    return Object.entries(cloudProviders).flatMap(([name, provider]) =>
+      (store.models[name] || []).map((id) => ({
+        id, source: provider.label, cloud: true, base: provider.base, choose: () => use(name, id)
+      })));
   }
 
   function renderList() {
@@ -1397,7 +1385,7 @@ function setupCloudModels(models) {
       const refresh = document.createElement('button');
       refresh.type = 'button';
       refresh.textContent = 'Refresh';
-      refresh.addEventListener('click', () => addKey(name, store.keys[name]));
+      refresh.addEventListener('click', () => addKey(name, store.keys[name], true));
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.dataset.role = 'remove';
@@ -1412,49 +1400,77 @@ function setupCloudModels(models) {
 
   function render() {
     renderList();
-    renderPicker();
+    for (const fn of listeners) fn();
   }
 
-  async function addKey(name, key) {
+  function setBusy(request) {
+    pending = request;
+    submit.disabled = providerInput.disabled = keyInput.disabled = Boolean(request);
+    for (const button of list.querySelectorAll('button:not([data-role=remove])')) button.disabled = Boolean(request);
+  }
+
+  function save(next) {
+    if (!writeCloudStore(next)) {
+      report('Could not update browser storage. Check available space and site permissions, then retry.', true);
+      return false;
+    }
+    store = next;
+    return true;
+  }
+
+  async function addKey(name, key, refresh = false) {
     const provider = cloudProviders[name];
     if (!provider || !key || pending) return;
-    pending = new AbortController();
-    const timer = setTimeout(() => pending?.abort(new DOMException('Timed out.', 'TimeoutError')), 20000);
+    const request = { name, controller: new AbortController() };
+    setBusy(request);
+    const timer = setTimeout(() => request.controller.abort(new DOMException('Timed out.', 'TimeoutError')), 20000);
     report('Checking the key with ' + provider.label + '…');
     try {
-      const ids = await listCloudModels(provider, key, pending.signal);
+      const ids = (await listCloudModels(provider, key, request.controller.signal)).slice(0, 800);
+      if (pending !== request) return;
       if (!ids.length) throw new Error(provider.label + ' accepted the key but offered no chat models.');
-      store.keys[name] = key;
-      store.models[name] = ids.slice(0, 800);
-      writeCloudStore(store);
-      keyInput.value = '';
+      const active = models.getActive();
+      const replace = active?.endpoint.cloud && active.endpoint.provider.key === name;
+      if (!save({
+        keys: { ...store.keys, [name]: key },
+        models: { ...store.models, [name]: ids },
+        active: replace && !ids.includes(active.id) ? null : store.active
+      })) return;
+      if (!refresh) keyInput.value = '';
+      if (replace) {
+        if (ids.includes(active.id)) use(name, active.id);
+        else models.disconnect();
+      }
       render();
-      report(provider.label + ' connected with ' + ids.length + (ids.length === 1 ? ' model' : ' models') + '. Pick one from the model button.');
+      report(provider.label + ' connected with ' + ids.length + (ids.length === 1 ? ' model.' : ' models.')
+        + (replace && !ids.includes(active.id) ? ' The previous model is unavailable. Select another model.' : ''));
       window.goliathDisplay?.push('Connected ' + provider.label, 'complete');
-      if (!models.getActive()) use(name, ids[0]);
     } catch (error) {
-      report(error?.name === 'TimeoutError' ? provider.label + ' did not answer in time. Retry.' : error.message, true);
+      if (pending === request) report(error?.name === 'TimeoutError' ? provider.label + ' did not answer in time. Retry.' : error.message, true);
     } finally {
       clearTimeout(timer);
-      pending = null;
+      if (pending === request) setBusy(null);
     }
   }
 
   function removeKey(name) {
+    if (pending?.name === name) {
+      pending.controller.abort();
+      setBusy(null);
+    }
     const active = models.getActive();
-    delete store.keys[name];
-    delete store.models[name];
-    if (store.active?.provider === name) store.active = null;
-    writeCloudStore(store);
+    const next = { keys: { ...store.keys }, models: { ...store.models }, active: store.active };
+    delete next.keys[name];
+    delete next.models[name];
+    if (next.active?.provider === name) next.active = null;
+    if (!save(next)) return;
     if (active?.endpoint.cloud && active.endpoint.provider.key === name) models.disconnect();
     render();
     report(cloudProviders[name].label + ' key removed from this device.');
   }
 
   function use(name, id) {
-    const choice = choiceFor(name, id);
-    if (!choice) return;
-    models.connect(choice);
+    if (store.keys[name] && store.models[name]?.includes(id)) models.connect(cloudChoice(cloudProviders[name], store.keys[name], id));
   }
 
   form.addEventListener('submit', (event) => {
@@ -1470,22 +1486,37 @@ function setupCloudModels(models) {
     keyInput.placeholder = cloudProviders[providerInput.value]?.keyHint || '';
   });
   keyInput.placeholder = cloudProviders[providerInput.value]?.keyHint || '';
-  element('activate-cloud-model')?.addEventListener('click', () => {
-    const [name, id] = String(select.value).split('\n');
-    use(name, id);
+  // Follow credential changes in other tabs without adopting another tab's model choice.
+  window.addEventListener('storage', (event) => {
+    if (event.key !== cloudStorageKey && event.key !== null) return;
+    const next = readCloudStore();
+    if (pending && next.keys[pending.name] !== store.keys[pending.name]) {
+      pending.controller.abort();
+      setBusy(null);
+    }
+    store = next;
+    const active = models.getActive();
+    syncing = true;
+    try {
+      if (active?.endpoint.cloud) {
+        const name = active.endpoint.provider.key;
+        if (!store.models[name]?.includes(active.id)) models.disconnect();
+        else if (active.endpoint.token !== store.keys[name]) use(name, active.id);
+      }
+      render();
+    } finally {
+      syncing = false;
+    }
   });
-
   if (store.active && !models.getActive()) use(store.active.provider, store.active.id);
   models.onChange((model) => {
     const next = model?.endpoint.cloud ? { provider: model.endpoint.provider.key, id: model.id } : null;
-    if (JSON.stringify(next) !== JSON.stringify(store.active)) {
-      store.active = next;
-      writeCloudStore(store);
+    if (!syncing && JSON.stringify(next) !== JSON.stringify(store.active)) {
+      save({ ...store, active: next });
     }
-    renderPicker();
   });
   render();
-  return { hasKeys: () => Object.keys(store.keys).length > 0 };
+  return { choices, onCatalog: (fn) => listeners.push(fn) };
 }
 
 /* A badge that says whether a model can call tools (GitHub, MCP servers, agent steps). */

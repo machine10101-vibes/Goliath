@@ -173,6 +173,7 @@ const modelAdapter = {
           };
         }
         const stop = data.delta?.stop_reason;
+        if (stop) result.stop = stop;
         if (calls && stop) calls.stop = stop;
         if (stop === 'refusal') {
           result.error = 'Claude declined this request.';
@@ -251,6 +252,7 @@ const modelAdapter = {
       if (typeof data.message?.content === 'string' && data.message.content) result.deltas.push(data.message.content);
       else if (typeof data.message?.thinking === 'string' && data.message.thinking) result.reasoning.push(data.message.thinking);
       if (data.done) {
+        result.stop = data.done_reason;
         result.done = true;
         if (data.prompt_eval_count != null || data.eval_count != null) {
           result.usage = {
@@ -325,6 +327,7 @@ const modelAdapter = {
       else if (typeof thinking === 'string' && thinking) result.reasoning.push(thinking);
       if (choice?.finish_reason) {
         result.done = true;
+        result.stop = choice.finish_reason;
         if (calls) calls.stop = choice.finish_reason;
       }
       if (data.usage) {

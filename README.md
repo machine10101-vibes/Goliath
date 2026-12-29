@@ -41,17 +41,20 @@ If that URL 404s, enable Pages once: [repository Pages settings](https://github.
 
 ## Using the command center
 
-Start with **Select model** in the command box. Choose **Find models on this device** for a running local server or **Add cloud key** for a hosted model. Use the agent and GitHub pickers in the same row to choose who should do the work and which repository to use.
+Start with **Select model** in the command box. Choose **Find models on this device** for a running local server or **Add cloud key** for a hosted model. Search by model, provider or location, then select a result. The cloud icon identifies a hosted model in the command box. Use the agent and GitHub pickers in the same row to choose who should do the work and which repository to use.
 
-- **Commands** (Ctrl+K or ⌘K) searches actions, saved agents and connected repositories. Use the arrow keys and Enter to select a result. A prompt starter fills in the box for review before sending.
+- **Commands** (Ctrl+K or ⌘K) searches actions, saved prompts, available models, agents and connected repositories. Use the arrow keys and Enter to select a result. A prompt starter fills in the box for review before sending.
+- **Saved prompts** opens from the bookmark in the command box. Save a draft or write a reusable prompt, then insert it ahead of your draft for review. Insertion never sends a request. The browser stores up to 100 saved prompts across chats. Keep credentials out of them.
 - **Temporary chat** keeps the conversation in memory until you clear or reload it. Choose **Save as project** to move the conversation into local storage. Open **Projects** to find a conversation by name or message, rename a project, change instructions, or return to temporary chat. Drafts stay in memory with each thread until you reload.
 - Projects keep the latest 40 messages per thread. This device can hold up to 20 projects with up to 20 threads each. When browser storage runs out, a warning appears. Copy anything important before leaving if you see it.
 - **Activity** shows the model, connection, engine and recent events for this session. The orb responds to the microphone, model and voice. It shrinks above the conversation after the first message. Reduced motion keeps the visualization still.
 - Use the microphone to dictate a prompt, the waveform to start hands-free conversation, and the speaker to toggle read-aloud.
 - Type in the command box. **Enter** sends and **Shift+Enter** adds a line. Press **/** to jump to the box and **Esc** to stop a reply or cancel an edit.
 - Replies render Markdown: headings, lists, tables, links and code blocks with a **Copy** button. Each reply shows its token count, speed and time when the server reports them.
-- **New**, **Branch** and **Delete** manage threads. **Edit** on one of your prompts loads it back into the box; the later turns are replaced only when you run it. **Regenerate** or **Retry** reruns the last prompt.
-- A request ends only if the model goes silent for three minutes, so long replies on a phone are not cut off. Older turns are left out of the request when a thread outgrows the model's context.
+- **New**, **Branch** and **Delete** manage threads. **Edit** on one of your prompts loads it back into the box. Sending the edit replaces later turns. **Cancel edit** or **Esc** restores your draft.
+- **Regenerate** uses the selected model. Use the arrows to compare up to five replies to the latest prompt. The visible reply becomes context for your next message. Earlier alternatives remain available under **Other replies**. Repeating a run that used tools can repeat actions, so Goliath asks for a second tap.
+- **Retry** reruns an interrupted prompt. Unanswered and interrupted requests stay out of follow-ups. While replies stream in projects, Goliath periodically saves partial text and tries to save again when the page is hidden. Restoring a project never reruns a tool or sends a request automatically.
+- A request times out after three minutes without model progress. A broken stream or output limit leaves an interrupted reply. Older turns are left out of the request when a thread outgrows the model's context.
 - Goliath's voice is chosen under **Settings → Voice**. Steady and Bright are its two personas, and the **Voice engine** decides who speaks them: **This device** (free and offline; Goliath picks the most natural voice your system has, such as Edge's Natural voices or Apple's Premium ones), **ElevenLabs** (the most human-sounding; paste your own ElevenLabs key), **OpenAI** or **Google Gemini** (they use the key you saved under Cloud models; OpenAI retires its voice model on 6 January 2027), or a **Local voice server** such as Kokoro (`docker run -p 8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu`, or any OpenAI-compatible speech server). Cloud and local voices fetch the next sentence while one plays, so there is no gap between them. If an engine fails, the device voice takes over for a minute and Settings says why.
 - Goliath's hearing is chosen under **Settings → Voice → Listening engine**. **This device** uses the browser's or phone's built-in recognition. **OpenAI** (`gpt-transcribe`), **ElevenLabs Scribe**, **Google Gemini** or a **Local Whisper server** (`docker run -p 8000:8000 ghcr.io/speaches-ai/speaches:latest-cpu`, or any OpenAI-compatible transcription server) record your voice instead, notice when you stop talking, and send that clip for transcription. They are far more accurate with accents, noise and technical words, and they also work in browsers with no built-in recognition, such as Firefox. While you dictate, tap **Stop listening** to send what you said straight away.
 - Voice understands “Run …”, “Stop”, “New thread”, “Open models”, “Open projects”, “Open commands” and “Open agents”. Anything else is dictated into the command box.
@@ -60,11 +63,11 @@ Start with **Select model** in the command box. Choose **Find models on this dev
 
 ## Connect a cloud model
 
-Open **Settings → Cloud models**, choose a provider, paste its API key and choose **Add key**. Goliath checks the key by listing that provider's models, then the models show up under **Cloud model** when you tap the model button. Anthropic, OpenAI, Google Gemini and OpenRouter are supported; OpenRouter reaches most other hosted models with one key.
+Open **Settings → Cloud models**, choose a provider, paste its API key and choose **Add key**. Goliath checks the key by listing that provider’s models. Choose **Select model** and pick the model you want. Anthropic, OpenAI, Google Gemini and OpenRouter are supported.
 
 - The key is saved in this browser's storage and is sent only to that provider. **Remove** deletes it from this device. Anyone who can open this browser profile can read it, so do not add keys on a shared device.
 - Prompts go straight from the browser to the provider and are billed to your account there. Replies stream into the same threads as local models.
-- Goliath remembers the cloud model you last used and reconnects to it on the next visit. Finding a local model switches back to it.
+- Goliath remembers the cloud model you last used and reconnects to it on the next visit. Replacing a key keeps your model selected if the provider still offers it. Removing the active provider disconnects that model.
 - Claude requests on Opus 5.5, Opus 5, Sonnet 5.5, Fable 5.1 and Fable 5.2 allow Anthropic's server-side fallback, so a declined request is retried on another Claude model.
 
 ## Connect a local model
@@ -74,7 +77,7 @@ Open [model setup](https://machine10101-vibes.github.io/Goliath/#models) in the 
 - On a phone: PocketPal at `http://127.0.0.1:8080`
 - On a computer: Ollama at `http://127.0.0.1:11434`, LM Studio at `http://127.0.0.1:1234`, then PocketPal if it is running here
 
-Allow local network access if the browser prompts. If one model is found, Goliath selects it. If several are found, pick one and choose **Use model**. Type a prompt and press **Run**, or tap **Voice** and say “Run” followed by your prompt. Open **Settings → Connections → Another server** only for a non-default port or token.
+Allow local network access if the browser prompts. If one model is found, Goliath selects it. If several are found, select one in the model list. Type a prompt and press **Run**, or tap **Voice** and say “Run” followed by your prompt. Open **Settings → Connections → Another server** only for a non-default port or token.
 
 ### Ollama
 
