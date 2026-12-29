@@ -363,7 +363,7 @@ function consumeJsonLines(buffer, chunk, visit) {
 
 /* MCP client for the servers saved in Settings (Streamable HTTP). Chat offers their tools to models that support tools. */
 const goliathMcp = {
-  storageKey: 'goliath.mcp',
+  storageKey: globalThis.profileKey?.('goliath.mcp') ?? 'goliath.mcp',
   version: '2025-06-18',
   sessions: new Map(),
   pending: new Map(),
@@ -381,7 +381,7 @@ const goliathMcp = {
   },
 
   /* Tools ask before they run unless this is turned on in Settings. */
-  autoKey: 'goliath.mcp.auto',
+  autoKey: globalThis.profileKey?.('goliath.mcp.auto') ?? 'goliath.mcp.auto',
   autoApprove(value) {
     try {
       if (value !== undefined) localStorage.setItem(goliathMcp.autoKey, value ? '1' : '0');
@@ -606,7 +606,7 @@ const goliathMcp = {
 
 /* Voices that sound like people. Each engine turns a piece of a reply into a short audio clip. */
 const goliathVoices = {
-  storageKey: 'goliath.tts',
+  storageKey: globalThis.profileKey?.('goliath.tts') ?? 'goliath.tts',
 
   /* How every cloud voice is asked to sound: a person talking, not an announcer reading. */
   style: 'Warm, relaxed and conversational, like a thoughtful person talking with a friend. Natural pacing and pauses, gentle emphasis, never an announcer or a robot.',

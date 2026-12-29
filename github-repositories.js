@@ -2,8 +2,8 @@
    and follow the workflows that publish them. Reads run at once. Every change is planned first, shown
    to the user with its diff, and runs only after Allow (unless the user turned asking off). */
 const goliathGitHub = {
-  storageKey: 'goliath.github',
-  askKey: 'goliath.github.ask',
+  storageKey: globalThis.profileKey?.('goliath.github') ?? 'goliath.github',
+  askKey: globalThis.profileKey?.('goliath.github.ask') ?? 'goliath.github.ask',
   base: 'https://api.github.com',
   repos: new Map(),
   watched: new Map(),

@@ -7,10 +7,17 @@
 <meta name="description" content="Run commands with Goliath on a local or cloud AI model.">
 <meta name="goliath-latest" content="11">
 <meta name="goliath-latest-name" content="1.4.5">
+<meta name="goliath-supabase-url" content="https://iscvdyiybnvpkgqglxjd.supabase.co">
+<meta name="goliath-supabase-key" content="sb_publishable_rBT1aSOegczX4c6PLn-h5A_8E1DNHaX">
 <title>Goliath — Command Center</title>
 <script>
 (function () {
   if (!/^https?:$/.test(location.protocol)) return;
+  // Confirmation emails can return an implicit session. Always ask users to
+  // sign in explicitly and remove token fragments before loading the app.
+  if (new URLSearchParams(location.hash.slice(1)).has('access_token')) {
+    history.replaceState(null, '', location.pathname + location.search);
+  }
   var path = location.pathname;
   var last = path.split('/').pop() || '';
   if (path.slice(-1) === '/' || /\.[A-Za-z0-9]+$/.test(last)) return;
@@ -19,15 +26,15 @@
 </script>
 <base href="./">
 <link rel="icon" href="logo.png" type="image/png">
-<link rel="stylesheet" href="style.css?v=20261229b">
-<script src="records.js?v=20261229b" defer></script>
-<script src="adapter.js?v=20261229b" defer></script>
-<script src="github-repositories.js?v=20261229b" defer></script>
-<script src="local-models.js?v=20261229c" defer></script>
-<script src="devices.js?v=20261229b" defer></script>
-<script src="chat.js?v=20261229b" defer></script>
-<script src="command-display.js?v=20261229b" defer></script>
-<script src="dashboard.js?v=20261229c" defer></script>
+<link rel="stylesheet" href="style.css?v=20261229d">
+<script src="records.js?v=20261229d" defer></script>
+<script src="adapter.js?v=20261229d" defer></script>
+<script src="github-repositories.js?v=20261229d" defer></script>
+<script src="local-models.js?v=20261229d" defer></script>
+<script src="devices.js?v=20261229d" defer></script>
+<script src="chat.js?v=20261229d" defer></script>
+<script src="command-display.js?v=20261229d" defer></script>
+<script src="dashboard.js?v=20261229d" defer></script>
 </head>
 <body>
 <a class="skip" href="#prompt">Skip to command box</a>
@@ -43,6 +50,7 @@
     <button id="mode-project" aria-label="Projects" title="Projects"><svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M3 10h18"/></svg><span>Projects</span></button>
     <button id="open-activity" aria-label="Activity" title="Activity"><svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg><span>Activity</span></button>
     <button id="open-settings" aria-label="Settings" title="Settings"><svg width="21" height="21" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2h4l.7 2.6 1.5.9 2.6-.7 2 3.5L19 10v3.7l1.8 2-2 3.5-2.6-.7-1.5.9L14 22h-4l-.7-2.6-1.5-.9-2.6.7-2-3.5L5 14v-3.7l-1.8-2 2-3.5 2.6.7 1.5-.9z M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0"/></svg></button>
+    <button id="open-account" aria-label="Sign in" title="Sign in" aria-haspopup="dialog" aria-controls="account"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span>Sign in</span></button>
   </nav>
 </header>
 <main id="main" tabindex="-1">
@@ -169,6 +177,30 @@
       <input type="search" id="project-search" placeholder="Search projects and messages" autocomplete="off">
       <div class="choices" id="project-results"></div>
       <p id="project-status" role="status"></p>
+    </div>
+  </dialog>
+  <dialog id="account" class="sheet" aria-labelledby="account-title">
+    <div class="settings-head"><h2 id="account-title">Sign in</h2><button data-close aria-label="Close account">×</button></div>
+    <div class="sheet-body">
+      <strong id="account-user"></strong>
+      <p>Sync saved prompts, agent instructions, voice settings and your preferred cloud model across devices.</p>
+      <p>Chats, projects, keys, connections and tool permissions stay on this device. Keep secrets out of saved prompts and agents.</p>
+      <form id="account-form" hidden>
+        <label>Email<input required type="email" autocomplete="username" id="account-email"></label>
+        <label>Password<input required type="password" autocomplete="current-password" id="account-password"></label>
+        <label class="account-copy"><input type="checkbox" id="account-copy"> Start a new profile with my guest settings</label>
+        <div class="project-actions"><button id="account-submit" type="submit">Sign in</button><button id="account-toggle" type="button">Create account</button></div>
+      </form>
+      <p role="status" id="account-status"></p>
+      <div id="account-controls" hidden>
+        <div class="project-actions">
+          <button id="account-sync">Sync now</button>
+          <button id="account-pull" hidden>Use cloud and reload</button>
+          <button id="account-push" hidden>Replace cloud with this device</button>
+          <button id="account-logout">Sign out</button>
+        </div>
+      </div>
+      <small>Switching accounts or reloading clears drafts and temporary chats. Guest data stays on this device.</small>
     </div>
   </dialog>
   <dialog id="saved-prompts" class="sheet" aria-labelledby="prompts-title">

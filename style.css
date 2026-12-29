@@ -819,3 +819,19 @@ dialog.sheet { width: min(520px, calc(100% - 28px)); max-height: min(740px, 100d
   #models-panel .connect-actions button { padding-inline: 9px; font-size: 13px; }
   #model-results { max-height: min(174px, 28dvh); }
 }
+
+#account p, #account small { color: var(--muted); line-height: 1.5; }
+#account p { font-size: 14px; margin: 0 0 14px; }
+#account strong:not(:empty) { display: block; margin-bottom: 12px; }
+#account-form:not([hidden]) { display: grid; gap: 12px; }
+#account-form input { margin-top: 4px; }
+#account .account-copy { display: flex; gap: 8px; align-items: center; }
+#account-copy { width: 18px; height: 18px; accent-color: var(--cyan); }
+#account .project-actions { flex-wrap: wrap; margin-bottom: 14px; }
+#account-submit, #account-sync { background: var(--cyan); color: #071121; }
+#account #account-status, #open-account[data-account="on"] { color: var(--cyan); }
+#open-account[data-account="attention"], #account #account-status[data-alert] { color: #ffca87; }
+@media (max-width: 370px) {
+  .top .brand { font-size: 14px; gap: 4px; }
+  .top .brand svg { width: 24px; }
+}
