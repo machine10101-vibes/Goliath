@@ -61,7 +61,9 @@ store.set('goliath.mcp', JSON.stringify([
 ]));
 store.set('goliath.mcp.auto', '0');
 const toolCalls = [];
+const probed = new Set();
 function mcpServer(url, options) {
+  probed.add(url);
   const body = JSON.parse(options.body);
   const name = url.includes('notes') ? 'read note' : 'run command';
   if (body.method === 'initialize') {
@@ -110,6 +112,7 @@ const info = {
 };
 const reply = await context.generateLocalReply(model, [{ role: 'system', content: 'Project rules.' }, { role: 'user', content: 'What is on my grocery note?' }], new AbortController().signal, () => {}, info);
 
+assert(probed.size === 1 && probed.has('https://notes.example/mcp'), 'Discovery must skip excluded servers.');
 const offered = requests[0].tools.map((tool) => tool.function.name);
 assert(offered.includes('update_plan') && offered.includes('Notes__read_note'), 'The agent gets the plan tool and its own server. Got: ' + offered);
 assert(!offered.some((name) => name.startsWith('Shell')), 'Servers the agent was not given are left out.');
@@ -148,4 +151,21 @@ context.fetch = async (url, options) => {
 goliathMcp.reset();
 assert(await context.generateLocalReply(model, [{ role: 'user', content: 'hi' }], new AbortController().signal, () => {}, {}) === 'Hi.', 'Plain chat answers.');
 
+/* A connected account must not send repository files through the no-tools fallback. */
+let reads = 0;
+context.goliathGitHub = {
+  connected: () => true,
+  tools: () => [],
+  editContext: async () => { reads++; return 'private repository text'; },
+  note: () => 'GitHub fallback'
+};
+context.fetch = async (url, options) => {
+  if (String(url).includes('.example/mcp')) return mcpServer(String(url), options);
+  assert(!options.body.includes('GitHub fallback'), 'Excluded GitHub context reached a model.');
+  return sse(['data: {"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}\n', 'data: [DONE]\n']);
+};
+for (const profile of [agent, goliathAgents.get('b1')]) {
+  await context.generateLocalReply(model, [{ role: 'user', content: 'Review the project.' }], new AbortController().signal, () => {}, { agent: profile });
+}
+assert(reads === 0, 'GitHub should never be contacted when the agent excludes it.');
 console.log('Agent harness checks passed.');

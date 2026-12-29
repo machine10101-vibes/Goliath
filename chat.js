@@ -274,10 +274,10 @@ function renderMarkdown(source) {
 }
 
 const quickPrompts = [
-  ['Summarize', 'Summarize this in five bullet points:\n\n'],
-  ['Draft a reply', 'Draft a short, friendly reply to this message:\n\n'],
-  ['Explain an error', 'Explain this error and how to fix it:\n\n'],
-  ['Plan next steps', 'Break this goal into concrete next steps:\n\n']
+  ['Write code', 'Write a working implementation with tests for this task:\n\n', 'M8 6l-6 6 6 6m8-12 6 6-6 6M14 4l-4 16'],
+  ['Plan a task', 'Break this goal into steps with priorities, dependencies and a way to verify each step:\n\n', 'M9 6h12M9 12h12M9 18h12M2 6l1.5 1.5L6 4M2 12l1.5 1.5L6 10M2 18l1.5 1.5L6 16'],
+  ['Summarize', 'Summarize the key points, decisions and action items in this text:\n\n', 'M5 3h10l4 4v14H5zM14 3v5h5M9 12h6M9 16h4'],
+  ['Debug an error', 'Find the cause of this error, suggest a minimal fix and explain how to verify it:\n\n', 'M6 10h12v5a6 6 0 0 1-12 0zM8 10V8a4 4 0 0 1 8 0v2M8 5 6 3m10 2 2-2M3 8l3 3m12 0 3-3M2 14h4m12 0h4M3 20l3-3m12 0 3 3M12 14v7']
 ];
 const historyBudget = 16000;
 
@@ -338,6 +338,12 @@ function setupChat(hooks) {
     scroller.scrollTop = scroller.scrollHeight;
   }
 
+  const jump = document.getElementById('jump-latest');
+  function updateJump() { jump.hidden = nearBottom(); }
+  scroller.addEventListener('scroll', updateJump, { passive: true });
+  jump.addEventListener('click', scrollToEnd);
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(updateJump).observe(list);
+
   function resetDelete() {
     clearTimeout(confirmTimer);
     if (!deleteButton) return;
@@ -352,6 +358,9 @@ function setupChat(hooks) {
     if (toolbar) toolbar.hidden = !logging();
     const clearChat = document.getElementById('chat-clear');
     if (clearChat) clearChat.hidden = logging() || !thread.messages.length;
+    document.getElementById('save-chat').hidden = logging() || !thread.messages.length;
+    document.getElementById('new-thread').hidden = !logging() || !thread.messages.length;
+    document.getElementById('dashboard').toggleAttribute('data-chatting', Boolean(thread.messages.length));
     syncInstructions();
     select.replaceChildren(...threads.map((entry) => new Option(entry.title, entry.id)));
     select.value = thread.id;
@@ -387,27 +396,25 @@ function setupChat(hooks) {
     return button;
   }
 
-  function emptyState() {
-    const box = document.createElement('div');
-    box.className = 'thread-empty';
-    const title = document.createElement('h3');
-    title.textContent = 'What do you need?';
-    const hint = document.createElement('p');
-    const saved = hooks.session.mode === 'project';
-    hint.textContent = saved
-      ? (hooks.getModel() ? 'This project keeps the conversation on this device.' : 'Set up a model. This project keeps the conversation on this device.')
-      : (hooks.getModel() ? 'Chat answers what you say. It is not saved.' : 'Set up a model. Chat answers what you say and is not saved.');
-    const quick = document.createElement('div');
-    quick.className = 'quick';
-    for (const [label, text] of quickPrompts) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = label;
-      button.addEventListener('click', () => hooks.fillPrompt(text));
-      quick.append(button);
-    }
-    box.append(title, hint, quick);
-    return box;
+  const quick = document.getElementById('quick');
+  for (const [label, text, shape] of quickPrompts) {
+    const button = action(label, () => {
+      const prompt = document.getElementById('prompt');
+      if (text.length + prompt.value.length > prompt.maxLength) {
+        hooks.setFeedback('error', 'Shorten the draft before adding this prompt starter.');
+        return;
+      }
+      hooks.fillPrompt(text + prompt.value);
+    });
+    button.className = '';
+    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    icon.setAttribute('viewBox', '0 0 24 24');
+    icon.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(icon.namespaceURI, 'path');
+    path.setAttribute('d', shape);
+    icon.append(path);
+    button.prepend(icon);
+    quick.append(button);
   }
 
   /* Turns already on screen. Only a turn that is new to the thread being shown gets the entrance motion,
@@ -419,6 +426,8 @@ function setupChat(hooks) {
     const thread = currentThread();
     const sameThread = shownThread === thread.id;
     if (!sameThread) {
+      hooks.onThreadChange?.(thread.id, Boolean(pendingEdit));
+      pendingEdit = null;
       shown.clear();
       shownThread = thread.id;
     }
@@ -427,10 +436,7 @@ function setupChat(hooks) {
     fillSelect();
     bodies.clear();
     list.replaceChildren();
-    if (!thread.messages.length) {
-      list.append(emptyState());
-      return;
-    }
+    if (!thread.messages.length) return;
     const editIndex = pendingEdit && pendingEdit.threadId === thread.id
       ? thread.messages.findIndex((message) => message.id === pendingEdit.messageId)
       : -1;
@@ -515,26 +521,29 @@ function setupChat(hooks) {
 
   function addThread(thread) {
     const project = currentProject();
+    if (project.threads.length >= threadLimit) {
+      const warning = 'Thread limit reached. Delete a thread before adding another.';
+      document.getElementById('project-status').textContent = warning;
+      hooks.setFeedback('error', warning);
+      return false;
+    }
     project.threads.unshift(thread);
-    project.threads.length = Math.min(project.threads.length, 20);
     project.currentThreadId = thread.id;
-    pendingEdit = null;
     resetDelete();
     hooks.persist();
     renderThread();
+    return true;
   }
 
   function newThread() {
     if (hooks.isRunning()) return false;
     if (!logging()) {
       hooks.session.chatThread = emptyThread();
-      pendingEdit = null;
       renderThread();
       return true;
     }
     if (!currentThread().messages.length) return true;
-    addThread(emptyThread());
-    return true;
+    return addThread(emptyThread());
   }
 
   select.addEventListener('change', () => {
@@ -543,14 +552,13 @@ function setupChat(hooks) {
       return;
     }
     currentProject().currentThreadId = select.value;
-    pendingEdit = null;
     resetDelete();
     hooks.persist();
     renderThread();
   });
 
   newButton.addEventListener('click', () => {
-    if (newThread()) hooks.fillPrompt('');
+    if (newThread()) document.getElementById('projects').close();
   });
 
   branchButton.addEventListener('click', () => {
@@ -558,8 +566,9 @@ function setupChat(hooks) {
     const source = currentThread();
     const branch = emptyThread(source.id);
     branch.title = ('Branch of ' + source.title).slice(0, 80);
-    branch.messages = source.messages.map((message) => ({ ...message, id: newId() }));
-    addThread(branch);
+    branch.messages = structuredClone(source.messages).map((message) => ({ ...message, id: newId() }));
+    if (!addThread(branch)) return;
+    document.getElementById('projects').close();
     hooks.setFeedback('idle', 'Branched this thread. The original is kept; new replies stay on the branch.');
   });
 
@@ -661,7 +670,13 @@ function setupChat(hooks) {
     const card = document.createElement('div');
     card.className = 'github-edit';
     card.append(paragraph(edit.repo + (edit.branch ? ' · ' + edit.branch : ''), 'approval-title'), paragraph(edit.message, 'approval-text'));
-    card.append(renderChangeFiles(edit.files.map((file) => ({ name: file.path, status: file.edits ? file.edits.length + (file.edits.length === 1 ? ' edit' : ' edits') : 'whole file', rows: [] }))));
+    card.append(renderChangeFiles(edit.files.map((file) => ({
+      name: file.path,
+      status: file.edits ? file.edits.length + (file.edits.length === 1 ? ' edit' : ' edits') : 'whole file',
+      rows: file.edits
+        ? file.edits.flatMap((change) => [{ sign: '-', text: change.find }, { sign: '+', text: change.replace }])
+        : [{ sign: '+', text: file.content }]
+    }))));
     if (edit.detail) card.append(paragraph(edit.detail, 'approval-note'));
     for (const link of edit.links || []) {
       const anchor = document.createElement('a');
@@ -716,7 +731,7 @@ function setupChat(hooks) {
       const input = JSON.stringify(approval.args || {}, null, 2);
       if (input !== '{}') {
         const pre = document.createElement('pre');
-        pre.textContent = input.length > 800 ? input.slice(0, 800) + '\n…' : input;
+        pre.textContent = input;
         card.append(pre);
       }
     }
@@ -725,20 +740,19 @@ function setupChat(hooks) {
     const allow = action('Allow', () => approval?.answer(true));
     allow.dataset.primary = '';
     row.append(allow);
-    if (approval.allowAlways !== false) {
-      row.append(action('Always allow', () => {
-        goliathMcp.autoApprove(true);
-        approval?.answer(true);
-      }));
+    if (approval.allowTool) {
+      row.append(action('Allow this tool for this run', approval.allowTool));
     }
     row.append(action('Deny', () => approval?.answer(false)));
     card.append(row);
-    queueMicrotask(() => allow.focus({ preventScroll: true }));
+    queueMicrotask(() => { if (card.isConnected) card.scrollIntoView({ block: 'nearest' }); });
     return card;
   }
 
   function askApproval(run, assistant, request) {
     return new Promise((resolve) => {
+      if (run.controller.signal.aborted) return resolve(false);
+      if (request.tool && run.allowedTools?.has(request.tool)) return resolve(true);
       /* Waiting on the user is not the model going silent, so keep the stall timer from ending the run. */
       const keepAlive = setInterval(() => run.touch?.(), 30000);
       const onAbort = () => answer(false);
@@ -752,7 +766,13 @@ function setupChat(hooks) {
         renderThread(true);
         resolve(allowed);
       }
-      approval = { messageId: assistant.id, label: request.label, args: request.args, view: request.view || null, allowAlways: request.allowAlways, answer };
+      // Only the very same MCP tool can be reused, and only until this run ends.
+      const allowTool = request.tool && request.allowAlways !== false ? () => {
+        run.allowedTools ??= new Set();
+        run.allowedTools.add(request.tool);
+        answer(true);
+      } : null;
+      approval = { messageId: assistant.id, label: request.label, args: request.args, view: request.view || null, allowTool, answer };
       run.controller.signal.addEventListener('abort', onAbort);
       hooks.setFeedback('running', 'Allow ' + request.label + '? Choose Allow or Deny under the reply.');
       window.goliathDisplay?.push('Waiting for approval · ' + request.label, 'queued');
@@ -806,7 +826,7 @@ function setupChat(hooks) {
         run.touch?.();
         queuePaint();
       }, info);
-      const prepared = splitGitHubEdit(text, hooks.githubTarget?.() || null);
+      const prepared = splitGitHubEdit(text, run.githubTarget);
       assistant.content = prepared.text;
       if (prepared.edit) assistant.edit = prepared.edit;
       assistant.status = 'complete';
@@ -855,6 +875,7 @@ function setupChat(hooks) {
       createdAt: new Date().toISOString()
     });
     thread.title = titleFrom(thread.messages);
+    thread.messages = thread.messages.slice(-messageLimit);
     hooks.persist();
     return runAssistant(run, thread);
   }
@@ -912,7 +933,6 @@ function setupChat(hooks) {
     cancelEdit,
     newThread,
     refresh() {
-      pendingEdit = null;
       resetDelete();
       renderThread();
     },

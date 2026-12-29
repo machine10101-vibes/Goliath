@@ -541,10 +541,10 @@ const goliathMcp = {
     return name;
   },
 
-  /* Every tool from every saved server, listed at most every five minutes. */
-  async tools(signal) {
-    const servers = goliathMcp.servers();
-    const key = JSON.stringify(servers.map((server) => [server.url, server.token]));
+  /* Scope discovery itself, so excluded servers cannot delay a run or use its tool slots. */
+  async tools(signal, allowedIds) {
+    const servers = goliathMcp.servers().filter((server) => !allowedIds || allowedIds.includes(server.id));
+    const key = JSON.stringify(servers.map((server) => [server.id, server.name, server.url, server.token]));
     if (goliathMcp.cache && goliathMcp.cache.key === key && Date.now() - goliathMcp.cache.at < 300000) return goliathMcp.cache.value;
     const settled = await Promise.allSettled(servers.map((server) => goliathMcp.listTools(server, signal)));
     if (signal?.aborted) throw signal.reason;
