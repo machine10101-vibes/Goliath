@@ -178,6 +178,7 @@ async function checkApprovals(browser) {
       return route.fulfill({ json: { jsonrpc: '2.0', id, result } });
     }
     if (url.hostname === 'api.openai.com') {
+      if (url.pathname.endsWith('/models')) return route.fulfill({ json: { data: [{ id: 'test-model' }] } });
       const name = turns.shift();
       const delta = name ? { tool_calls: [{
         index: 0, id: 'call_' + turns.length, function: { name: 'Notes__' + name, arguments: JSON.stringify({ text: 'X'.repeat(900) + ' end' }) }
@@ -361,9 +362,59 @@ async function checkRecovery(browser) {
   console.log('Saved prompts, cloud picker, key rotation, removal, reply versions and recovery checks passed.');
 }
 
+async function checkCatalog(browser) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+  page.setDefaultTimeout(6000);
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const requests = [];
+  let offline = false;
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('goliath.cloud')) localStorage.setItem('goliath.cloud', JSON.stringify({
+      keys: { anthropic: 'fixture' }, models: { anthropic: ['claude-opus-5-5'] },
+      active: { provider: 'anthropic', id: 'claude-opus-5-5' }
+    }));
+  });
+  await page.route(/^https?:/, (route) => {
+    const url = new URL(route.request().url());
+    if (url.hostname === 'api.anthropic.com') requests.push(url.pathname);
+    if (offline || url.hostname !== 'api.anthropic.com' || url.pathname !== '/v1/models') return route.abort();
+    const cursor = url.searchParams.get('after_id');
+    if (!cursor) return route.fulfill({ json: { data: [{ id: 'claude-opus-5-5' }], has_more: true, last_id: 'claude-opus-5-5' } });
+    if (cursor !== 'claude-opus-5-5') return route.abort();
+    const data = Array.from({ length: 805 }, (_, i) => ({ id: 'fixture-' + i }));
+    data.push({ id: 'claude-opus-5-6' }, { id: 'claude-opus-5-5' }, { id: 'z-last' });
+    return route.fulfill({ json: { data, has_more: false } });
+  });
+  await page.goto(pathToFileURL('index.html').href);
+  await page.click('#command-manage');
+  await page.waitForFunction(() => document.getElementById('model-count').textContent === '808 models');
+  assert.equal(await page.textContent('#command-target'), 'claude-opus-5-5');
+  for (const value of ['Opus 5.6', 'opus-5-6', 'Claude Opus 5.6', 'OPUS5.6']) {
+    await page.fill('#model-search', value);
+    assert.equal(await page.textContent('#model-results button span'), 'claude-opus-5-6');
+  }
+  await page.keyboard.press('Enter');
+  assert.equal(await page.textContent('#command-target'), 'claude-opus-5-6');
+  assert.deepEqual(requests, ['/v1/models', '/v1/models']);
+  offline = true;
+  await page.reload();
+  await page.click('#command-manage');
+  await page.fill('#model-search', 'z-last');
+  assert.equal(await page.textContent('#model-results button span'), 'z-last');
+  await page.click('#settings-close');
+  await page.keyboard.press('Control+k');
+  await page.fill('#command-search', 'Opus 5.6');
+  assert.equal(await page.textContent('#command-results button span'), 'claude-opus-5-6');
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log('Automatic catalog refresh, pagination, version search and offline cache passed.');
+}
+
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
   try {
+    await checkCatalog(browser);
     await checkRecovery(browser);
     await checkApprovals(browser);
     for (const [w, h] of [[1440, 900], [390, 844], [320, 568], [768, 640]]) await check(browser, w, h);

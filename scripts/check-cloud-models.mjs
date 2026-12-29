@@ -45,6 +45,21 @@ const geminiIds = cloudProviders.gemini.models({ data: [{ id: 'models/gemini-2.5
 assert(geminiIds.join() === 'gemini-2.5-flash', 'Gemini list should drop the models/ prefix and embeddings.');
 const sorted = sortCloudModels(cloudProviders.anthropic, ['claude-haiku-4-5', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5']);
 assert(sorted[0] === 'claude-opus-5-5' && sorted.length === 3, 'Preferred Claude models come first, without duplicates.');
+const pages = [];
+context.fetch = async (url) => {
+  pages.push(url);
+  return { ok: true, json: async () => pages.length === 1
+    ? { data: [{ id: 'claude-opus-5-5' }], has_more: true, last_id: 'cursor&a' }
+    : { data: [{ id: 'claude-opus-5-6' }, { id: 'claude-opus-5-5' }], has_more: false } };
+};
+const catalog = await context.listCloudModels(cloudProviders.anthropic, 'fixture');
+assert(catalog.join() === 'claude-opus-5-6,claude-opus-5-5', 'Opus 5.6 should lead only when returned by the API.');
+assert(new URL(pages[1]).searchParams.get('after_id') === 'cursor&a', 'The cursor must be encoded as one parameter.');
+context.fetch = async () => ({ ok: true, json: async () => ({ data: [], has_more: true, last_id: 'stuck' }) });
+let incomplete = false;
+try { await context.listCloudModels(cloudProviders.anthropic, 'fixture'); }
+catch (error) { incomplete = /incomplete/.test(error.message); }
+assert(incomplete, 'A looping cursor should fail without publishing a partial catalog.');
 
 const stream = [
   'event: message_start',

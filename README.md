@@ -63,6 +63,8 @@ Start with **Select model** in the command box. Choose **Find models on this dev
 
 ## Connect a cloud model
 
+Goliath loads your saved model list immediately and checks connected providers for updates on startup and every 15 minutes while visible. If a provider is unavailable, the saved list stays usable. Choose **Refresh** in **Cloud models** for an immediate check. Both **Select model** and **Commands** accept names like `Opus 5.6` and `claude-opus-5-6`. Availability depends on the connected API key and the provider’s chat catalog.
+
 Open **Settings → Cloud models**, choose a provider, paste its API key and choose **Add key**. Goliath checks the key by listing that provider’s models. Choose **Select model** and pick the model you want. Anthropic, OpenAI, Google Gemini and OpenRouter are supported.
 
 - The key is saved in this browser's storage and is sent only to that provider. **Remove** deletes it from this device. Anyone who can open this browser profile can read it, so do not add keys on a shared device.
