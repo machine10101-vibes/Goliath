@@ -44,15 +44,27 @@ final class RepoSync {
     }
 
     static void ensureSeed(Context context) throws IOException {
-        File index = new File(webDir(context), "index.html");
-        if (index.isFile() && index.length() > 0) return;
+        File live = webDir(context);
+        File index = new File(live, "index.html");
+        // Keep the installed version marker outside www because online sync swaps that directory.
+        File marker = new File(context.getFilesDir(), "dashboard-version");
+        String version;
+        try {
+            version = String.valueOf(context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionCode);
+        } catch (android.content.pm.PackageManager.NameNotFoundException error) {
+            throw new IOException("Could not read the installed version.", error);
+        }
+        if (index.isFile() && index.length() > 0 && version.equals(read(marker))) return;
+        File stamp = new File(live, ".sha");
+        if (stamp.exists()) write(stamp, "");
         for (String name : NAMES) {
-            File out = new File(webDir(context), name);
+            File out = new File(live, name);
             try (InputStream in = context.getAssets().open("www/" + name);
                  FileOutputStream output = new FileOutputStream(out)) {
                 copy(in, output);
             }
         }
+        write(marker, version);
     }
 
     /** Downloads the site from main when the commit changed. */
@@ -66,7 +78,7 @@ final class RepoSync {
         if (!staging.mkdirs()) throw new IOException("Could not stage the interface update.");
         for (String name : NAMES) {
             HttpFiles.download(
-                    "https://raw.githubusercontent.com/" + REPO + "/main/" + name,
+                    "https://raw.githubusercontent.com/" + REPO + "/" + sha + "/" + name,
                     new File(staging, name));
         }
         write(new File(staging, ".sha"), sha);

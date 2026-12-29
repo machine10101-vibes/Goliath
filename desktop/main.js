@@ -394,7 +394,8 @@ if (!app.requestSingleInstanceLock()) {
       SCHEME,
       createSiteHandler({
         fetch: (url, options) => net.fetch(url, options),
-        cacheDir: path.join(app.getPath('userData'), 'www'),
+        // An older install's offline cache must never shadow the new bundled dashboard.
+        cacheDir: path.join(app.getPath('userData'), 'www', app.getVersion()),
         seedDir: path.join(__dirname, 'seed')
       })
     );
