@@ -1783,6 +1783,16 @@ function availableModels() {
   return local.concat(cloud.choices().map((model) => ({ ...model, detail: 'Cloud · ' + model.source })));
 }
 
+// Match version punctuation and spacing without modifying the ID sent to the provider.
+function modelMatcher(query) {
+  const compact = (value) => value.toLowerCase().replace(/[\s._/-]+/g, '');
+  const terms = query.trim().split(/\s+/).map(compact).filter(Boolean);
+  return (id, detail) => {
+    const label = compact(id + ' ' + detail);
+    return terms.every((term) => label.includes(term));
+  };
+}
+
 function setupModelPicker() {
   const picker = byId('model-picker');
   const search = byId('model-search');
@@ -1790,11 +1800,8 @@ function setupModelPicker() {
   const count = byId('model-count');
   let catalog = [];
   function render(limit = 24) {
-    const words = search.value.trim().toLowerCase().split(/\s+/);
-    const results = catalog.filter((model) => {
-      const label = (model.id + ' ' + model.detail).toLowerCase();
-      return words.every((word) => label.includes(word));
-    });
+    const matches = modelMatcher(search.value);
+    const results = catalog.filter((model) => matches(model.id, model.detail));
     const pinned = goliathAgents.active()?.model;
     const buttons = results.slice(0, limit).map((model) => {
       const button = choice(model.cloud ? model.id : modelLabel(model.id), model.detail, model.choose);
@@ -1830,6 +1837,7 @@ function setupModelPicker() {
   search.addEventListener('input', () => render());
   picker.addEventListener('keydown', (event) => navigateChoices(event, search, list));
   settingsDialog.addEventListener('sectionchange', () => {
+    if (['model-setup-panel', 'settings-agents', 'settings-cloud'].includes(settingsPicker.value)) cloud.sync();
     if (settingsPicker.value === 'model-setup-panel') {
       search.value = '';
       refresh();
@@ -1841,6 +1849,9 @@ function setupModelPicker() {
   models.onChange(refresh);
   models.onCatalog(refresh);
   cloud.onCatalog(refresh);
+  cloud.onCatalog(() => {
+    if (byId('commands').open) byId('command-search').oninput?.();
+  });
 }
 
 function navigateChoices(event, search, list) {
@@ -2853,6 +2864,9 @@ function setupAgents() {
   });
 
   /* Cloud keys and MCP servers can change while Settings is open, so read them again each time it opens. */
+  cloud.onCatalog(() => {
+    if (settingsDialog.open && settingsPicker.value === 'settings-agents') cloudOptions(modelSelect.value);
+  });
   settingsDialog.addEventListener('sectionchange', () => {
     if (settingsPicker.value !== 'settings-agents') return;
     cloudOptions(modelSelect.value);
@@ -3060,9 +3074,6 @@ function openCommands() {
       commands.push([repo.full_name, 'Use repository', () => chooseRepo(repo.full_name)]);
     }
     for (const item of promptLibrary.read()) commands.push([item.name, 'Insert prompt', () => promptLibrary.insert(item)]);
-    if (!goliathAgents.active()?.model) {
-      for (const model of availableModels()) commands.push([model.id, model.detail, model.choose]);
-    }
     for (const button of byId('quick').children) {
       commands.push([button.textContent, 'Prompt starter', () => button.click()]);
     }
@@ -3070,6 +3081,12 @@ function openCommands() {
   function filter() {
     const query = search.value.toLowerCase().trim();
     const results = commands.filter(([name, category]) => (name + ' ' + category).toLowerCase().includes(query));
+    if (!activeRun && !connecting && !goliathAgents.active()?.model) {
+      const matches = modelMatcher(query);
+      for (const model of availableModels()) {
+        if (matches(model.id, model.detail)) results.push([model.id, model.detail, model.choose]);
+      }
+    }
     list.replaceChildren(...results.slice(0, 60).map(([name, category, run]) =>
       choice(name, category, () => { dialog.close(); run(); })
     ));
@@ -3078,6 +3095,7 @@ function openCommands() {
   }
   search.value = '';
   search.oninput = filter;
+  cloud.sync();
   dialog.onkeydown = (event) => navigateChoices(event, search, list);
   filter();
   showSheet(dialog);

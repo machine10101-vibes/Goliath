@@ -1188,7 +1188,7 @@ const cloudProviders = {
     list: '/models?limit=100',
     chat: '/messages',
     keyHint: 'sk-ant-…',
-    preferred: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
+    preferred: ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
     models: (data) => Array.isArray(data.data) ? data.data.map((entry) => entry?.id) : null,
     answer: (data) => Array.isArray(data.content)
       ? data.content.filter((block) => block?.type === 'text').map((block) => block.text).join('')
@@ -1205,8 +1205,8 @@ const cloudProviders = {
     maxTokensField: 'max_completion_tokens',
     models: (data) => Array.isArray(data.data)
       ? data.data.map((entry) => entry?.id).filter((id) => typeof id === 'string' &&
-        /^(?:gpt-|o\d|chatgpt-)/.test(id) &&
-        !/(?:audio|realtime|tts|transcribe|image|embedding|search|instruct|moderation|codex)/.test(id))
+        /^(?:ft:|gpt-|o\d|chatgpt-)/.test(id) &&
+        !/(?:audio|realtime|tts|transcribe|image|embedding|instruct|moderation|codex|deep-research)/.test(id))
       : null,
     answer: (data) => modelAdapter.visibleAnswer(data.choices?.[0]?.message?.content || '')
   },
@@ -1220,7 +1220,7 @@ const cloudProviders = {
     keyHint: 'AIza…',
     models: (data) => Array.isArray(data.data)
       ? data.data.map((entry) => String(entry?.id || '').replace(/^models\//, ''))
-        .filter((id) => /^gemini-/.test(id) && !/(?:embedding|tts|image|audio|live)/.test(id))
+        .filter((id) => /^(?:gemini-|gemma-)/.test(id) && !/(?:embedding|tts|image|audio|live)/.test(id))
       : null,
     answer: (data) => modelAdapter.visibleAnswer(data.choices?.[0]?.message?.content || '')
   },
@@ -1292,20 +1292,34 @@ async function listCloudModels(provider, key, signal) {
   if (provider.format === 'anthropic') Object.assign(headers, anthropicHeaders(key));
   else headers.Authorization = 'Bearer ' + key;
   const endpoint = cloudEndpoint(provider, key);
-  let response;
-  try {
-    response = await fetch(provider.base + provider.list, {
-      method: 'GET', headers, signal, mode: 'cors', credentials: 'omit',
-      redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store'
-    });
-  } catch (error) {
-    if (signal?.aborted) throw signal.reason ?? error;
-    throw new Error(unreachableMessage(endpoint), { cause: error });
+  const url = new URL(provider.base + provider.list);
+  const seen = new Set();
+  const ids = [];
+  while (true) {
+    let response;
+    try {
+      response = await fetch(url.href, {
+        method: 'GET', headers, signal, mode: 'cors', credentials: 'omit',
+        redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store'
+      });
+    } catch (error) {
+      if (signal?.aborted) throw signal.reason ?? error;
+      throw new Error(unreachableMessage(endpoint), { cause: error });
+    }
+    if (!response.ok) throw new Error(await readModelHttpError(response, endpoint));
+    const data = await response.json();
+    const page = data && provider.models(data);
+    if (!Array.isArray(page)) throw new Error(provider.label + ' returned an unexpected model list.');
+    ids.push(...page);
+    if (!data.has_more && !data.nextPageToken) break;
+    const cursor = data.nextPageToken || data.last_id;
+    if (typeof cursor !== 'string' || !cursor || seen.has(cursor)) {
+      throw new Error(provider.label + ' returned an incomplete model list.');
+    }
+    seen.add(cursor);
+    // Only pass back a cursor. Never forward a key to a URL from a response.
+    url.searchParams.set(data.nextPageToken ? 'pageToken' : provider.format === 'anthropic' ? 'after_id' : 'after', cursor);
   }
-  if (!response.ok) throw new Error(await readModelHttpError(response, endpoint));
-  const data = await response.json();
-  const ids = data && provider.models(data);
-  if (!Array.isArray(ids)) throw new Error(provider.label + ' returned an unexpected model list.');
   return sortCloudModels(provider, ids);
 }
 
@@ -1317,7 +1331,7 @@ function readCloudStore() {
     for (const name of Object.keys(cloudProviders)) {
       if (typeof raw.keys?.[name] === 'string' && raw.keys[name]) {
         store.keys[name] = raw.keys[name];
-        store.models[name] = Array.isArray(raw.models?.[name]) ? raw.models[name].filter((id) => typeof id === 'string').slice(0, 800) : [];
+        store.models[name] = Array.isArray(raw.models?.[name]) ? raw.models[name].filter((id) => typeof id === 'string') : [];
       }
     }
     if (raw.active && Array.isArray(store.models[raw.active.provider]) && store.models[raw.active.provider].includes(raw.active.id)) {
@@ -1351,6 +1365,56 @@ function setupCloudModels(models) {
   let store = readCloudStore();
   let pending = null;
   let syncing = false;
+  const background = new Map();
+  const refreshAfter = new Map();
+  const refreshInterval = 15 * 60 * 1000;
+  const stale = new Set();
+
+  function cancelBackground(name) {
+    background.get(name)?.abort();
+    background.delete(name);
+    refreshAfter.delete(name);
+    stale.delete(name);
+  }
+
+  async function syncProvider(name) {
+    const key = store.keys[name];
+    if (!key || pending?.name === name || background.has(name) || Date.now() < refreshAfter.get(name)) return;
+    const controller = new AbortController();
+    background.set(name, controller);
+    const timer = setTimeout(() => controller.abort(), 20000);
+    try {
+      const ids = await listCloudModels(cloudProviders[name], key, controller.signal);
+      if (background.get(name) !== controller || store.keys[name] !== key) return;
+      if (!ids.length) throw new Error('Empty catalog');
+      stale.delete(name);
+      refreshAfter.set(name, Date.now() + refreshInterval);
+      if (JSON.stringify(ids) === JSON.stringify(store.models[name])) return;
+      // Updating the catalog must never switch models or interrupt a running request.
+      if (save({ ...store, models: { ...store.models, [name]: ids } })) render();
+      else stale.add(name);
+    } catch {
+      if (background.get(name) !== controller) return;
+      stale.add(name);
+      refreshAfter.set(name, Date.now() + 60000);
+    } finally {
+      clearTimeout(timer);
+      if (background.get(name) === controller) background.delete(name);
+      showSyncStatus();
+    }
+  }
+
+  function showSyncStatus() {
+    const note = element('catalog-sync');
+    note.textContent = background.size ? 'Checking for new models…' : stale.size
+      ? 'Could not refresh ' + [...stale].map((name) => cloudProviders[name].label).join(', ') + '. Showing saved models. Retry in Cloud models.' : '';
+  }
+
+  function sync() {
+    if (document.hidden || !navigator.onLine) return;
+    for (const name of Object.keys(store.keys)) syncProvider(name);
+    showSyncStatus();
+  }
 
   function report(message, error = false) {
     status.textContent = message;
@@ -1421,12 +1485,13 @@ function setupCloudModels(models) {
   async function addKey(name, key, refresh = false) {
     const provider = cloudProviders[name];
     if (!provider || !key || pending) return;
+    cancelBackground(name);
     const request = { name, controller: new AbortController() };
     setBusy(request);
     const timer = setTimeout(() => request.controller.abort(new DOMException('Timed out.', 'TimeoutError')), 20000);
     report('Checking the key with ' + provider.label + '…');
     try {
-      const ids = (await listCloudModels(provider, key, request.controller.signal)).slice(0, 800);
+      const ids = await listCloudModels(provider, key, request.controller.signal);
       if (pending !== request) return;
       if (!ids.length) throw new Error(provider.label + ' accepted the key but offered no chat models.');
       const active = models.getActive();
@@ -1437,6 +1502,7 @@ function setupCloudModels(models) {
         active: replace && !ids.includes(active.id) ? null : store.active
       })) return;
       if (!refresh) keyInput.value = '';
+      refreshAfter.set(name, Date.now() + refreshInterval);
       if (replace) {
         if (ids.includes(active.id)) use(name, active.id);
         else models.disconnect();
@@ -1454,6 +1520,8 @@ function setupCloudModels(models) {
   }
 
   function removeKey(name) {
+    cancelBackground(name);
+    showSyncStatus();
     if (pending?.name === name) {
       pending.controller.abort();
       setBusy(null);
@@ -1490,6 +1558,10 @@ function setupCloudModels(models) {
   window.addEventListener('storage', (event) => {
     if (event.key !== cloudStorageKey && event.key !== null) return;
     const next = readCloudStore();
+    for (const name of Object.keys(store.keys)) {
+      if (next.keys[name] !== store.keys[name]) cancelBackground(name);
+    }
+    showSyncStatus();
     if (pending && next.keys[pending.name] !== store.keys[pending.name]) {
       pending.controller.abort();
       setBusy(null);
@@ -1516,7 +1588,11 @@ function setupCloudModels(models) {
     }
   });
   render();
-  return { choices, onCatalog: (fn) => listeners.push(fn) };
+  window.addEventListener('online', sync);
+  document.addEventListener('visibilitychange', sync);
+  setInterval(sync, refreshInterval);
+  sync();
+  return { choices, sync, onCatalog: (fn) => listeners.push(fn) };
 }
 
 /* A badge that says whether a model can call tools (GitHub, MCP servers, agent steps). */

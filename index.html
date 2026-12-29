@@ -23,11 +23,11 @@
 <script src="records.js?v=20261229b" defer></script>
 <script src="adapter.js?v=20261229b" defer></script>
 <script src="github-repositories.js?v=20261229b" defer></script>
-<script src="local-models.js?v=20261229b" defer></script>
+<script src="local-models.js?v=20261229c" defer></script>
 <script src="devices.js?v=20261229b" defer></script>
 <script src="chat.js?v=20261229b" defer></script>
 <script src="command-display.js?v=20261229b" defer></script>
-<script src="dashboard.js?v=20261229b" defer></script>
+<script src="dashboard.js?v=20261229c" defer></script>
 </head>
 <body>
 <a class="skip" href="#prompt">Skip to command box</a>
@@ -218,6 +218,7 @@
         <div class="model-panel" id="model-setup-panel" hidden>
           <div id="models-panel">
             <h3>Select a model</h3>
+            <p class="model-status" id="catalog-sync" role="status"></p>
             <p class="settings-note" id="pinned-model" hidden></p>
             <button type="button" data-page="settings-agents" id="manage-pinned" hidden>Manage agents</button>
             <div id="model-picker" hidden>
