@@ -291,6 +291,8 @@ function setupChat(hooks) {
   const instructions = document.getElementById('project-instructions');
   const bodies = new Map();
   let pendingEdit = null;
+  const editBar = document.getElementById('edit-bar');
+  document.getElementById('cancel-edit').addEventListener('click', cancelEdit);
   let paintQueued = false;
   let streaming = null;
   let approval = null;
@@ -422,15 +424,73 @@ function setupChat(hooks) {
   const shown = new Set();
   let shownThread = null;
 
+  // Keep one active answer in the conversation and the other versions out of model context.
+  function replies(message) {
+    const { versions = [], selected = versions.length, ...current } = message;
+    const ordered = versions.slice();
+    ordered.splice(selected, 0, current);
+    return ordered;
+  }
+
+  function versionPicker(thread, message) {
+    const group = document.createElement('span');
+    group.className = 'reply-versions';
+    const count = message.versions.length + 1;
+    function arrow(step, label) {
+      const index = message.selected + step;
+      const button = action(step < 0 ? '‹' : '›', () => {
+        if (hooks.isRunning() || thread.messages.at(-1) !== message) return;
+        const versions = replies(message);
+        const [selected] = versions.splice(index, 1);
+        thread.messages[thread.messages.length - 1] = { ...selected, versions, selected: index };
+        hooks.persist();
+        renderThread();
+        hooks.setFeedback('idle', 'Follow-ups will use reply ' + (index + 1) + ' of ' + count + '.');
+        const arrows = list.querySelectorAll('.reply-versions button');
+        const next = arrows[step < 0 ? 0 : 1];
+        (next?.disabled ? list.querySelector('.reply-versions button:enabled') : next)?.focus({ preventScroll: true });
+      });
+      button.disabled = index < 0 || index >= count;
+      button.setAttribute('aria-label', label);
+      button.title = label;
+      return button;
+    }
+    group.append(arrow(-1, 'Previous reply'), (message.selected + 1) + ' / ' + count, arrow(1, 'Next reply'));
+    return group;
+  }
+
+  // Older turns are read-only so comparing them cannot change the meaning of later prompts.
+  function olderReplies(message) {
+    const details = document.createElement('details');
+    details.className = 'reply-history';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Other replies (' + message.versions.length + ')';
+    details.append(summary);
+    details.addEventListener('toggle', () => {
+      if (!details.open || details.childElementCount > 1) return;
+      for (const version of message.versions) {
+        const section = document.createElement('section');
+        const body = document.createElement('div');
+        body.className = 'turn-body';
+        fillBody(body, version);
+        section.append(paragraph([version.model, version.status === 'complete' ? version.meta : version.status].filter(Boolean).join(' · '), 'turn-meta'),
+          body, copyButton('Copy', () => version.content));
+        details.append(section);
+      }
+    });
+    return details;
+  }
+
   function renderThread(keepScroll = false) {
     const thread = currentThread();
     const sameThread = shownThread === thread.id;
     if (!sameThread) {
-      hooks.onThreadChange?.(thread.id, Boolean(pendingEdit));
+      hooks.onThreadChange?.(thread.id, pendingEdit?.draft);
       pendingEdit = null;
       shown.clear();
       shownThread = thread.id;
     }
+    editBar.hidden = !pendingEdit;
     const stick = !keepScroll || nearBottom();
     const running = hooks.isRunning();
     fillSelect();
@@ -477,13 +537,29 @@ function setupChat(hooks) {
           meta.textContent = message.meta;
           foot.append(meta);
         }
+        if (!running && isLast && message.versions?.length) foot.append(versionPicker(thread, message));
         if (message.content.trim()) foot.append(copyButton('Copy', () => message.content));
         if (!running && message.role === 'user') foot.append(action('Edit', () => editMessage(message.id)));
-        if (!running && isLast) {
+        if (!running && !pendingEdit && isLast) {
           const text = message.role === 'user' ? 'Retry' : message.status === 'complete' ? 'Regenerate' : 'Retry';
-          foot.append(action(text, () => regenerate()));
+          const retry = action(text, () => {
+            if ((message.usedTools || message.edit) && !retry.dataset.confirm) {
+              retry.dataset.confirm = 'yes';
+              retry.textContent = 'Run again with tools?';
+              hooks.setFeedback('idle', 'This may repeat actions from the previous run. Select again to confirm.');
+              setTimeout(() => {
+                delete retry.dataset.confirm;
+                retry.textContent = text;
+              }, 5000);
+              return;
+            }
+            regenerate();
+          });
+          retry.title = 'Run with the selected model. Keeps up to ' + replyLimit + ' replies.';
+          foot.append(retry);
         }
         if (foot.childElementCount) article.append(foot);
+        if (!isLast && message.versions?.length) article.append(olderReplies(message));
       }
       if (message.role === 'assistant' && message.edit && !isStreaming) article.append(renderGitHubEdit(message));
       if (approval && approval.messageId === message.id) article.append(renderApproval());
@@ -513,8 +589,10 @@ function setupChat(hooks) {
   }
 
   function cancelEdit() {
-    if (!pendingEdit) return false;
+    if (!pendingEdit || hooks.isRunning()) return false;
+    hooks.fillPrompt(pendingEdit.draft);
     pendingEdit = null;
+    hooks.setFeedback('idle', 'Edit canceled. The thread is unchanged.');
     renderThread(true);
     return true;
   }
@@ -587,37 +665,31 @@ function setupChat(hooks) {
       project.threads = project.threads.filter((thread) => thread.id !== gone.id);
       if (!project.threads.length) project.threads.push(emptyThread());
       project.currentThreadId = project.threads[0].id;
-      pendingEdit = null;
       hooks.persist();
       renderThread();
       hooks.setFeedback('idle', 'Deleted “' + gone.title + '”.');
     });
   }
 
-  /* Builds the request history: alternating turns, newest kept, trimmed to fit a small context window. */
+  // A canceled, failed or interrupted prompt must never become part of an unrelated request.
   function chatMessages(thread) {
-    const turns = [];
-    for (const message of thread.messages) {
-      if (message.role === 'assistant' && message.status !== 'complete') continue;
-      if (!message.content.trim()) continue;
-      const previous = turns[turns.length - 1];
-      if (previous && previous.role === message.role) {
-        previous.content = (previous.content + '\n\n' + message.content).slice(-8000);
-      } else {
-        turns.push({ role: message.role, content: message.content });
-      }
-    }
-    /* GitHub guidance is added where the reply is generated, once it is known whether the model can use tools. */
     const instructionsText = logging() ? currentProject().instructions.trim() : '';
-    let used = instructionsText.length;
-    const kept = [];
-    for (let i = turns.length - 1; i >= 0; i -= 1) {
-      if (kept.length && used + turns[i].content.length > historyBudget) break;
-      used += turns[i].content.length;
-      kept.unshift(turns[i]);
+    const current = thread.messages.at(-1);
+    const kept = [{ role: 'user', content: current.content }];
+    let remaining = historyBudget - instructionsText.length - current.content.length;
+    for (let i = thread.messages.length - 2; i > 0; i -= 1) {
+      const answer = thread.messages[i];
+      const question = thread.messages[i - 1];
+      if (answer.role !== 'assistant' || question.role !== 'user' || answer.status !== 'complete' || !answer.content.trim()) continue;
+      const content = answer.content.length > 8000
+        ? answer.content.slice(0, 3950) + '\n[… middle omitted …]\n' + answer.content.slice(-4000) : answer.content;
+      remaining -= question.content.length + content.length;
+      if (remaining < 0) break;
+      kept.unshift({ role: 'user', content: question.content }, { role: 'assistant', content });
+      i -= 1;
     }
-    while (kept.length > 1 && kept[0].role === 'assistant') kept.shift();
-    return (instructionsText ? [{ role: 'system', content: instructionsText }] : []).concat(kept);
+    if (instructionsText) kept.unshift({ role: 'system', content: instructionsText });
+    return kept;
   }
 
   function paragraph(text, className) {
@@ -794,7 +866,15 @@ function setupChat(hooks) {
     return parts.join(' · ');
   }
 
-  async function runAssistant(run, thread) {
+  function checkpoint() {
+    if (streaming && logging()) hooks.persist();
+  }
+  window.addEventListener('pagehide', checkpoint);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) checkpoint();
+  });
+
+  async function runAssistant(run, thread, previous = null) {
     const assistant = {
       id: newId(),
       role: 'assistant',
@@ -804,6 +884,12 @@ function setupChat(hooks) {
       meta: '',
       createdAt: new Date().toISOString()
     };
+    if (previous && (previous.status !== 'error' || previous.versions?.length)) {
+      const versions = replies(previous);
+      if (versions.length === replyLimit) versions.splice(previous.selected === 0 ? 1 : 0, 1);
+      assistant.versions = versions;
+      assistant.selected = versions.length;
+    }
     const request = chatMessages(thread);
     thread.messages.push(assistant);
     thread.messages = thread.messages.slice(-40);
@@ -811,8 +897,13 @@ function setupChat(hooks) {
     renderThread();
     const startedAt = performance.now();
     let firstAt = 0;
+    let savedAt = startedAt;
     const info = {
-      onTool: (label) => window.goliathDisplay?.push(label, 'running'),
+      onProgress: () => run.touch?.(),
+      onTool: (label) => {
+        assistant.usedTools = true;
+        window.goliathDisplay?.push(label, 'running');
+      },
       approve: (request) => askApproval(run, assistant, request),
       agent: run.agent || null,
       onStep: (progress) => hooks.onAgentStep?.(run, progress),
@@ -823,6 +914,10 @@ function setupChat(hooks) {
         if (!firstAt) firstAt = performance.now();
         hooks.onReplyText?.(partial, partial.length - assistant.content.length);
         assistant.content = partial;
+        if (logging() && performance.now() - savedAt >= 2500) {
+          savedAt = performance.now();
+          checkpoint();
+        }
         run.touch?.();
         queuePaint();
       }, info);
@@ -836,7 +931,14 @@ function setupChat(hooks) {
       return { result: 'complete', text: prepared.text, meta: assistant.meta };
     } catch (error) {
       const timedOut = error?.name === 'TimeoutError' || run.controller.signal.reason?.name === 'TimeoutError';
+      const reason = timedOut ? 'The model stopped responding, so the request was ended.' : (error?.message || 'The model request failed.');
+      if (previous && previous.status !== 'error' && !assistant.usedTools) {
+        thread.messages[thread.messages.length - 1] = previous;
+        if (run.controller.signal.aborted && !timedOut) return { result: 'stopped', restored: true };
+        return { result: 'error', text: reason + ' Your previous reply is still here.' };
+      }
       if (run.controller.signal.aborted && !timedOut) {
+        if (!assistant.content.trim() && assistant.usedTools) assistant.content = 'Stopped during tool use. Check the results before retrying.';
         if (!assistant.content.trim()) {
           thread.messages = thread.messages.filter((message) => message.id !== assistant.id);
         } else {
@@ -844,7 +946,6 @@ function setupChat(hooks) {
         }
         return { result: 'stopped', text: assistant.content };
       }
-      const reason = timedOut ? 'The model stopped responding, so the request was ended.' : (error?.message || 'The model request failed.');
       if (assistant.content.trim()) {
         assistant.status = 'stopped';
       } else {
@@ -863,6 +964,7 @@ function setupChat(hooks) {
     if (pendingEdit && pendingEdit.threadId === thread.id) {
       const index = thread.messages.findIndex((message) => message.id === pendingEdit.messageId);
       if (index >= 0) thread.messages = thread.messages.slice(0, index);
+      if (pendingEdit.draft) hooks.fillPrompt(pendingEdit.draft);
     }
     pendingEdit = null;
     thread = currentThread();
@@ -884,10 +986,10 @@ function setupChat(hooks) {
     const thread = currentThread();
     const message = thread.messages.find((entry) => entry.id === id);
     if (!message || message.role !== 'user' || hooks.isRunning()) return;
-    pendingEdit = { threadId: thread.id, messageId: id };
+    pendingEdit = { threadId: thread.id, messageId: id, draft: pendingEdit?.draft ?? hooks.getDraft() };
     hooks.fillPrompt(message.content);
     renderThread(true);
-    hooks.setFeedback('idle', 'Editing an earlier prompt. Run replaces it and the turns after it. Press Esc to cancel.');
+    hooks.setFeedback('idle', '');
   }
 
   async function regenerate() {
@@ -907,7 +1009,7 @@ function setupChat(hooks) {
     if (!run) return;
     pendingEdit = null;
     if (last.role === 'assistant') thread.messages.pop();
-    const outcome = await runAssistant(run, thread);
+    const outcome = await runAssistant(run, thread, last.role === 'assistant' ? last : null);
     hooks.finish(run, outcome);
   }
 

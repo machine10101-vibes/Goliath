@@ -102,6 +102,17 @@ if (JSON.stringify(last.edit.files) !== JSON.stringify(kept.edit.files)) throw n
 kept.edit.files[0].edits.push({ find: 'unsafe' });
 context.writeRecords(again);
 if (context.readRecords().projects[0].threads[0].messages.at(-1).edit) throw new Error('An invalid sequence must not be partially restored.');
+kept.status = 'partial';
+kept.usedTools = true;
+kept.versions = Array.from({ length: 10 }, (_, id) => ({
+  role: 'assistant', content: 'Version ' + id, status: 'complete', versions: [{ role: 'assistant', content: 'nested' }]
+}));
+kept.selected = 99;
+context.writeRecords(again);
+const recovered = context.readRecords().projects[0].threads[0].messages.at(-1);
+if (recovered.status !== 'stopped' || !recovered.usedTools || recovered.content !== kept.content) throw new Error('An interrupted reply should be recoverable.');
+if (recovered.selected !== 4 || recovered.versions.length !== 4 || recovered.versions[0].content !== 'Version 6'
+  || recovered.versions[0].versions) throw new Error('Keep the latest alternatives without nesting version histories.');
 context.localStorage.setItem = () => { throw new Error('Quota exceeded'); };
 if (context.writeRecords(again) !== false) throw new Error('A failed save must be observable by the dashboard.');
 console.log('Records checks passed.');

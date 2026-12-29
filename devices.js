@@ -61,7 +61,7 @@ function setupDevices(hub) {
       const choices = ids.map((id) => modelChoice(hit, id));
       hub.setChoices(choices, ids.length === 1
         ? 'Found ' + ids[0] + ' on that phone.'
-        : 'Select the loaded model and choose Use model.');
+        : 'Choose the phone model in Select model.');
       if (choices.length === 1) hub.connect(choices[0]);
     } catch (error) {
       if (pending === request) hub.setChoices([], error.message, true);

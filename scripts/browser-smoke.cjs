@@ -11,12 +11,16 @@ async function check(browser, width, height) {
   const errors = [];
   const requests = [];
   let hold = false;
+  let releaseScan;
+  const scanGate = new Promise((resolve) => { releaseScan = resolve; });
+  let releaseReply;
+  const replyGate = new Promise((resolve) => { releaseReply = resolve; });
   page.setDefaultTimeout(4000);
   page.on('pageerror', (error) => { errors.push(error.message); console.error(error); });
   await page.route(/^https?:/, async (route) => {
     const url = new URL(route.request().url());
     if (url.port === '11434' && url.pathname === '/api/tags') {
-      if (hold) await new Promise((resolve) => setTimeout(resolve, 350));
+      if (hold) await scanGate;
       return route.fulfill({ json: { models: [{ name: 'test-llm:7b' }] } });
     }
     if (url.port === '11434' && url.pathname === '/api/show') {
@@ -26,7 +30,7 @@ async function check(browser, width, height) {
       const data = route.request().postDataJSON();
       requests.push(data);
       const prompt = data.messages.at(-1).content;
-      if (prompt === 'wait') await new Promise((resolve) => setTimeout(resolve, 450));
+      if (prompt === 'wait') await replyGate;
       const answer = prompt === 'long' ? 'A long message.\n\n'.repeat(140) : '## Result\n\nThe fixture responded.\n\n- One\n- Two\n\n```js\nreturn true;\n```';
       return route.fulfill({
         contentType: 'application/x-ndjson',
@@ -81,7 +85,8 @@ async function check(browser, width, height) {
   await fill('#prompt', 'no stale prompt');
   await click('#run');
   await click('#stop');
-  await page.waitForTimeout(420);
+  releaseScan();
+  await page.waitForSelector('#run');
   assert.equal(await text('#command-target'), 'Select model');
   assert.equal(requests.length, 0);
   hold = false;
@@ -126,6 +131,7 @@ async function check(browser, width, height) {
   await esc();
   assert(await page.isVisible('#stop'), 'Closing a dialog should not stop a generation.');
   await click('#stop');
+  releaseReply();
   await page.waitForSelector('#feedback[data-state=stopped]');
   await page.reload();
   assert.equal(await text('#project-chip-name'), 'Alpha');
@@ -211,9 +217,154 @@ async function checkApprovals(browser) {
   console.log('Scoped approvals and missing model checks passed.');
 }
 
+// Exercise provider selection, retries and persistence together with a controllable endpoint.
+async function checkRecovery(browser) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
+  const errors = [];
+  page.on('pageerror', (error) => { errors.push(error.message); console.error(error); });
+  page.setDefaultTimeout(5500);
+  const sent = [];
+  let delayRefresh = false;
+  let interrupted = false;
+  await page.route(/^https?:/, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.hostname !== 'api.openai.com') return route.abort();
+    if (url.pathname.endsWith('/models')) {
+      if (delayRefresh) await new Promise((resolve) => setTimeout(resolve, 500));
+      return route.fulfill({ json: { data: Array.from({ length: 50 }, (_, i) => ({ id: 'gpt-test-' + i })) } });
+    }
+    const body = request.postDataJSON();
+    sent.push({ ...body, key: request.headers().authorization });
+    if (interrupted) {
+      const chunk = { choices: [{ delta: { content: 'Only half a reply' } }] };
+      return route.fulfill({ contentType: 'text/event-stream', body: 'data: ' + JSON.stringify(chunk) + '\n' });
+    }
+    return route.fulfill({ json: { choices: [{ message: { content: 'Answer ' + sent.length }, finish_reason: 'stop' }] } });
+  });
+  const click = (selector) => page.locator(selector).click();
+  const draft = () => page.inputValue('#prompt');
+  const snapshot = async (name) => {
+    if (process.env.GOLIATH_SHOTS) await page.screenshot({ path: process.env.GOLIATH_SHOTS + '/' + name + '390.png' });
+  };
+  async function connect(key) {
+    await click('#command-manage');
+    await click('#add-cloud-key');
+    await page.selectOption('#cloud-provider', 'openai');
+    await page.fill('#cloud-key', key);
+    await click('#cloud-form button');
+    await page.waitForFunction(() => document.getElementById('cloud-key').value === '');
+    await click('#choose-cloud');
+  }
+  async function send(text) {
+    await page.fill('#prompt', text);
+    await click('#run');
+    await page.waitForSelector('#run');
+  }
+  const regenerate = async () => {
+    await page.locator('.turn:last-child').getByText('Regenerate', { exact: true }).click();
+    await page.waitForSelector('#run');
+  };
+  await page.goto(pathToFileURL('index.html').href);
+  await page.fill('#prompt', 'Check for regressions.');
+  await click('#open-prompts');
+  await click('#prompt-from-draft');
+  await page.fill('#prompt-name', 'Review');
+  await click('#prompt-save');
+  await snapshot('templates');
+  await click('#saved-prompts [data-close]');
+  await page.reload();
+  await page.fill('#prompt', 'File A');
+  await click('#open-prompts');
+  await page.fill('#prompt-search', 'regressions');
+  await click('#prompt-results button:first-child');
+  assert.equal(await draft(), 'Check for regressions.\n\nFile A');
+  await connect('fixture-one');
+  await snapshot('models');
+  await page.fill('#model-search', 'openai 48');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.textContent('#command-target'), 'gpt-test-48');
+  assert.equal(sent.length, 0);
+  await click('#run');
+  await page.waitForSelector('#run');
+  assert.equal(sent[0].key, 'Bearer fixture-one');
+  await click('#save-chat');
+  await page.keyboard.press('Escape');
+  await connect('fixture-two');
+  await page.keyboard.press('Escape');
+  await regenerate();
+  assert.equal(sent[1].key, 'Bearer fixture-two');
+  assert.equal(sent[1].model, 'gpt-test-48');
+  await snapshot('versions');
+  await click('[aria-label="Previous reply"]');
+  await page.reload();
+  assert.match(await page.textContent('.turn:last-child'), /Answer 1/);
+  await click('[aria-label="Next reply"]');
+  assert.match(await page.textContent('.turn:last-child'), /Answer 2/);
+  interrupted = true;
+  await regenerate();
+  assert.match(await page.textContent('.turn:last-child'), /Answer 2/);
+  await send('Do not repeat');
+  assert.equal(await page.getAttribute('.turn:last-child', 'data-status'), 'stopped');
+  interrupted = false;
+  await send('Different question');
+  assert.deepEqual(sent.at(-1).messages.map((entry) => entry.content), ['Check for regressions.\n\nFile A', 'Answer 2', 'Different question']);
+  await page.fill('#prompt', 'Draft A');
+  await page.locator('.turn[data-role=user]').first().getByText('Edit', { exact: true }).click();
+  await snapshot('editing');
+  await click('#cancel-edit');
+  assert.equal(await draft(), 'Draft A');
+  await page.keyboard.press('Control+k');
+  await page.fill('#command-search', 'Review');
+  await page.keyboard.press('Enter');
+  assert.equal(await draft(), 'Check for regressions.\n\nDraft A');
+  await click('#open-prompts');
+  await click('#prompt-results button:last-child');
+  await click('#prompt-delete');
+  await click('#prompt-delete');
+  assert.equal(await page.locator('#prompt-results button').count(), 0);
+  await page.keyboard.press('Escape');
+  // Leave the response open, then reload as a phone or browser closing the page might do.
+  const sentBeforeReload = sent.length;
+  await page.evaluate(() => {
+    const original = window.fetch;
+    window.fetch = (url, options) => {
+      if (!String(url).endsWith('/chat/completions')) return original(url, options);
+      const chunk = { choices: [{ delta: { content: 'In progress when closed' } }] };
+      return Promise.resolve(new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(chunk) + '\n'));
+        }
+      }), { headers: { 'Content-Type': 'text/event-stream' } }));
+    };
+  });
+  await page.fill('#prompt', 'Interrupted task');
+  await click('#run');
+  await page.locator('[data-streaming]').getByText('In progress when closed').waitFor();
+  await page.reload();
+  assert.match(await page.textContent('.turn:last-child[data-status=stopped]'), /In progress when closed/);
+  assert.equal(sent.length, sentBeforeReload);
+  await page.locator('.turn:last-child').getByText('Retry', { exact: true }).click();
+  await page.waitForSelector('#run');
+  assert.equal(sent.at(-1).messages.at(-1).content, 'Interrupted task');
+  assert.equal(sent.length, sentBeforeReload + 1);
+  await click('#command-manage');
+  await click('#add-cloud-key');
+  delayRefresh = true;
+  await click('#cloud-list button:first-child');
+  await click('#cloud-list [data-role="remove"]');
+  await page.waitForTimeout(600);
+  assert.equal(await page.textContent('#command-target'), 'Select model');
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('goliath.cloud')).keys), {});
+  assert.deepEqual(errors, []);
+  await page.close();
+  console.log('Saved prompts, cloud picker, key rotation, removal, reply versions and recovery checks passed.');
+}
+
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
   try {
+    await checkRecovery(browser);
     await checkApprovals(browser);
     for (const [w, h] of [[1440, 900], [390, 844], [320, 568], [768, 640]]) await check(browser, w, h);
   } finally {

@@ -190,4 +190,21 @@ const request = replyContext.chatRequestBody(goliathModel, [{ role: 'user', cont
 assert(request.chat_template_kwargs.enable_thinking === false, 'On-device requests should turn thinking off.');
 assert(request.temperature === 0.7 && request.presence_penalty === 1.5, 'On-device requests should use Qwen’s non-thinking sampler.');
 
+const jsonReply = JSON.stringify({ choices: [{ message: { content: '<think>hidden</think>Result' }, finish_reason: 'stop' }],
+  usage: { prompt_tokens: 7, completion_tokens: 3 } }, null, 2);
+replyContext.fetch = async () => streamOf(['  ', jsonReply.slice(0, 36), jsonReply.slice(36)]);
+const stats = {};
+const visible = [];
+const plain = await replyContext.generateLocalReply(goliathModel, [{ role: 'user', content: 'check' }], { aborted: false },
+  (value) => visible.push(value), stats);
+assert(plain === 'Result' && visible.join('') === 'Result' && stats.usage.completionTokens === 3, 'Handle JSON split across network chunks, including hidden reasoning and usage.');
+
+const interrupted = [];
+replyContext.fetch = async () => streamOf(['data: {"choices":[{"delta":{"content":"Partial"}}]}']);
+let stopped;
+try {
+  await replyContext.generateLocalReply(goliathModel, [{ role: 'user', content: 'check' }], { aborted: false },
+    (value) => interrupted.push(value));
+} catch (error) { stopped = error; }
+assert(interrupted.join('') === 'Partial' && stopped?.message.includes('before the reply finished'), 'Keep partial text but never report success on premature EOF.');
 console.log('Reply stream checks passed.');

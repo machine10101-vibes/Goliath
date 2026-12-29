@@ -2,6 +2,7 @@ const recordsKey = 'goliath.records.v1';
 const activityLimit = 40;
 const threadLimit = 20;
 const messageLimit = 40;
+const replyLimit = 5;
 const resultValues = new Set(['queued', 'complete', 'stopped', 'error']);
 const messageStatuses = new Set(['complete', 'partial', 'error', 'stopped']);
 
@@ -93,7 +94,7 @@ function readGitHubEdit(edit) {
   return kept;
 }
 
-function readMessages(list) {
+function readMessages(list, nested = false) {
   const messages = [];
   if (!Array.isArray(list)) return messages;
   for (const item of list.slice(-messageLimit)) {
@@ -108,6 +109,16 @@ function readMessages(list) {
       meta: readString(item.meta, 80),
       createdAt: Number.isNaN(time.valueOf()) ? new Date().toISOString() : time.toISOString()
     };
+    if (message.role === 'assistant') {
+      // A persisted stream can only be reopened as an interrupted reply.
+      if (message.status === 'partial') message.status = 'stopped';
+      if (item.usedTools === true) message.usedTools = true;
+      if (!nested && Array.isArray(item.versions)) {
+        message.versions = readMessages(item.versions.slice(1 - replyLimit), true).filter((v) => v.role === 'assistant');
+        message.selected = Number.isInteger(item.selected) && item.selected >= 0 && item.selected <= message.versions.length
+          ? item.selected : message.versions.length;
+      }
+    }
     const edit = readGitHubEdit(item.edit);
     if (edit) message.edit = edit;
     messages.push(message);
