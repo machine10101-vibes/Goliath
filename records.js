@@ -49,9 +49,24 @@ function readGitHubEdit(edit) {
   if (!edit || typeof edit !== 'object' || typeof edit.message !== 'string' || !Array.isArray(edit.files)) return null;
   const files = [];
   for (const file of edit.files.slice(0, 6)) {
-    if (!file || typeof file.path !== 'string' || typeof file.content !== 'string') continue;
-    if (!file.path || file.path.length > 240 || file.path.split('/').includes('..') || !file.content.trim() || file.content.length > 30000) continue;
-    files.push({ path: file.path.slice(0, 240), content: file.content });
+    if (!file || typeof file.path !== 'string' || !file.path || file.path.length > 240) continue;
+    const path = file.path.replace(/\\/g, '/');
+    if (path.split('/').some((part) => !part || part === '..' || part === '.' || /[\u0000-\u001f:]/.test(part))) continue;
+    // Match the proposal limits in splitGitHubEdit. Never restore part of an edit sequence.
+    if (Array.isArray(file.edits)) {
+      if (!file.edits.length || file.edits.length > 60) return null;
+      const edits = [];
+      let length = 0;
+      for (const change of file.edits) {
+        if (!change || typeof change.find !== 'string' || !change.find || typeof change.replace !== 'string') return null;
+        length += change.find.length + change.replace.length;
+        if (length > 200000 || (change.find + change.replace).includes('\0')) return null;
+        edits.push({ find: change.find, replace: change.replace });
+      }
+      files.push({ path, edits });
+    } else if (typeof file.content === 'string' && file.content.trim() && file.content.length <= 200000 && !file.content.includes('\0')) {
+      files.push({ path, content: file.content });
+    }
   }
   if (!files.length) return null;
   const github = (url) => typeof url === 'string' && /^https:\/\/github\.com\//.test(url) ? url.slice(0, 300) : '';
@@ -81,13 +96,13 @@ function readGitHubEdit(edit) {
 function readMessages(list) {
   const messages = [];
   if (!Array.isArray(list)) return messages;
-  for (const item of list.slice(0, messageLimit)) {
+  for (const item of list.slice(-messageLimit)) {
     if (!item || (item.role !== 'user' && item.role !== 'assistant') || typeof item.content !== 'string') continue;
     const time = new Date(item.createdAt);
     const message = {
       id: readString(item.id, 80) || newId(),
       role: item.role,
-      content: item.content.slice(0, 8000),
+      content: item.content,
       status: messageStatuses.has(item.status) ? item.status : 'complete',
       model: readString(item.model, 120) || null,
       meta: readString(item.meta, 80),
@@ -209,7 +224,8 @@ function writeRecords(session) {
       currentProjectId: session.currentProjectId,
       projects
     }));
+    return true;
   } catch {
-    /* Storage can be blocked; the session still works in memory. */
+    return false;
   }
 }

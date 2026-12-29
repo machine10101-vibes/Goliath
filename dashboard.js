@@ -85,36 +85,69 @@ const session = {
 };
 
 function persist() {
-  writeRecords({
+  const ok = writeRecords({
     mode: session.mode,
     activity,
     completed,
     projects: session.projects,
     currentProjectId: session.currentProjectId
   });
+  byId('storage-warning').hidden = ok;
+  return ok;
 }
 
-const setupPanel = byId('model-setup-panel');
 const setupChip = byId('command-manage');
-
-function setModelSetup(open) {
-  if (!setupPanel) return;
-  setupPanel.hidden = !open;
-  setupChip?.setAttribute('aria-expanded', String(open));
-  if (open) byId('console-body')?.scrollTo({ top: 0 });
+const settingsDialog = byId('settings');
+const settingsSections = [
+  ['model-setup-panel', 'Select model'], ['settings-models', 'Local models'],
+  ['settings-desktop', 'Desktop models'], ['settings-cloud', 'Cloud models'],
+  ['settings-agents', 'Agents'], ['settings-voice', 'Voice'],
+  ['settings-connections', 'Connections'], ['settings-mcp', 'MCP servers'], ['settings-apps', 'Apps']
+];
+const settingsPicker = byId('settings-select');
+for (const [id, label] of settingsSections) {
+  if (id === 'settings-models' && !goliathAppShell && !window.GoliathNative) continue;
+  const button = document.createElement('button');
+  button.dataset.page = id;
+  button.textContent = label;
+  byId('settings-nav').append(button);
+  settingsPicker.append(new Option(label, id));
 }
+function showPage(id) {
+  for (const [key] of settingsSections) {
+    const pane = byId(key);
+    pane.hidden = key !== id;
+    if (key === id && pane.tagName === 'DETAILS') pane.open = true;
+  }
+  for (const item of byId('settings-nav').children) {
+    item.setAttribute('aria-current', String(id === item.dataset.page));
+  }
+  settingsPicker.value = id;
+  settingsDialog.querySelector('.settings-body').scrollTop = 0;
+  setupChip.setAttribute('aria-expanded', String(id === 'model-setup-panel'));
+  settingsDialog.dispatchEvent(new Event('sectionchange'));
+}
+function openSettings(page = 'model-setup-panel') {
+  showPage(page);
+  if (!settingsDialog.open) settingsDialog.showModal();
+  renderModelCatalog();
+}
+settingsPicker.addEventListener('change', () => showPage(settingsPicker.value));
+settingsDialog.addEventListener('click', (event) => {
+  const link = event.target.closest('[data-page]');
+  if (link) showPage(link.dataset.page);
+});
+settingsDialog.addEventListener('close', () => {
+  setupChip.setAttribute('aria-expanded', 'false');
+  updateTarget();
+});
 
 function openModelSetup() {
-  setModelSetup(true);
+  openSettings('model-setup-panel');
 }
 
 function openModelSettings() {
-  setModelSetup(false);
-  const dialog = byId('settings');
-  if (!dialog) return;
-  if (!dialog.open) dialog.showModal();
-  byId('settings-models')?.scrollIntoView({ block: 'start' });
-  renderModelCatalog();
+  openSettings(goliathAppShell || window.GoliathNative ? 'settings-models' : 'model-setup-panel');
 }
 
 const MODEL_CATALOG = [
@@ -287,18 +320,18 @@ function paintModelProgress(status) {
   }
 }
 
-setupChip?.addEventListener('click', () => setModelSetup(setupPanel.hidden));
-byId('model-setup-close')?.addEventListener('click', () => {
-  setModelSetup(false);
-  setupChip?.focus();
-});
+setupChip.addEventListener('click', openModelSetup);
+// Custom server and phone searches share the model list. Show it as soon as the search begins.
+for (const id of ['model-form', 'device-form']) {
+  byId(id).addEventListener('submit', () => showPage('model-setup-panel'));
+}
 
 function record(title, result) {
+  window.goliathDisplay?.push(title, result || 'complete');
   if (session.mode === 'chat') return;
   activity.unshift({ title, result, time: new Date() });
   activity.length = Math.min(activity.length, 40);
   persist();
-  if (window.goliathDisplay) window.goliathDisplay.push(title, result || 'complete');
 }
 
 const form = byId('command-form');
@@ -311,6 +344,7 @@ let localModel = null;
 let activeRun = null;
 let connecting = false;
 let connectTicket = 0;
+let connectRequest;
 
 const feedbackMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
 function setFeedback(state, message) {
@@ -322,10 +356,27 @@ function setFeedback(state, message) {
   }
 }
 
-function idleHint(model) {
-  return model
-    ? 'Commands go to ' + modelLabel(model.id) + '. Enter sends, Shift+Enter adds a line.'
-    : 'Set up a model to begin. Commands go to that model.';
+function updateTarget() {
+  const agent = goliathAgents.active();
+  const pinned = goliathAgents.model(agent);
+  const model = agent?.model ? pinned : localModel;
+  const target = byId('command-target');
+  target.textContent = model ? modelLabel(model.id) : agent?.model ? 'Missing key' : 'Select model';
+  byId('agent-context').textContent = agent?.name || '';
+  const pin = byId('pinned-model');
+  pin.hidden = !agent?.model;
+  pin.textContent = agent?.model ? agent.name + ' uses ' + agent.model.split(':').slice(2).join(':') +
+    (pinned ? '. To switch models, edit the agent or choose No agent.' : '. Add the missing cloud key or edit the agent.') : '';
+  setupChip.title = pinned ? agent.name + ' uses ' + target.textContent + '. Change it in Agents.' : target.textContent;
+  setupChip.toggleAttribute('data-connected', Boolean(model));
+  if (model) {
+    const host = model.endpoint.base.replace(/^https?:\/\//, '').split('/')[0];
+    const link = model.endpoint.cloud ? model.source + ' · cloud'
+      : model.endpoint.addressSpace !== 'loopback' ? host
+      : (model.source || 'server') + (model.device ? ' on this phone' : ' on this device');
+    window.goliathDisplay?.setModel(target.textContent, link);
+  } else window.goliathDisplay?.setModel('', '');
+  promptInput.placeholder = agent ? 'Give ' + agent.name + ' a goal…' : 'Ask Goliath anything…';
 }
 
 function sizePrompt() {
@@ -343,6 +394,9 @@ function fillPrompt(text) {
 function showBusy() {
   const busy = Boolean(activeRun) || connecting;
   const transferFocus = document.activeElement === (busy ? runButton : stopButton);
+  for (const id of ['mode-project', 'chat-mode', 'chat-clear', 'new-thread', 'project-chip', 'save-chat', 'agent-pick', 'repo-pick']) {
+    byId(id).disabled = busy;
+  }
   runButton.hidden = busy;
   stopButton.hidden = !busy;
   if (transferFocus) (busy ? stopButton : runButton).focus({ preventScroll: true });
@@ -356,28 +410,18 @@ function setRunning(running) {
 }
 
 function setExecutionModel(model) {
-  const changed = (localModel && localModel.id) !== (model && model.id);
   localModel = model;
-  if (window.goliathDisplay) {
-    const host = model ? model.endpoint.base.replace(/^https?:\/\//, '').replace(/\/.*$/, '') : '';
-    const link = !model ? '' : model.endpoint.cloud ? model.source + ' · cloud'
-      : model.endpoint.addressSpace !== 'loopback' ? host
-      : (model.source || 'server') + (model.device ? ' on this phone' : ' on this device');
-    window.goliathDisplay.setModel(model ? modelLabel(model.id) : '', link);
-  }
-  byId('command-target').textContent = model ? modelLabel(model.id) : 'No model yet';
+  updateTarget();
   const settingsModel = byId('settings-model');
   if (settingsModel) settingsModel.textContent = model ? modelLabel(model.id) : 'not connected';
-  byId('command-manage-label').textContent = model ? 'Change' : 'Set up';
-  setupChip?.toggleAttribute('data-connected', Boolean(model));
-  if (model && changed) setModelSetup(false);
-  if (!model && goliathAppShell) openModelSettings();
-  promptInput.placeholder = 'Ask Goliath';
+  if (model && settingsDialog.open && settingsPicker.value === 'model-setup-panel') settingsDialog.close();
+  if (model) window.goliathDisplay?.push('Connected · ' + modelLabel(model.id), 'complete');
+
   chat.showCapabilities(model);
-  if (!model && activeRun?.model) {
+  if (!model && activeRun?.model && !activeRun.agent?.model) {
     activeRun.controller.abort();
   } else if (!activeRun && !connecting) {
-    setFeedback('idle', idleHint(model));
+    setFeedback('idle', model ? '' : 'Model disconnected.');
   }
 }
 
@@ -1039,9 +1083,10 @@ const speaker = (() => {
 
 let settleVoiceTurn = () => {};
 
-/* The model a command runs on: the active agent's pinned cloud model, or the one chosen under the command box. */
+/* The model a command runs on: the active agent's pinned cloud model, or the one chosen in the command box. */
 function runModel() {
-  return goliathAgents.model(goliathAgents.active()) || localModel;
+  const agent = goliathAgents.active();
+  return agent?.model ? goliathAgents.model(agent) : localModel;
 }
 
 function beginRun(command) {
@@ -1052,6 +1097,7 @@ function beginRun(command) {
     command,
     model,
     agent,
+    githubTarget: goliathAgents.allowsGitHub(agent) ? githubTarget() : null,
     label: (agent ? agent.name + ' · ' : '') + modelLabel(model.id),
     controller: new AbortController(),
     /* The limit is on silence, not on total length: a long reply on a phone can take minutes. */
@@ -1166,6 +1212,7 @@ function paintGitHub() {
   const pick = byId('repo-pick');
   const chip = byId('repo-chip');
   fillRepoSelect(pick, saved, { actions: true });
+  byId('repo-context').textContent = saved?.repo || '';
   if (chip) {
     const repo = saved?.repos.find((item) => item.full_name === saved.repo);
     chip.toggleAttribute('data-active', Boolean(repo));
@@ -1176,8 +1223,7 @@ function paintGitHub() {
 }
 
 function openGitHubSettings() {
-  byId('settings')?.showModal();
-  byId('settings-connections')?.setAttribute('open', '');
+  openSettings('settings-connections');
   const section = byId('github-connection');
   section?.setAttribute('open', '');
   section?.scrollIntoView({ block: 'nearest' });
@@ -1334,7 +1380,7 @@ byId('github-connect-form')?.addEventListener('submit', async (event) => {
     const count = account.repos.length;
     const total = saved.repos.length;
     githubStatus((replaced ? 'Updated the token for ' : 'Connected ') + account.login + '. It can change ' + count + (count === 1 ? ' repository' : ' repositories')
-      + (saved.accounts.length > 1 ? ' (' + total + ' across your accounts)' : '') + '. Pick one from the repository chip under the command box.'
+      + (saved.accounts.length > 1 ? ' (' + total + ' across your accounts)' : '') + '. Pick one from the repository chip in the command box.'
       + (missing.length ? ' This classic token lacks the ' + missing.join(' and ') + ' scope, so some changes will be refused.' : ''), missing.length > 0);
   } catch (error) {
     githubStatus(error.message, true);
@@ -1358,15 +1404,27 @@ byId('github-ask')?.addEventListener('change', (event) => {
     : 'Goliath now commits, opens pull requests and merges without asking. Turn this back on to review each change.');
 });
 
+// Drafts stay in memory and follow their own thread, even across a project switch.
+let draftId;
+const drafts = new Map();
+function switchDraft(next, editing) {
+  if (draftId && draftId !== next) {
+    if (promptInput.value && !editing) drafts.set(draftId, promptInput.value);
+    else drafts.delete(draftId);
+    promptInput.value = drafts.get(next) || '';
+    sizePrompt();
+  }
+  draftId = next;
+}
 const chat = setupChat({
   session,
   persist,
   setFeedback,
-  isRunning: () => Boolean(activeRun),
+  isRunning: () => Boolean(activeRun) || connecting,
+  onThreadChange: switchDraft,
   getModel: runModel,
   fillPrompt,
   beginRun,
-  githubTarget,
   commitGitHub,
   onReplyText(text, added) {
     if (added > 0) window.goliathDisplay?.pulse(Math.min(0.45, 0.14 + added * 0.03));
@@ -1394,105 +1452,151 @@ const chat = setupChat({
   }
 });
 
-const modeChat = byId('mode-chat');
-const modeProject = byId('mode-project');
-const projectBar = byId('project-bar');
+const projectsDialog = byId('projects');
 const projectName = byId('project-name');
-const projectSelect = byId('project-id');
-
+const searchProjects = byId('project-search');
 function currentProject() {
   return session.projects.find((project) => project.id === session.currentProjectId) || session.projects[0];
 }
 
-function paintProjectChip() {
-  const chip = byId('project-chip');
-  const label = byId('project-chip-name');
-  const projectMode = session.mode === 'project';
-  if (chip) chip.hidden = !projectMode;
-  if (label && projectMode) label.textContent = currentProject().name || 'Untitled';
-}
-
 function paintMode() {
   const projectMode = session.mode === 'project';
-  modeChat?.setAttribute('aria-selected', String(!projectMode));
-  modeProject?.setAttribute('aria-selected', String(projectMode));
-  modeProject?.setAttribute('aria-pressed', String(projectMode));
-  /* Chat is the default, so its tab only shows when there is a project to leave. */
-  if (modeChat) modeChat.hidden = !projectMode;
-  paintProjectChip();
-  if (projectBar) projectBar.hidden = !projectMode;
-  if (projectMode && projectSelect && projectName) {
-    projectSelect.replaceChildren(...session.projects.map((project) => new Option(project.name, project.id)));
-    projectSelect.value = currentProject().id;
-    if (document.activeElement !== projectName) {
-      projectName.value = currentProject().name === 'Untitled' ? '' : currentProject().name;
+  byId('mode-project').setAttribute('aria-pressed', String(projectMode));
+  byId('mode-chat').hidden = !projectMode;
+  byId('project-chip').hidden = !projectMode;
+  byId('project-chip-name').textContent = currentProject().name;
+  byId('chat-mode').querySelector('span').textContent = projectMode ? 'Project · ' + currentProject().name : 'Temporary chat';
+  projectName.value = currentProject().name === 'Untitled' ? '' : currentProject().name;
+  chat.refresh();
+  setFeedback('idle', '');
+}
+
+function choice(label, detail, handler) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  const name = document.createElement('span');
+  name.textContent = label;
+  const note = document.createElement('small');
+  note.textContent = detail;
+  button.append(name, note);
+  button.addEventListener('click', handler);
+  return button;
+}
+function unusedProject(project) {
+  return !drafts.has(project.currentThreadId) && !(draftId === project.currentThreadId && promptInput.value) && project.name === 'Untitled' && !project.instructions && project.threads.length === 1 && !project.threads[0].messages.length;
+}
+function listProjects() {
+  const list = byId('project-results');
+  const query = searchProjects.value.trim().toLowerCase();
+  list.replaceChildren();
+  for (const project of session.projects) {
+    if (unusedProject(project) && session.mode === 'chat') continue;
+    const threads = query ? project.threads.filter((thread) =>
+      [project.name, thread.title].some((value) => value.toLowerCase().includes(query)) ||
+      thread.messages.some((message) => message.content.toLowerCase().includes(query))
+    ) : [project.threads.find((thread) => thread.id === project.currentThreadId) || project.threads[0]];
+    for (const thread of threads) {
+      const button = choice(project.name, thread.title, () => {
+        if (activeRun || connecting) return;
+        session.currentProjectId = project.id;
+        project.currentThreadId = thread.id;
+        session.mode = 'project';
+        persist();
+        paintMode();
+        projectsDialog.close();
+      });
+      if (session.mode === 'project' && project.id === session.currentProjectId && thread.id === project.currentThreadId) button.setAttribute('aria-current', 'true');
+      list.append(button);
     }
   }
-  chat.refresh();
+  if (!list.childElementCount) list.textContent = query ? 'No matching conversations.' : 'No saved projects yet.';
 }
-
-function leaveProject() {
-  if (activeRun || session.mode === 'chat') return;
-  session.mode = 'chat';
-  persist();
-  paintMode();
-  setFeedback('idle', localModel ? idleHint(localModel) : 'Chat answers what you say and is not saved.');
+function openProjects() {
+  if (activeRun || connecting) return;
+  searchProjects.value = '';
+  byId('project-status').textContent = '';
+  byId('project-save').hidden = session.mode !== 'chat' || !session.chatThread.messages.length;
+  listProjects();
+  if (!projectsDialog.open) showSheet(projectsDialog);
+  projectsDialog.querySelector('.sheet-body').scrollTop = 0;
 }
-
-modeChat?.addEventListener('click', leaveProject);
-byId('project-chip-close')?.addEventListener('click', leaveProject);
-
-modeProject?.addEventListener('click', () => {
-  if (activeRun || session.mode === 'project') return;
-  session.mode = 'project';
-  persist();
-  paintMode();
-  setFeedback('idle', 'This project saves its conversations on this device.');
-  if (currentProject().name === 'Untitled') projectName?.focus();
-});
-
-projectName?.addEventListener('input', () => {
-  if (session.mode !== 'project') return;
-  const name = projectName.value.trim().slice(0, 80);
-  currentProject().name = name || 'Untitled';
-  paintProjectChip();
-  const option = [...projectSelect.options].find((item) => item.value === currentProject().id);
-  if (option) option.textContent = currentProject().name;
-  persist();
-});
-
-projectSelect?.addEventListener('change', () => {
-  if (activeRun) {
-    projectSelect.value = session.currentProjectId;
+function createProject(saveChat) {
+  if (activeRun || connecting) return;
+  const blank = session.projects.find((project) => unusedProject(project) && (session.mode !== 'project' || project !== currentProject()));
+  if (session.projects.length >= threadLimit && !blank) {
+    openProjects();
+    byId('project-status').textContent = 'Project limit reached. Remove an old project or start a thread in an existing one.';
     return;
   }
-  session.currentProjectId = projectSelect.value;
-  persist();
-  paintMode();
-});
-
-byId('project-new')?.addEventListener('click', () => {
-  if (activeRun) return;
-  const project = emptyProject('Untitled');
-  session.projects.unshift(project);
-  session.projects.length = Math.min(session.projects.length, 20);
+  const project = blank || emptyProject('Untitled');
+  if (saveChat) {
+    // Move the current thread, preserving tool proposals, drafts and message identities.
+    project.name = session.chatThread.title;
+    project.threads = [session.chatThread];
+    project.currentThreadId = session.chatThread.id;
+    session.chatThread = emptyThread();
+  }
+  if (!blank) session.projects.unshift(project);
   session.currentProjectId = project.id;
   session.mode = 'project';
   persist();
   paintMode();
-  projectName?.focus();
-  setFeedback('idle', 'Name this project. Its conversations stay on this device.');
-});
+  openProjects();
+  projectName.focus();
+  projectName.select();
+}
 
-byId('chat-clear')?.addEventListener('click', () => {
-  if (chat.newThread()) setFeedback('idle', 'Cleared this chat. Nothing was saved.');
+byId('mode-chat').addEventListener('click', () => {
+  if (activeRun || connecting) return;
+  session.mode = 'chat';
+  persist();
+  paintMode();
+  projectsDialog.close();
 });
-
+for (const id of ['mode-project', 'project-chip', 'chat-mode']) byId(id).addEventListener('click', openProjects);
+byId('project-new').addEventListener('click', () => createProject(false));
+byId('project-save').addEventListener('click', () => createProject(true));
+byId('save-chat').addEventListener('click', () => createProject(true));
+byId('project-delete').addEventListener('click', () => {
+  if (session.mode !== 'project' || activeRun || connecting) return;
+  const current = currentProject();
+  if (!window.confirm('Delete “' + current.name + '” and all its threads from this device? This cannot be undone.')) return;
+  session.projects = session.projects.filter((item) => item !== current);
+  if (!session.projects.length) session.projects.push(emptyProject('Untitled'));
+  session.currentProjectId = session.projects[0].id;
+  session.mode = 'chat';
+  persist();
+  paintMode();
+  for (const thread of current.threads) drafts.delete(thread.id);
+  openProjects();
+});
+byId('new-thread').addEventListener('click', () => chat.newThread());
+searchProjects.addEventListener('input', listProjects);
+projectName.addEventListener('input', () => {
+  if (session.mode !== 'project') return;
+  currentProject().name = projectName.value.trim() || 'Untitled';
+  byId('project-chip-name').textContent = currentProject().name;
+  byId('chat-mode').querySelector('span').textContent = 'Project · ' + currentProject().name;
+  listProjects();
+  persist();
+});
+projectName.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && !event.isComposing) projectsDialog.close();
+});
+for (const id of ['thread-new', 'thread-delete', 'thread-branch', 'thread-id']) {
+  byId(id).addEventListener(id === 'thread-id' ? 'change' : 'click', listProjects);
+}
+byId('chat-clear').addEventListener('click', () => {
+  if (!window.confirm('Clear this temporary conversation? Save it as a project first if you want to keep it.')) return;
+  if (chat.newThread()) setFeedback('idle', '');
+});
 paintMode();
+updateTarget();
 
 function stopEverything() {
   connectTicket += 1;
   if (connecting) {
+    connectRequest?.abort();
     connecting = false;
     showBusy();
     setFeedback('stopped', 'Canceled.');
@@ -1520,8 +1624,16 @@ form.addEventListener('submit', async (event) => {
     else settleVoiceTurn();
     return;
   }
+  if (!runModel() && goliathAgents.active()?.model) {
+    updateTarget();
+    openModelSetup();
+    setFeedback('error', 'The agent’s model needs its cloud key. Your command is still here.');
+    settleVoiceTurn();
+    return;
+  }
   if (!runModel()) {
     const ticket = ++connectTicket;
+    connectRequest = new AbortController();
     connecting = true;
     showBusy();
     setFeedback('running', 'Connecting to the model on this device…');
@@ -1537,9 +1649,15 @@ form.addEventListener('submit', async (event) => {
     }
     connecting = false;
     showBusy();
+    if (command !== promptInput.value.trim()) {
+      setFeedback('idle', 'Command changed while connecting. Send when ready.');
+      settleVoiceTurn();
+      return;
+    }
     if (!localModel) {
       openModelSetup();
-      const message = failure || 'No model is connected yet. Set one up above, then run the command again.';
+      const message = failure || 'Choose a model, then send your command again.';
+      byId('model-status').textContent = message;
       setFeedback('error', message);
       if (speaker.conversation()) speaker.complete(message);
       else settleVoiceTurn();
@@ -1571,6 +1689,7 @@ function finishRun(run, outcome) {
   activeRun = null;
   setRunning(false);
   chat.renderThread(true);
+  sizePrompt();
   if (result === 'stopped') {
     speaker.abandon();
     setFeedback('stopped', detailText.trim() ? 'Stopped. The partial reply was kept.' : 'Stopped before the model replied.');
@@ -1589,27 +1708,20 @@ function finishRun(run, outcome) {
   speaker.complete(detailText);
   if (session.mode !== 'chat') completed += 1;
   const summary = outcome.meta ? 'Reply ready · ' + outcome.meta : 'Reply ready';
-  setFeedback('complete', summary);
+  setFeedback('complete', '');
   record('Completed · ' + run.label, 'complete');
   window.goliathDisplay?.showReply(summary);
 }
 
 stopButton.addEventListener('click', stopEverything);
 
-// The + key opens the tray above the text box: model, agent, repository, Talk and Project.
-(() => {
-  const more = byId('composer-more');
-  if (!more) return;
-  const setTray = (open) => {
-    form.toggleAttribute('data-tray', open);
-    more.setAttribute('aria-expanded', String(open));
-  };
-  more.addEventListener('click', () => setTray(!form.hasAttribute('data-tray')));
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && form.hasAttribute('data-tray') && form.contains(document.activeElement)) setTray(false);
-  });
-})();
 document.addEventListener('keydown', (event) => {
+  if (document.querySelector('dialog[open]') || event.defaultPrevented || event.isComposing) return;
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault();
+    openCommands();
+    return;
+  }
   const target = event.target;
   const typing = target instanceof HTMLElement && /^(?:INPUT|TEXTAREA|SELECT)$/.test(target.tagName);
   if (event.key === 'Escape') {
@@ -1633,14 +1745,12 @@ const models = setupLocalModels(setExecutionModel);
 setupDevices(models);
 setupCloudModels(models);
 setupDesktopModels(models);
-byId('add-cloud-key')?.addEventListener('click', () => {
-  const dialog = byId('settings');
-  if (!dialog) return;
-  if (!dialog.open) dialog.showModal();
-  byId('settings-cloud')?.scrollIntoView({ block: 'start' });
-  byId('cloud-key')?.focus();
+byId('add-cloud-key').addEventListener('click', () => {
+  openSettings('settings-cloud');
+  byId('cloud-key').focus();
 });
-if (location.hash === '#models' || location.hash === '#devices' || (goliathAppShell && !localModel)) openModelSettings();
+if (location.hash === '#devices') openSettings('settings-connections');
+else if (location.hash === '#models' || (goliathAppShell && !localModel)) openModelSettings();
 
 function enginePhase() {
   return window.goliathDisplay?.phase?.() || 'idle';
@@ -1652,7 +1762,7 @@ function wait(ms) {
 
 async function connectForCommand(ticket) {
   if (localModel) return localModel;
-  await models.connectIfReady();
+  await models.connectIfReady(connectRequest.signal);
   if (ticket !== connectTicket || localModel) return localModel;
   const phase = enginePhase();
   if (phase !== 'download' && phase !== 'loading' && phase !== 'ready') return null;
@@ -1663,7 +1773,7 @@ async function connectForCommand(ticket) {
     if (ticket !== connectTicket) return null;
     if (enginePhase() === 'error') throw new Error('The model did not start. Download it again from model setup.');
     if (enginePhase() === 'ready') {
-      await models.connectIfReady();
+      await models.connectIfReady(connectRequest.signal);
       if (localModel) return localModel;
     }
   }
@@ -1716,7 +1826,7 @@ function enableVoiceControl() {
         return 'stay';
       }
     }
-    const route = /^(?:open|show|go to) (?:the )?(overview|(?:local )?models|connectors|devices|settings|github|activity|plan|checklist)$/.exec(intent);
+    const route = /^(?:open|show|go to) (?:the )?(overview|(?:local )?models|connectors|devices|settings|github|activity|projects|agents|commands|plan|checklist)$/.exec(intent);
     if (route) {
       const name = route[1].replace('local ', '');
       if (name === 'checklist') {
@@ -1725,9 +1835,9 @@ function enableVoiceControl() {
         return 'stay';
       }
       if (name === 'settings' || name === 'connectors' || name === 'devices' || name === 'github') {
-        byId('settings')?.showModal();
-        if (name === 'github' || name === 'connectors' || name === 'devices') byId('settings-connections')?.setAttribute('open', '');
+        openSettings(name === 'settings' ? 'model-setup-panel' : 'settings-connections');
         if (name === 'github') byId('github-connection')?.setAttribute('open', '');
+        if (name === 'devices') byId('phone-connection').open = true;
         report(name === 'github' ? 'GitHub is open in Settings.' : name === 'devices' ? 'Settings is open. A model on another phone is under Connections.' : 'Settings is open.');
         return 'stay';
       }
@@ -1736,8 +1846,16 @@ function enableVoiceControl() {
         report('Model setup is open.');
         return 'stay';
       }
+      if (['projects', 'agents', 'commands'].includes(name)) {
+        if (name === 'projects') openProjects();
+        if (name === 'agents') openSettings('settings-agents');
+        if (name === 'commands') openCommands();
+        report('Opened ' + name + '.');
+        return 'stay';
+      }
       if (name === 'activity') {
-        report('Recent activity is on the command display.');
+        byId('open-activity').click();
+        report('Activity is open.');
         return 'stay';
       }
       promptInput.focus();
@@ -1837,7 +1955,7 @@ function enableVoiceControl() {
     const gen = ++talkGen;
     setTimeout(() => {
       if (gen !== talkGen || !talking || listener || activeRun || connecting) return;
-      if (byId('settings')?.open || speaker.busy()) return;
+      if (document.querySelector('dialog[open]') || speaker.busy()) return;
       beginListen(true);
     }, 600);
   }
@@ -2217,12 +2335,13 @@ function enableVoiceControl() {
   speaker.onQuiet(() => {
     if (talking) scheduleListen();
   });
-  byId('open-settings')?.addEventListener('click', () => {
-    if (talking) stopListen();
+  settingsDialog.addEventListener('sectionchange', () => {
+    if (talking || listener) stopListen();
   });
-  byId('settings')?.addEventListener('close', () => {
-    if (talking) scheduleListen();
-  });
+  for (const dialog of document.querySelectorAll('dialog')) {
+    dialog.addEventListener('close', () => { if (talking) scheduleListen(); });
+    dialog.addEventListener('pausevoice', () => { if (talking || listener) stopListen(); });
+  }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       if (!listener && !talking) return;
@@ -2362,8 +2481,8 @@ function setupSettings() {
       goliathMcp.autoApprove(auto.checked);
       note(auto.checked ? 'Tools now run without asking.' : 'Each tool call now asks first.');
     });
-    /* Always allow under a reply turns this on too, so read it again each time Settings opens. */
-    byId('open-settings')?.addEventListener('click', () => {
+    /* Reflect changes to the global tool preference on the next visit. */
+    settingsDialog.addEventListener('sectionchange', () => {
       auto.checked = goliathMcp.autoApprove();
     });
   }
@@ -2390,10 +2509,7 @@ function setupSettings() {
     checkServer(server.id);
   });
 
-  byId('open-settings')?.addEventListener('click', () => {
-    dialog.showModal();
-    renderModelCatalog();
-  });
+  byId('open-settings').addEventListener('click', () => openSettings());
   byId('add-local-model')?.addEventListener('click', () => {
     if (window.GoliathNative && typeof window.GoliathNative.chooseModel === 'function') {
       window.goliathDisplay?.push('Add local model', 'running');
@@ -2405,7 +2521,6 @@ function setupSettings() {
   byId('open-model-settings')?.addEventListener('click', openModelSettings);
   byId('settings-close')?.addEventListener('click', () => dialog.close());
   byId('settings-model-setup')?.addEventListener('click', () => {
-    dialog.close();
     openModelSetup();
   });
   dialog.addEventListener('click', (event) => {
@@ -2414,7 +2529,7 @@ function setupSettings() {
   render(readServers());
 }
 
-/* Agents: saved in Settings, picked from the violet chip beside the model chip. */
+/* Agents: saved in Settings, picked from the agent picker. */
 function setupAgents() {
   const list = byId('agent-list');
   const form = byId('agent-form');
@@ -2437,7 +2552,7 @@ function setupAgents() {
   }
 
   function cloudOptions(selected) {
-    const options = [new Option('The model chosen under the command box', '')];
+    const options = [new Option('Use selected model', '')];
     const store = readCloudStore();
     for (const provider of Object.keys(store.keys)) {
       for (const id of store.models[provider] || []) {
@@ -2494,8 +2609,9 @@ function setupAgents() {
   function paintPick() {
     const agents = goliathAgents.list();
     const active = goliathAgents.active();
-    pick.replaceChildren(new Option('No agent', ''), ...agents.map((agent) => new Option(agent.name, agent.id)), new Option(agents.length ? 'Manage agents…' : 'Create an agent…', '__manage'));
+    pick.replaceChildren(new Option(agents.length ? 'No agent' : 'Agent', ''), ...agents.map((agent) => new Option(agent.name, agent.id)), new Option(agents.length ? 'Manage agents…' : 'Create an agent…', '__manage'));
     pick.value = active ? active.id : '';
+    updateTarget();
     if (chip) {
       chip.toggleAttribute('data-active', Boolean(active));
       chip.title = active ? active.name + ' runs your next command as a goal. ' + describeAgent(active) : 'Run the command as an agent';
@@ -2596,7 +2712,16 @@ function setupAgents() {
     const index = agents.findIndex((item) => item.id === id);
     if (index >= 0) agents[index] = agent;
     else agents.push(agent);
-    goliathAgents.save(agents);
+    if (agents.length > 24) {
+      note('Remove an agent before adding another. This device holds up to 24.');
+      return;
+    }
+    try {
+      goliathAgents.save(agents);
+    } catch {
+      note('Agent could not be saved. Check your browser’s available storage.');
+      return;
+    }
     if (index < 0 && !goliathAgents.active()) goliathAgents.active(agent.id);
     fill(null);
     refresh();
@@ -2607,8 +2732,7 @@ function setupAgents() {
   pick.addEventListener('change', () => {
     if (pick.value === '__manage') {
       paintPick();
-      byId('open-settings')?.click();
-      requestAnimationFrame(() => byId('settings-agents')?.scrollIntoView({ block: 'start' }));
+      openSettings('settings-agents');
       return;
     }
     goliathAgents.active(pick.value);
@@ -2620,10 +2744,100 @@ function setupAgents() {
   });
 
   /* Cloud keys and MCP servers can change while Settings is open, so read them again each time it opens. */
-  byId('open-settings')?.addEventListener('click', () => {
-    if (!editId.value) fill(null);
+  settingsDialog.addEventListener('sectionchange', () => {
+    if (settingsPicker.value !== 'settings-agents') return;
+    cloudOptions(modelSelect.value);
+    renderServers([...serverBox.querySelectorAll('input:checked')].map((box) => box.value));
     render();
   });
+  const templates = [
+    ['Planner', 'Turn my goal into a prioritized plan. Identify dependencies, risks, and a concrete check for each step.'],
+    ['Code reviewer', 'Review the supplied changes for bugs, missing tests and regressions. Cite files and lines where possible. Prioritize findings by impact.'],
+    ['Troubleshooter', 'Use the symptoms and logs I provide to narrow down the cause. Separate evidence from guesses and give a minimal fix with a verification step.']
+  ];
+  for (const [name, instructions] of templates) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = name;
+    button.addEventListener('click', () => {
+      if ((nameInput.value || instructionsInput.value) && !window.confirm('Replace the agent form with this starter? Saved agents stay unchanged.')) return;
+      fill(null);
+      nameInput.value = name;
+      instructionsInput.value = instructions;
+      toolsSelect.value = 'none';
+      renderServers([]);
+      nameInput.focus();
+      note('This starter uses no external tools. Choose tools if needed, then save the agent.');
+    });
+    byId('agent-templates').append(button);
+  }
   fill(null);
   refresh();
 }
+
+function showSheet(dialog) {
+  dialog.dispatchEvent(new Event('pausevoice'));
+  dialog.showModal();
+}
+for (const sheet of document.querySelectorAll('.sheet')) {
+  sheet.addEventListener('click', (event) => {
+    if (event.target === sheet || event.target.closest('[data-close]')) sheet.close();
+  });
+}
+byId('open-activity').addEventListener('click', () => showSheet(byId('activity')));
+
+function openCommands() {
+  const dialog = byId('commands');
+  const search = byId('command-search');
+  const list = byId('command-results');
+  const commands = [
+    ['Focus command box', '/', () => promptInput.focus()],
+    ['Activity', 'Session', () => byId('open-activity').click()],
+    ...settingsSections.filter(([id]) => [...settingsPicker.options].some((option) => option.value === id))
+      .map(([id, name]) => [name, 'Settings', () => openSettings(id)]),
+    ['Connect GitHub', 'Connections', openGitHubSettings]
+  ];
+  if (activeRun || connecting) commands.unshift(['Stop command', 'Esc', stopEverything]);
+  else {
+    commands.unshift(['Projects', 'Search conversations', openProjects]);
+    if (session.mode === 'project') commands.push(['New thread', currentProject().name, () => chat.newThread()]);
+    else if (session.chatThread.messages.length) commands.push(['Save as project', 'Temporary chat', () => byId('save-chat').click()]);
+    for (const agent of goliathAgents.list()) {
+      commands.push([agent.name, 'Use agent', () => {
+        byId('agent-pick').value = agent.id;
+        byId('agent-pick').dispatchEvent(new Event('change'));
+      }]);
+    }
+    for (const repo of goliathGitHub.read()?.repos || []) {
+      commands.push([repo.full_name, 'Use repository', () => chooseRepo(repo.full_name)]);
+    }
+    for (const button of byId('quick').children) {
+      commands.push([button.textContent, 'Prompt starter', () => button.click()]);
+    }
+  }
+  function filter() {
+    const query = search.value.toLowerCase().trim();
+    const results = commands.filter(([name, category]) => (name + ' ' + category).toLowerCase().includes(query));
+    list.replaceChildren(...results.slice(0, 60).map(([name, category, run]) =>
+      choice(name, category, () => { dialog.close(); run(); })
+    ));
+    if (!results.length) list.textContent = 'No matching commands.';
+    list.scrollTop = 0;
+  }
+  search.value = '';
+  search.oninput = filter;
+  dialog.onkeydown = (event) => {
+    if (event.isComposing) return;
+    const item = event.target.closest('.choices button');
+    if (event.key === 'ArrowDown') (item?.nextElementSibling || list.firstElementChild)?.focus();
+    else if (event.key === 'ArrowUp') (item ? item.previousElementSibling || search : list.lastElementChild)?.focus();
+    else if (event.key === 'Enter' && event.target === search) list.firstElementChild?.click();
+    else return;
+    event.preventDefault();
+  };
+  filter();
+  showSheet(dialog);
+  search.focus();
+}
+byId('open-commands').addEventListener('click', openCommands);
+if (/Mac|iPad|iPhone/.test(navigator.platform)) byId('open-commands').querySelector('kbd').textContent = '⌘ K';

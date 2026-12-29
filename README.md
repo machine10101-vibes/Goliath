@@ -41,17 +41,20 @@ If that URL 404s, enable Pages once: [repository Pages settings](https://github.
 
 ## Using the command center
 
-Everything is on one screen, built around Goliath. On a computer the 3D orb sits in the middle with its engine, model, link and voice status wired into it, the command line beneath it, the activity log on its left and the transcript on its right. On a phone the orb fills the top of the screen until the conversation starts, then steps aside into a strip above it.
+Start with **Select model** in the command box. Choose **Find models on this device** for a running local server or **Add cloud key** for a hosted model. Use the agent and GitHub pickers in the same row to choose who should do the work and which repository to use.
 
-- The model chip at the top of the console shows the active model. Tap it to open or close model setup. Setup closes by itself once a model connects.
+- **Commands** (Ctrl+K or ⌘K) searches actions, saved agents and connected repositories. Use the arrow keys and Enter to select a result. A prompt starter fills in the box for review before sending.
+- **Temporary chat** keeps the conversation in memory until you clear or reload it. Choose **Save as project** to move the conversation into local storage. Open **Projects** to find a conversation by name or message, rename a project, change instructions, or return to temporary chat. Drafts stay in memory with each thread until you reload.
+- Projects keep the latest 40 messages per thread. This device can hold up to 20 projects with up to 20 threads each. When browser storage runs out, a warning appears. Copy anything important before leaving if you see it.
+- **Activity** shows the model, connection, engine and recent events for this session. The orb responds to the microphone, model and voice. It shrinks above the conversation after the first message. Reduced motion keeps the visualization still.
+- Use the microphone to dictate a prompt, the waveform to start hands-free conversation, and the speaker to toggle read-aloud.
 - Type in the command box. **Enter** sends and **Shift+Enter** adds a line. Press **/** to jump to the box and **Esc** to stop a reply or cancel an edit.
 - Replies render Markdown: headings, lists, tables, links and code blocks with a **Copy** button. Each reply shows its token count, speed and time when the server reports them.
 - **New**, **Branch** and **Delete** manage threads. **Edit** on one of your prompts loads it back into the box; the later turns are replaced only when you run it. **Regenerate** or **Retry** reruns the last prompt.
 - A request ends only if the model goes silent for three minutes, so long replies on a phone are not cut off. Older turns are left out of the request when a thread outgrows the model's context.
-- The orb is Goliath, and it is never still. A glass sphere with a lit core and a smaller mesh turning inside it sits in rings of hexagon cells and level segments, with comet orbits and a particle halo around it. It breathes, gives a soft double heartbeat when idle, and turns to look at your pointer. Every word of a reply sends a ripple of light across the sphere, kicks the halo like a voice spectrum, and throws sparks and shockwaves. While the model thinks the rings turn violet and a scanner circles them; while it listens, particles stream inward and the rim glows cyan; on an error everything turns rose. On slower phones it sheds particles and resolution on its own to stay smooth, and it slows right down if your device asks for reduced motion. Tap the speaker button on the display to have replies read aloud sentence by sentence; code blocks are skipped. While a cloud or local voice speaks, the orb moves with the real sound of it.
 - Goliath's voice is chosen under **Settings → Voice**. Steady and Bright are its two personas, and the **Voice engine** decides who speaks them: **This device** (free and offline; Goliath picks the most natural voice your system has, such as Edge's Natural voices or Apple's Premium ones), **ElevenLabs** (the most human-sounding; paste your own ElevenLabs key), **OpenAI** or **Google Gemini** (they use the key you saved under Cloud models; OpenAI retires its voice model on 6 January 2027), or a **Local voice server** such as Kokoro (`docker run -p 8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu`, or any OpenAI-compatible speech server). Cloud and local voices fetch the next sentence while one plays, so there is no gap between them. If an engine fails, the device voice takes over for a minute and Settings says why.
 - Goliath's hearing is chosen under **Settings → Voice → Listening engine**. **This device** uses the browser's or phone's built-in recognition. **OpenAI** (`gpt-transcribe`), **ElevenLabs Scribe**, **Google Gemini** or a **Local Whisper server** (`docker run -p 8000:8000 ghcr.io/speaches-ai/speaches:latest-cpu`, or any OpenAI-compatible transcription server) record your voice instead, notice when you stop talking, and send that clip for transcription. They are far more accurate with accents, noise and technical words, and they also work in browsers with no built-in recognition, such as Firefox. While you dictate, tap **Stop listening** to send what you said straight away.
-- Voice understands “Run …”, “Stop”, “New thread” and “Open models”. Anything else is dictated into the command box.
+- Voice understands “Run …”, “Stop”, “New thread”, “Open models”, “Open projects”, “Open commands” and “Open agents”. Anything else is dictated into the command box.
 
 [Build checklist](https://machine10101-vibes.github.io/Goliath/checklist.html)
 
@@ -71,7 +74,7 @@ Open [model setup](https://machine10101-vibes.github.io/Goliath/#models) in the 
 - On a phone: PocketPal at `http://127.0.0.1:8080`
 - On a computer: Ollama at `http://127.0.0.1:11434`, LM Studio at `http://127.0.0.1:1234`, then PocketPal if it is running here
 
-Allow local network access if the browser prompts. If one model is found, Goliath selects it. If several are found, pick one and choose **Use model**. Type a prompt and press **Run**, or tap **Voice** and say “Run” followed by your prompt. Use **Another server** only for a non-default port or token.
+Allow local network access if the browser prompts. If one model is found, Goliath selects it. If several are found, pick one and choose **Use model**. Type a prompt and press **Run**, or tap **Voice** and say “Run” followed by your prompt. Open **Settings → Connections → Another server** only for a non-default port or token.
 
 ### Ollama
 
@@ -111,7 +114,7 @@ Keep PocketPal in front while a prompt is running. Safari and Firefox often bloc
 
 [PocketPal local API docs](https://github.com/a-ghorbani/pocketpal-ai/blob/main/docs/local-api-server.md)
 
-Prompts go directly from the browser to the selected server. Replies stream into the current thread. **Stop** keeps any partial text. Optional **Project instructions** are sent as a system message on every run. Threads are kept in this browser. Select **Disconnect** in model setup to drop the connection.
+Prompts go directly from the browser to the selected server. Replies stream into the current thread. **Stop** keeps any partial text. Optional **Project instructions** are sent as a system message on every run. Saved project threads live in this browser. Select **Disconnect** in model setup to drop the connection.
 
 Replies from local and cloud models are text. Images and file attachments are not sent.
 
@@ -121,19 +124,20 @@ Open **Settings → MCP servers**, enter the server's address (and a token if it
 
 - Cloud models (Anthropic, OpenAI, Gemini, OpenRouter), Ollama and LM Studio can use tools. The phone engine and PocketPal run small models without tools, so they are never offered any.
 - If a local model does not support tools, Goliath asks again without them and notes it under the reply.
-- Each tool call waits under the reply with **Allow**, **Always allow** and **Deny**, showing the tool and its input. A denied call does not run, and the model is told you declined. **Run tools without asking** in Settings → MCP servers (or **Always allow**) skips the question. A reply can make up to sixteen rounds of tool calls.
+- Review the full input under the reply. **Allow** runs that call once. **Allow this tool for this run** also permits later calls to the same MCP tool until the current command ends, including calls with different inputs. **Deny** tells the model you declined. GitHub writes keep their separate approval process.
+- **Run tools without asking** in Settings → MCP servers is a persistent preference across commands. A reply can make up to sixteen rounds of tool calls.
 - The server must allow this page's origin (CORS) and expose the `Mcp-Session-Id` header.
 
 ## Run agents
 
-An agent is a saved profile that takes your command as a goal and works through it in steps. Make one in **Settings → Agents**:
+An agent is a saved profile that takes your command as a goal and works through it in steps. Open **Settings → Agents** and choose Planner, Code reviewer or Troubleshooter to preload a profile, or enter your own. Each starter begins with no external tools. Review the following fields before saving.
 
 - **Name** and **Instructions**: what the agent is for and what a good result looks like.
-- **Model**: follow the model chosen under the command box (local or cloud), or pin one of your cloud models.
+- **Model**: follow the model chosen in the command box or pin a cloud model. A missing key for a pinned model pauses the request and keeps your draft.
 - **Tools**: every MCP server, only the servers you tick, or none.
 - **Most steps per run** (1–30, default 12) and **Run this agent's tools without asking**.
 
-Pick the agent from the violet chip beside the model chip, then type a goal. The agent first shows a plan as a checklist at the top of its reply, calls its tools, updates the plan as steps finish, and ends with a short report. The orb and the activity log show which step it is on. When the step budget runs out, the agent must stop calling tools and write its report. Choose **No agent** to go back to plain chat. The phone engine and PocketPal cannot call tools, so there the agent answers in one reply.
+Pick the agent from the robot icon beside the model, then type a goal. The agent first shows a plan as a checklist at the top of its reply, calls its tools, updates the plan as steps finish, and ends with a short report. The status line and activity log show the current step. When the step budget runs out, the agent must stop calling tools and write its report. Choose **No agent** to go back to plain chat. The phone engine and PocketPal cannot call tools, so there the agent answers in one reply.
 
 ## Change, merge and publish your repositories
 
@@ -141,7 +145,7 @@ Goliath can work on your GitHub repositories from chat: read the code, commit a 
 
 1. Open **Settings → Connections → GitHub** and choose **Create a token on GitHub**. The link fills in the permissions Goliath needs: Contents, Pull requests, Actions and Workflows set to Read and write, and Pages set to Read. Under **Repository access** choose **All repositories** (or only the ones Goliath may change), then **Generate token**.
 2. Paste the token into Goliath and choose **Connect**. Goliath lists the repositories the token can change. To add another GitHub account, paste a token from that account and choose **Add account**; each account can be removed on its own.
-3. Pick the repository from the green chip under the command box, next to the model and agent chips. It lists every connected account's repositories, grouped by account, and has **Refresh repositories** and **Add or manage accounts…**. You can also type or say “use the monster-gate repo”, or ask the model to switch.
+3. Pick the repository from the GitHub picker in the command box. It lists every connected account's repositories, grouped by account, and has **Refresh repositories** and **Add or manage accounts…**. You can also type or say “use the monster-gate repo”, or ask the model to switch.
 4. Ask in chat, for example “Fix the typo in the README and open a pull request”, then “Merge and publish it”. Goliath works in the chosen repository unless you name another.
 
 How it works:
@@ -155,3 +159,9 @@ How it works:
 - Tokens stay in this browser or app on this device and are sent only to `api.github.com`. **Remove** deletes an account's token. A classic token also works with the `repo` and `workflow` scopes.
 - Turning on GitHub Pages for a repository that has never had it needs the Administration permission, which this token deliberately does not ask for. Turn it on once under the repository's **Settings → Pages**.
 
+
+## Testing the dashboard
+
+Run the repository checks from the root with `for test in scripts/check-*.mjs; do node "$test" || exit 1; done`.
+
+For the optional browser suite, make the Playwright package and Chromium available and run `node scripts/browser-smoke.cjs`. Set `CHROMIUM_PATH` to use an existing executable. The tests use simulated services, a fresh browser profile and four desktop and mobile viewport sizes. They cover model discovery, cancellation, agent permissions, temporary chat, saving, switching projects and threads, and restoring a conversation after reload.

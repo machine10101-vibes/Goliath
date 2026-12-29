@@ -409,6 +409,10 @@ const goliathAgents = {
     }
   },
 
+  allowsGitHub(agent) {
+    return !agent || goliathAgents.usesTool(agent, { github: true });
+  },
+
   usesTool(agent, tool) {
     if (tool.builtin) return true;
     if (agent.tools === 'none') return false;
@@ -691,13 +695,13 @@ async function generateLocalReply(model, messages, signal, onDelta, info) {
   const name = providerName(model);
   const agent = info?.agent ? goliathAgents.normalize(info.agent) : null;
   const plan = [];
-  const github = typeof goliathGitHub !== 'undefined' && goliathGitHub.connected() ? goliathGitHub : null;
+  const github = goliathAgents.allowsGitHub(agent) && typeof goliathGitHub !== 'undefined' && goliathGitHub.connected() ? goliathGitHub : null;
   let tools = [];
   if (toolProviders.has(name) && agent?.tools !== 'none') {
     if (github) tools = github.tools().filter((tool) => !agent || goliathAgents.usesTool(agent, tool));
     if (typeof goliathMcp !== 'undefined' && goliathMcp.servers().length) {
       try {
-        const found = await goliathMcp.tools(signal);
+        const found = await goliathMcp.tools(signal, agent?.tools === 'pick' ? agent.servers : null);
         tools = tools.concat(agent ? found.tools.filter((tool) => goliathAgents.usesTool(agent, tool)) : found.tools);
         if (found.failed.length && info) info.toolNote = 'Could not reach ' + found.failed.join(', ') + '.';
       } catch (error) {
@@ -780,7 +784,7 @@ async function generateLocalReply(model, messages, signal, onDelta, info) {
         /* Each call waits for the user's yes unless Settings, or this agent, allows tools to run without asking. */
         const auto = goliathMcp.autoApprove() || Boolean(agent?.autoRun);
         if (!auto) onDelta?.(view('> Waiting for you to allow **' + label + '**…'));
-        const allowed = auto || (info?.approve ? await info.approve({ label, args: call.args }) : false);
+        const allowed = auto || (info?.approve ? await info.approve({ label, args: call.args, tool: entry.name }) : false);
         if (signal.aborted) throw signal.reason ?? new DOMException('Stopped', 'AbortError');
         if (allowed) {
           onDelta?.(view('> Running **' + label + '**…'));
@@ -990,6 +994,13 @@ function setupLocalModels(onConnectionChange) {
   }
 
   function connect(model) {
+    // A slow background scan must never replace an explicit model choice.
+    if (pending) {
+      pending.abort();
+      pending = undefined;
+      findButton.disabled = false;
+      if (deviceFindButton) deviceFindButton.disabled = false;
+    }
     active = model;
     showActive(model);
     notify();
@@ -1050,10 +1061,15 @@ function setupLocalModels(onConnectionChange) {
     });
   }
 
-  async function connectIfReady() {
+  async function connectIfReady(signal) {
     if (active) return active;
     if (pending) return null;
     const request = new AbortController();
+    const cancel = () => {
+      request.abort();
+      if (pending === request) pending = undefined;
+    };
+    signal?.addEventListener('abort', cancel, { once: true });
     const timer = setTimeout(() => request.abort(), 4000);
     pending = request;
     try {
@@ -1075,6 +1091,7 @@ function setupLocalModels(onConnectionChange) {
       return null;
     } finally {
       clearTimeout(timer);
+      signal?.removeEventListener('abort', cancel);
       if (pending === request) pending = undefined;
     }
   }

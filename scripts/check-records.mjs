@@ -89,4 +89,19 @@ if (!kept || kept.edit.files.length !== 1 || kept.edit.files[0].path !== 'README
   throw new Error('A repository edit should round-trip, and a parent path should be dropped.');
 }
 
+const thread = again.projects[0].threads[0];
+const edits = [{ find: 'before', replace: 'after' }, { find: 'obsolete', replace: '' }];
+kept.edit.files = [{ path: 'app.js', edits }, { path: 'notes.md', content: 'x'.repeat(40000) }];
+kept.content = 'A'.repeat(11000);
+thread.messages.unshift(...Array(40).fill(thread.messages[0]));
+if (!context.writeRecords(again)) throw new Error('Project should save.');
+const recent = context.readRecords().projects[0].threads[0].messages;
+const last = recent.at(-1);
+if (recent.length !== 40 || last.content !== kept.content) throw new Error('Keep the newest messages and full long replies.');
+if (JSON.stringify(last.edit.files) !== JSON.stringify(kept.edit.files)) throw new Error('A mixed GitHub proposal must survive a reload intact.');
+kept.edit.files[0].edits.push({ find: 'unsafe' });
+context.writeRecords(again);
+if (context.readRecords().projects[0].threads[0].messages.at(-1).edit) throw new Error('An invalid sequence must not be partially restored.');
+context.localStorage.setItem = () => { throw new Error('Quota exceeded'); };
+if (context.writeRecords(again) !== false) throw new Error('A failed save must be observable by the dashboard.');
 console.log('Records checks passed.');

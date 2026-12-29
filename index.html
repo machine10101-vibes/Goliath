@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="theme-color" content="#080d17">
+<meta name="theme-color" content="#070a11">
 <meta name="description" content="Run commands with Goliath on a local or cloud AI model.">
 <meta name="goliath-latest" content="10">
 <meta name="goliath-latest-name" content="1.4.4">
@@ -19,99 +19,175 @@
 </script>
 <base href="./">
 <link rel="icon" href="logo.png" type="image/png">
-<link rel="stylesheet" href="style.css?v=20261212al">
-<script src="records.js?v=20261212aj" defer></script>
-<script src="adapter.js?v=20261212ah" defer></script>
-<script src="github-repositories.js?v=20261212aj" defer></script>
-<script src="local-models.js?v=20261212al" defer></script>
-<script src="devices.js?v=20261211p" defer></script>
-<script src="chat.js?v=20261212aj" defer></script>
-<script src="command-display.js?v=20261212w" defer></script>
-<script src="dashboard.js?v=20261212al" defer></script>
+<link rel="stylesheet" href="style.css?v=20261229a">
+<script src="records.js?v=20261229a" defer></script>
+<script src="adapter.js?v=20261229a" defer></script>
+<script src="github-repositories.js?v=20261229a" defer></script>
+<script src="local-models.js?v=20261229a" defer></script>
+<script src="devices.js?v=20261229a" defer></script>
+<script src="chat.js?v=20261229a" defer></script>
+<script src="command-display.js?v=20261229a" defer></script>
+<script src="dashboard.js?v=20261229a" defer></script>
 </head>
 <body>
 <a class="skip" href="#prompt">Skip to command box</a>
 <header class="top">
-  <div class="top-shell">
-    <a class="brand" href="./" aria-label="Goliath command center"><img src="logo.png" width="32" height="32" alt=""><span>GOLIATH<small>COMMAND CENTER</small></span></a>
-    <div class="session">
-      <button type="button" class="checklist-link" id="open-settings">Settings</button>
-    </div>
+  <div class="brand">
+    <svg width="38" height="40" viewBox="0 0 40 44" fill="none" aria-hidden="true">
+      <defs><linearGradient id="brand-ink" x2=".8" y2="1"><stop stop-color="#98fbff"/><stop offset=".54" stop-color="#40d9ff"/><stop offset="1" stop-color="#568cff"/></linearGradient></defs>
+      <path fill="url(#brand-ink)" d="M20 1 38 11.5v5L20 6 6.3 14v16L20 38l13.7-8v-7H22v-4h16v13.5L20 43 2 32.5v-21zM20 10l9 5h-8.8L14 18.5v7l6 3.5 5.5-3.2H30v3L20 34 10 28V16z"/>
+    </svg>
+    GOLIATH<span>Command Center</span>
   </div>
+  <nav aria-label="Main">
+    <button id="mode-project" aria-label="Projects" title="Projects"><svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M3 10h18"/></svg><span>Projects</span></button>
+    <button id="open-activity" aria-label="Activity" title="Activity"><svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg><span>Activity</span></button>
+    <button id="open-settings" aria-label="Settings" title="Settings"><svg width="21" height="21" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2h4l.7 2.6 1.5.9 2.6-.7 2 3.5L19 10v3.7l1.8 2-2 3.5-2.6-.7-1.5.9L14 22h-4l-.7-2.6-1.5-.9-2.6.7-2-3.5L5 14v-3.7l-1.8-2 2-3.5 2.6.7 1.5-.9z M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0"/></svg></button>
+  </nav>
 </header>
 <main id="main" tabindex="-1">
   <div id="app-update" class="app-update" hidden>
     <p data-update-label>A newer Goliath is ready.</p>
     <a id="app-update-link" href="https://machine10101-vibes.github.io/Goliath/goliath.apk">Download update</a>
   </div>
+  <p id="storage-warning" role="alert" hidden>Storage is full or unavailable. Recent changes are only in memory. Copy important replies before leaving.</p>
   <div class="deck" id="dashboard">
-    <aside class="wing wing-log" aria-labelledby="log-title">
-      <div class="wing-head"><h2 id="log-title"><i aria-hidden="true"></i>Activity</h2><span class="tag core-state" id="core-state">Standby</span></div>
-      <ol class="hud-log" id="hud-log" aria-label="Processes"></ol>
-      <p class="wing-quiet">Goliath logs each command, reply and model change here.</p>
-      <div class="wing-foot" aria-hidden="true"><span>GLT-01</span><span>CORE ONLINE</span></div>
-    </aside>
-    <section class="core" id="core" aria-label="Goliath">
-      <div class="stage" id="stage">
-        <div class="hud" id="command-display">
-          <div class="hud-ring" aria-hidden="true">
-            <span class="orbit orbit-outer"></span>
-            <span class="orbit orbit-ticks"></span>
-            <span class="orbit orbit-sweep"></span>
-            <canvas id="orb"></canvas>
-          </div>
-          <div class="hud-stats">
-            <span class="sat sat-a" id="hud-engine">Engine · standing by</span>
-            <span class="sat sat-b" id="hud-model">Model · none loaded</span>
-            <span class="sat sat-c" id="hud-link">Link · not connected</span>
-          </div>
-          <button type="button" class="speak-toggle sat sat-d" id="speak-toggle" aria-pressed="false" hidden>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="waves" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>
-            <span id="speak-label">Voice off</span>
-          </button>
-          <div class="hud-readout">
-            <p class="hud-core"><b id="hud-phase">STANDBY</b><strong id="hud-percent"></strong></p>
-            <p class="hud-detail" id="hud-detail">Awaiting command</p>
-            <div class="meter" id="hud-meter" hidden><span id="hud-meter-bar"></span></div>
-          </div>
-        </div>
+    <section class="core" id="core" aria-label="Goliath status">
+      <div id="command-display">
+        <canvas id="signal" aria-hidden="true"></canvas>
+        <canvas id="orb" aria-hidden="true"></canvas>
+      </div>
+      <div class="hud-readout">
+        <div class="hud-core"><b id="hud-phase" role="status">STANDBY</b><strong id="hud-percent"></strong></div>
+        <p id="hud-detail">Awaiting command</p>
+        <div class="meter" id="hud-meter" hidden><span id="hud-meter-bar"></span></div>
       </div>
     </section>
-    <section class="panel command" aria-labelledby="command-title">
-      <div class="panel-head command-head">
-        <h2 id="command-title"><i aria-hidden="true"></i>Transcript</h2>
-      </div>
+    <h1 id="welcome">What can I help with?</h1>
+    <section class="command" aria-label="Conversation">
       <div class="work-mode">
-        <div class="mode-switch" role="tablist" aria-label="Where this conversation goes">
-          <button type="button" id="mode-chat" role="tab" aria-selected="true">Chat</button>
-          <div id="project-chip" class="project-chip" hidden>
-            <span id="project-chip-name">Untitled</span>
-            <button type="button" id="project-chip-close" aria-label="Leave this project">×</button>
-          </div>
-          <button type="button" id="chat-clear" hidden>Clear</button>
-        </div>
-        <div class="project-bar" id="project-bar" hidden>
-          <input id="project-name" maxlength="80" autocomplete="off" aria-label="Project name" placeholder="Name this project">
-          <label class="sr-only" for="project-id">Saved projects</label>
-          <select id="project-id"></select>
-          <button type="button" id="project-new">New</button>
-        </div>
-        <details class="project-options" id="project-instructions-panel" hidden>
-          <summary>Options</summary>
-          <div class="thread-toolbar" id="thread-toolbar">
-            <label class="sr-only" for="thread-id">Conversation</label>
-            <select id="thread-id"></select>
-            <button type="button" id="thread-new">New</button>
-            <button type="button" id="thread-branch">Branch</button>
-            <button type="button" id="thread-delete">Delete</button>
-          </div>
-          <label class="sr-only" for="project-instructions">Instructions sent with every message in this project</label>
-          <textarea id="project-instructions" maxlength="4000" rows="2" placeholder="Instructions for this project. They are sent with every message."></textarea>
-        </details>
+        <button id="project-chip" hidden><svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M3 10h18"/></svg><span id="project-chip-name"></span><svg width="14" height="14" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
+        <button id="save-chat" hidden>Save as project</button>
+        <button id="chat-clear" hidden>New chat</button>
+        <button id="new-thread" hidden>New thread</button>
       </div>
       <div class="console-body" id="console-body">
+        <div class="thread" id="thread"></div>
+      </div>
+      <button type="button" id="jump-latest" hidden>↓ Latest</button>
+    </section>
+    <div class="dock">
+      <form id="command-form" class="composer">
+        <label class="sr-only" for="prompt">Command or prompt</label>
+        <textarea id="prompt" rows="1" placeholder="Ask Goliath anything…" aria-describedby="command-target feedback" required maxlength="4000" autocomplete="off" enterkeyhint="send"></textarea>
+        <div class="mobile-context"><span id="agent-context"></span><span id="repo-context"></span></div>
+        <div class="composer-row">
+          <button type="button" class="model-chip" id="command-manage" aria-expanded="false" aria-haspopup="dialog" aria-controls="settings">
+            <svg width="17" height="17" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10M8 4.5l9 5"/></svg><span id="command-target">Select model</span><svg width="14" height="14" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
+          <label class="agent-chip" id="agent-chip" title="Run the command as an agent">
+            <svg width="17" height="17" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v4m-2-4h2M5 7h14q2 0 2 2v9q0 2-2 2H5q-2 0-2-2V9q0-2 2-2zM8 12v3m8-3v3M1 12v3m22-3v3"/></svg><span class="sr-only">Agent</span>
+            <select id="agent-pick"><option value="">Agent</option></select><svg width="14" height="14" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+          </label>
+          <label class="repo-chip" id="repo-chip" title="Connect GitHub">
+            <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .8A11.4 11.4 0 0 0 8.4 23c.6.1.8-.2.8-.5v-2c-3.1.7-3.8-1.3-3.8-1.3-.5-1.3-1.2-1.7-1.2-1.7-1-.7.1-.7.1-.7 1.1.1 1.7 1.2 1.7 1.2 1 1.8 2.7 1.3 3.3 1 .1-.7.4-1.2.7-1.5-2.5-.3-5.2-1.3-5.2-5.7 0-1.2.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1a11 11 0 0 1 5.7 0c2.2-1.4 3.1-1 3.1-1 .6 1.6.2 2.8.1 3.1.8.8 1.2 1.9 1.2 3.1 0 4.4-2.7 5.4-5.2 5.7.4.4.8 1.1.8 2.1v2.9c0 .3.2.6.8.5A11.4 11.4 0 0 0 12 .8Z"/></svg><span class="sr-only">Repository</span>
+            <select id="repo-pick"><option value="">GitHub</option></select><svg width="14" height="14" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+          </label>
+          <div class="voice-actions">
+            <button type="button" class="voice-button voice-chat" id="voice-chat" aria-pressed="false" aria-label="Talk" title="Hands-free voice chat" aria-describedby="voice-status"><svg width="21" height="21" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4"/></svg><span id="voice-chat-label">Talk</span></button>
+            <button type="button" class="voice-button" id="voice" title="Dictate a command" aria-label="Voice" aria-describedby="voice-status">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+                <rect x="9" y="3" width="6" height="12" rx="3"/>
+                <path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3m-3 0h6"/>
+              </svg>
+              <span id="voice-label">Voice</span>
+            </button>
+            <button type="submit" id="run" title="Send command" aria-label="Run">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+            </button>
+            <button type="button" id="stop" title="Stop (Esc)" hidden aria-label="Stop"><span class="stop-square" aria-hidden="true"></span></button>
+          </div>
+        </div>
+      </form>
+      <div class="quick" id="quick" aria-label="Prompt starters"></div>
+      <div class="console-foot">
+        <p id="feedback" role="status"></p>
+        <p id="voice-status" role="status"></p>
+      </div>
+    </div>
+  </div>
+  <footer>
+    <button type="button" id="chat-mode"><svg width="17" height="17" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11a9 9 0 0 1-9 9c-1.6 0-3.1-.4-4.4-1L3 20l1.2-4.3A9 9 0 1 1 21 11ZM12 6v5l3 2"/></svg><span>Temporary chat</span><svg width="14" height="14" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
+    <div><button type="button" class="speak-toggle" title="Read replies aloud" id="speak-toggle" aria-pressed="false" hidden>
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="waves" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>
+  <span id="speak-label">Voice off</span>
+</button>
+      <button type="button" id="open-commands" aria-keyshortcuts="Control+k Meta+k">
+        <svg width="18" height="18" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2zM6 9h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M6 12h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M9 15h6"/></svg>Commands <kbd>Ctrl K</kbd>
+      </button>
+    </div>
+  </footer>
+  <dialog id="activity" class="sheet" aria-labelledby="log-title">
+    <div class="settings-head"><h2 id="log-title">Activity</h2><span class="tag" id="core-state">Standby</span><button data-close aria-label="Close activity"><svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M6 18 18 6"/></svg></button></div>
+    <div class="sheet-body">
+      <div class="hud-stats"><span id="hud-engine"></span><span id="hud-model"></span><span id="hud-link"></span></div>
+      <h3>This session</h3>
+      <ol class="hud-log" id="hud-log" aria-label="Processes"></ol>
+      <p class="wing-quiet">Model changes, commands and tool activity will appear here.</p>
+    </div>
+  </dialog>
+  <dialog id="projects" class="sheet" aria-labelledby="projects-title">
+    <div class="settings-head"><h2 id="projects-title">Projects</h2><button data-close aria-label="Close projects"><svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M6 18 18 6"/></svg></button></div>
+    <div class="sheet-body">
+      <div class="project-actions">
+        <button id="project-new">+ New project</button>
+        <button id="mode-chat">Temporary chat</button>
+        <button id="project-save">Save this chat as a project</button>
+      </div>
+      <p class="settings-note">Projects stay on this device. Temporary chat disappears when you reload.</p>
+      <div id="project-instructions-panel" class="project-options" hidden>
+        <label for="project-name">Current project</label>
+        <input id="project-name" maxlength="80" autocomplete="off" placeholder="Name this project">
+        <div class="thread-toolbar" id="thread-toolbar">
+          <label class="sr-only" for="thread-id">Conversation</label>
+          <select id="thread-id"></select>
+          <button type="button" id="thread-new">New</button>
+          <button type="button" id="thread-branch">Branch</button>
+          <button type="button" id="thread-delete">Delete</button>
+        </div>
+        <label for="project-instructions">Project instructions</label>
+        <textarea id="project-instructions" maxlength="4000" rows="2" placeholder="Instructions for this project. They are sent with every message."></textarea>
+        <button type="button" id="project-delete">Delete project</button>
+      </div>
+      <label class="sr-only" for="project-search">Search projects and messages</label>
+      <input type="search" id="project-search" placeholder="Search projects and messages" autocomplete="off">
+      <div class="choices" id="project-results"></div>
+      <p id="project-status" role="status"></p>
+    </div>
+  </dialog>
+  <dialog id="commands" class="sheet" aria-labelledby="commands-title">
+    <div class="settings-head"><h2 id="commands-title">Commands</h2><button data-close aria-label="Close commands"><svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M6 18 18 6"/></svg></button></div>
+    <div class="sheet-body">
+      <input type="search" id="command-search" placeholder="Find a command…" aria-label="Find a command" autocomplete="off" autofocus>
+      <div class="choices" id="command-results"></div>
+    </div>
+  </dialog>
+  <noscript><p>Enable JavaScript to use the command center.</p></noscript>
+  <dialog id="settings" class="settings" aria-label="Settings">
+    <div class="settings-head">
+      <h2>Settings</h2>
+      <button type="button" id="settings-close" aria-label="Close settings"><svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
+    </div>
+    <div class="settings-layout">
+      <nav id="settings-nav" aria-label="Settings sections"></nav>
+      <select id="settings-select" aria-label="Settings section"></select>
+      <div class="settings-body">
         <div class="model-panel" id="model-setup-panel" hidden>
           <div id="models-panel">
+            <h3>Select a model</h3>
+            <p class="settings-note" id="pinned-model" hidden></p>
+            <button type="button" data-page="settings-agents">Manage agents</button>
+            <p class="settings-note">Find a running model on this device or connect a cloud provider.</p>
             <div id="app-models" hidden>
               <p class="model-status" id="model-download-status" role="status">Download a model to run it on this phone.</p>
               <div class="meter" id="model-meter" hidden><span id="model-meter-bar"></span></div>
@@ -127,335 +203,282 @@
               <label>Cloud model <select id="cloud-model-id"></select></label>
               <button type="button" id="activate-cloud-model">Use model</button>
             </div>
-            <button type="button" id="add-cloud-key">Add a cloud API key</button>
+            <div class="connect-actions">
+              <button type="button" id="add-cloud-key">Add cloud key</button>
+              <button type="button" data-page="settings-desktop">Desktop models</button>
+              <button type="button" data-page="settings-connections">Other servers</button>
+            </div>
             <p class="model-status" id="model-status" role="status"></p>
             <ul class="model-scan-log" id="model-scan-log" hidden></ul>
             <div class="model-active" id="model-active" hidden>
               <span>Active model <strong id="active-model-name"></strong></span>
               <button type="button" id="disconnect-model">Disconnect</button>
             </div>
-            <button type="button" class="panel-close" id="model-setup-close">Close setup</button>
+
           </div>
         </div>
-        <div class="thread" id="thread"></div>
-      </div>
-    </section>
-    <div class="dock">
-      <form id="command-form" class="composer">
-        <div class="composer-tray" id="composer-tray">
-        <div class="chip-row">
-        <button type="button" class="model-chip" id="command-manage" aria-expanded="false" aria-controls="model-setup-panel">
-          <i class="dot" aria-hidden="true"></i><span id="command-target">No model yet</span><span class="chip-action" id="command-manage-label">Set up</span>
-        </button>
-        <label class="agent-chip" id="agent-chip" title="Run the command as an agent">
-          <span class="agent-glyph" aria-hidden="true">◇</span><span class="sr-only">Agent</span>
-          <select id="agent-pick"><option value="">No agent</option></select>
-        </label>
-        <label class="repo-chip" id="repo-chip" title="Connect GitHub to work on your repositories">
-          <svg class="repo-glyph" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M2 2.5A2.5 2.5 0 0 1 4.5 0h8.75a.75.75 0 0 1 .75.75v12.5a.75.75 0 0 1-.75.75h-2.5a.75.75 0 0 1 0-1.5h1.75v-2h-8a1 1 0 0 0-.71 1.71.75.75 0 0 1-1.07 1.05A2.5 2.5 0 0 1 2 11.5Zm10.5-1h-8a1 1 0 0 0-1 1v6.71A2.5 2.5 0 0 1 4.5 9h8ZM5 12.25a.25.25 0 0 1 .25-.25h3.5a.25.25 0 0 1 .25.25v3.25a.25.25 0 0 1-.4.2l-1.45-1.09a.25.25 0 0 0-.3 0L5.4 15.7a.25.25 0 0 1-.4-.2Z"/></svg>
-          <span class="sr-only">Repository</span>
-          <select id="repo-pick"><option value="">GitHub</option></select>
-        </label>
-        </div>
-          <div class="tray-actions">
-          <button type="button" class="voice-button voice-chat" id="voice-chat" aria-pressed="false" aria-label="Talk" aria-describedby="voice-status">
-            <span id="voice-chat-label">Talk</span>
-          </button>
-          <button type="button" id="mode-project" aria-pressed="false" aria-selected="false">Project</button>
+        <section id="settings-models">
+          <h3>Local models</h3>
+          <p class="settings-note" id="settings-model-where">On this phone: <strong id="settings-model">No model yet</strong></p>
+          <p class="settings-note" id="settings-model-browser" hidden>Goliath finds Ollama, LM Studio or PocketPal running on this device. To run a model inside Goliath on an Android phone, install the app.</p>
+          <p class="settings-note" id="settings-model-status" role="status"></p>
+          <div class="meter" id="settings-model-meter" hidden><span id="settings-model-meter-bar"></span></div>
+          <div class="catalog-badge" data-device="phone" id="phone-catalog-head"><span class="device-tag">Phone</span><span>Runs inside the Goliath app on this phone</span></div>
+          <ul class="model-catalog" id="model-catalog" data-device="phone"></ul>
+          <button type="button" id="add-local-model">Add local model</button>
+          <button type="button" id="settings-model-setup">Find a model already running</button>
+        </section>
+        <section id="settings-desktop" class="desktop-models">
+          <h3>Desktop models</h3>
+          <div class="catalog-badge" data-device="desktop"><span class="device-tag">Desktop</span><span>Runs on your PC or Mac through Ollama</span></div>
+          <p class="settings-note" id="desktop-model-where"></p>
+          <div class="ollama-missing" id="ollama-missing" hidden>
+            <p><strong>Ollama isn't running on this PC.</strong> Goliath downloads and runs desktop models through Ollama, a free app. Install it once, and Goliath finds it on its own.</p>
+            <button type="button" id="ollama-install">Install Ollama</button>
+            <div class="meter" id="ollama-install-meter" hidden><span id="ollama-install-meter-bar"></span></div>
+            <p class="settings-note" id="ollama-install-status" role="status"></p>
           </div>
-        </div>
-        <div class="composer-row">
-          <button type="button" class="composer-more" id="composer-more" aria-label="Options" aria-expanded="false" aria-controls="composer-tray">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-          </button>
-          <label class="sr-only" for="prompt">Command or prompt</label>
-          <textarea id="prompt" rows="1" placeholder="Ask Goliath" aria-describedby="command-target feedback" required maxlength="4000" autocomplete="off" enterkeyhint="send"></textarea>
-          <button type="button" class="voice-button" id="voice" aria-label="Voice" aria-describedby="voice-status">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
-              <rect x="9" y="3" width="6" height="12" rx="3"/>
-              <path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3m-3 0h6"/>
-            </svg>
-            <span id="voice-label">Voice</span>
-          </button>
-          <button type="submit" id="run" aria-label="Run">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
-          </button>
-          <button type="button" id="stop" hidden aria-label="Stop"><span class="stop-square" aria-hidden="true"></span></button>
-        </div>
-      </form>
-      <div class="console-foot">
-        <p id="feedback" role="status">Set up a model to begin. Commands go to that model.</p>
-        <p id="voice-status" role="status"></p>
-      </div>
-    </div>
-  </div>
-  <noscript><p>Enable JavaScript to use the command center.</p></noscript>
-  <dialog id="settings" class="settings">
-    <div class="settings-head">
-      <h2>Settings</h2>
-      <button type="button" class="panel-close" id="settings-close">Close</button>
-    </div>
-    <div class="settings-body">
-      <section id="settings-models">
-        <h3>Models</h3>
-        <p class="settings-note" id="settings-model-where">On this phone: <strong id="settings-model">No model yet</strong></p>
-        <p class="settings-note" id="settings-model-browser" hidden>Goliath finds Ollama, LM Studio or PocketPal running on this device. To run a model inside Goliath on an Android phone, install the app.</p>
-        <p class="settings-note" id="settings-model-status" role="status"></p>
-        <div class="meter" id="settings-model-meter" hidden><span id="settings-model-meter-bar"></span></div>
-        <div class="catalog-badge" data-device="phone" id="phone-catalog-head"><span class="device-tag">Phone</span><span>Runs inside the Goliath app on this phone</span></div>
-        <ul class="model-catalog" id="model-catalog" data-device="phone"></ul>
-        <button type="button" id="add-local-model">Add local model</button>
-        <button type="button" id="settings-model-setup">Find a model already running</button>
-      </section>
-      <section id="settings-desktop" class="desktop-models">
-        <h3>Desktop models</h3>
-        <div class="catalog-badge" data-device="desktop"><span class="device-tag">Desktop</span><span>Runs on your PC or Mac through Ollama</span></div>
-        <p class="settings-note" id="desktop-model-where"></p>
-        <div class="ollama-missing" id="ollama-missing" hidden>
-          <p><strong>Ollama isn't running on this PC.</strong> Goliath downloads and runs desktop models through Ollama, a free app. Install it once, and Goliath finds it on its own.</p>
-          <button type="button" id="ollama-install">Install Ollama</button>
-          <div class="meter" id="ollama-install-meter" hidden><span id="ollama-install-meter-bar"></span></div>
-          <p class="settings-note" id="ollama-install-status" role="status"></p>
-        </div>
-        <div class="desktop-filter">
-          <label>Your GPU memory
-            <select id="desktop-vram">
-              <option value="">Show all</option>
-              <option value="8">8 GB (laptop)</option>
-              <option value="12">12 GB</option>
-              <option value="16">16 GB</option>
-              <option value="24">24 GB</option>
-              <option value="32">32 GB</option>
-              <option value="48">48 GB</option>
-              <option value="64">64 GB</option>
-              <option value="80">80 GB</option>
-              <option value="96">96 GB</option>
-            </select>
-          </label>
-          <label class="tools-toggle"><input type="checkbox" id="desktop-tools-only"> Tools only</label>
-          <button type="button" id="desktop-refresh">Check Ollama</button>
-        </div>
-        <p class="settings-note">On a Mac, count about two thirds of its unified memory. Models that need more than you pick are dimmed; they may still run slowly with part of the model on the CPU.</p>
-        <p class="settings-note" id="desktop-model-status" role="status"></p>
-        <div class="meter" id="desktop-model-meter" hidden><span id="desktop-model-meter-bar"></span></div>
-        <ul class="desktop-catalog" id="desktop-catalog"></ul>
-      </section>
-      <section id="settings-cloud">
-        <h3>Cloud models</h3>
-        <p class="settings-note">Add an API key to use a provider’s models. The key is saved in this browser only and is sent only to that provider. Usage is billed to your account with them.</p>
-        <ul class="model-catalog" id="cloud-list" hidden></ul>
-        <form id="cloud-form">
-          <label>Provider
-            <select id="cloud-provider">
-              <option value="anthropic">Anthropic (Claude)</option>
-              <option value="openai">OpenAI</option>
-              <option value="gemini">Google Gemini</option>
-              <option value="openrouter">OpenRouter (many providers)</option>
-            </select>
-          </label>
-          <label>API key
-            <input id="cloud-key" type="password" autocomplete="off" maxlength="512" spellcheck="false">
-          </label>
-          <button type="submit">Add key</button>
-        </form>
-        <p class="settings-note" id="cloud-status" role="status"></p>
-      </section>
-      <section id="settings-agents" class="agents">
-        <h3>Agents</h3>
-        <p class="settings-note">An agent takes your command as a goal and works through it in steps: it plans, calls its MCP tools, checks the results and reports back. Pick one beside the model under the command box. Agents are saved in this browser only.</p>
-        <ul class="mcp-list agent-list" id="agent-list"></ul>
-        <form id="agent-form">
-          <input type="hidden" id="agent-edit-id">
-          <label>Name
-            <input id="agent-name" required maxlength="60" autocomplete="off" placeholder="Researcher">
-          </label>
-          <label>Instructions
-            <textarea id="agent-instructions" maxlength="4000" rows="4" placeholder="What this agent is for, how it should work, and what a good result looks like."></textarea>
-          </label>
-          <label>Model
-            <select id="agent-model"><option value="">The model chosen under the command box</option></select>
-          </label>
-          <label>Tools
-            <select id="agent-tools">
-              <option value="all">All tools: GitHub and every MCP server</option>
-              <option value="pick">Only the ones ticked below</option>
-              <option value="none">No tools (plan only)</option>
-            </select>
-          </label>
-          <div class="agent-servers" id="agent-servers" hidden></div>
-          <label>Most steps per run
-            <input id="agent-steps" type="number" min="1" max="30" step="1" value="12">
-          </label>
-          <label class="mcp-auto"><input type="checkbox" id="agent-auto"> Run this agent’s tools without asking</label>
-          <div class="agent-form-actions">
-            <button type="submit" id="agent-save">Save agent</button>
-            <button type="button" id="agent-cancel" hidden>Cancel</button>
-          </div>
-        </form>
-        <p class="settings-note" id="agent-status" role="status"></p>
-      </section>
-      <section>
-        <h3>Voice</h3>
-        <div id="voice-options">
-          <p class="settings-note" id="voice-choice-label">Goliath’s voice</p>
-          <div class="voice-choice" role="radiogroup" aria-labelledby="voice-choice-label">
-            <button type="button" id="voice-steady" role="radio" aria-checked="true">Steady</button>
-            <button type="button" id="voice-bright" role="radio" aria-checked="false">Bright</button>
-          </div>
-          <p class="settings-note" id="voice-choice-note">Steady is lower and calmer. Bright is lighter and quicker.</p>
-          <label>Voice engine
-            <select id="tts-engine">
-              <option value="device">This device (free, offline)</option>
-              <option value="elevenlabs">ElevenLabs (most human)</option>
-              <option value="openai">OpenAI (your OpenAI key)</option>
-              <option value="gemini">Google Gemini (your Gemini key)</option>
-              <option value="local">Local voice server (Kokoro)</option>
-            </select>
-          </label>
-          <p class="settings-note" id="tts-engine-note"></p>
-          <div id="tts-eleven" hidden>
-            <label>ElevenLabs API key
-              <input id="tts-eleven-key" type="password" autocomplete="off" maxlength="256" spellcheck="false" placeholder="sk_…">
-            </label>
-            <p class="settings-note">The key stays on this device. Get one at elevenlabs.io under Developers.</p>
-          </div>
-          <div id="tts-local" hidden>
-            <label>Server address
-              <input id="tts-local-url" type="url" autocomplete="off" maxlength="200" spellcheck="false" placeholder="http://localhost:8880/v1">
-            </label>
-            <label>Voices (Steady, Bright)
-              <input id="tts-local-voices" type="text" autocomplete="off" maxlength="200" spellcheck="false" placeholder="am_michael, af_heart">
-            </label>
-            <p class="settings-note">Any OpenAI-compatible speech server works. For Kokoro run: <code>docker run -p 8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu</code></p>
-          </div>
-          <button type="button" id="tts-test">Play a sample</button>
-          <p class="settings-note" id="tts-status" role="status"></p>
-        </div>
-        <div id="listen-options">
-          <label>Listening engine
-            <select id="listen-engine">
-              <option value="device">This device (built-in recognition)</option>
-              <option value="openai">OpenAI (your OpenAI key)</option>
-              <option value="elevenlabs">ElevenLabs Scribe (your ElevenLabs key)</option>
-              <option value="gemini">Google Gemini (your Gemini key)</option>
-              <option value="local">Local Whisper server</option>
-            </select>
-          </label>
-          <p class="settings-note" id="listen-engine-note"></p>
-          <div id="listen-local" hidden>
-            <label>Whisper server address
-              <input id="listen-url" type="url" autocomplete="off" maxlength="200" spellcheck="false" placeholder="http://localhost:8000/v1">
-            </label>
-            <label>Model
-              <input id="listen-model" type="text" autocomplete="off" maxlength="120" spellcheck="false" placeholder="Systran/faster-whisper-small">
-            </label>
-            <p class="settings-note">Any OpenAI-compatible transcription server works. For Speaches run: <code>docker run -p 8000:8000 ghcr.io/speaches-ai/speaches:latest-cpu</code></p>
-          </div>
-          <p class="settings-note" id="listen-status" role="status"></p>
-        </div>
-        <button type="button" id="settings-speak" aria-pressed="false"><span id="settings-speak-label">Speak replies · off</span></button>
-        <p class="settings-note">Talk, beside the command box, stays on. Goliath listens, answers in the voice above, then listens again.</p>
-      </section>
-      <details class="settings-more" id="settings-connections">
-        <summary>Connections</summary>
-        <details class="model-guide" id="github-connection">
-          <summary>GitHub</summary>
-          <p class="settings-note">Goliath can read your repositories, commit changes on a branch, open pull requests, merge them and check that they published. It shows you each change and waits for Allow. Connect one account or several; pick the repository from the chip under the command box. Tokens stay on this device.</p>
-          <ol class="github-steps" id="github-steps">
-            <li><a href="https://github.com/settings/personal-access-tokens/new?name=Goliath&amp;description=Lets+Goliath+change%2C+merge+and+publish+your+repositories&amp;expires_in=90&amp;contents=write&amp;pull_requests=write&amp;actions=write&amp;workflows=write&amp;pages=read" target="_blank" rel="noopener noreferrer">Create a token on GitHub</a>. The permissions are filled in for you.</li>
-            <li>Under Repository access, choose All repositories (or only the ones Goliath may change), then Generate token.</li>
-            <li>Copy the token, paste it below and choose Connect.</li>
-          </ol>
-          <p class="settings-note" id="github-account">Not connected</p>
-          <ul class="mcp-list" id="github-accounts" hidden></ul>
-          <form id="github-connect-form">
-            <label><span id="github-token-label">Token</span>
-              <input id="github-token" type="password" autocomplete="off" maxlength="256" spellcheck="false" placeholder="github_pat_…">
-            </label>
-            <button type="submit" id="github-connect">Connect</button>
-          </form>
-          <label id="github-repo-field" hidden>Repository Goliath works in
-            <select id="github-repo"></select>
-          </label>
-          <label class="mcp-auto" id="github-ask-field" hidden><input type="checkbox" id="github-ask" checked> Ask before each change</label>
-          <p class="settings-note" id="github-ask-note" hidden>When this is off, Goliath commits, opens pull requests and merges without asking. Reading never asks. A model that cannot use tools, such as the one inside the Android app, shows a change as a card with buttons instead.</p>
-          <p class="settings-note" id="github-status" role="status"></p>
-          <p class="settings-note">Prefer a classic token? <a href="https://github.com/settings/tokens/new?scopes=repo,workflow&amp;description=Goliath" target="_blank" rel="noopener noreferrer">Create one</a> with the repo and workflow scopes.</p>
-        </details>
-        <details class="model-guide">
-          <summary>Another server</summary>
-          <form id="model-form">
-            <label>Provider
-              <select id="model-provider">
-                <option value="ollama">Ollama</option>
-                <option value="openai">OpenAI-compatible (LM Studio, llama.cpp)</option>
-                <option value="pocketpal">PocketPal</option>
+          <div class="desktop-filter">
+            <label>Your GPU memory
+              <select id="desktop-vram">
+                <option value="">Show all</option>
+                <option value="8">8 GB (laptop)</option>
+                <option value="12">12 GB</option>
+                <option value="16">16 GB</option>
+                <option value="24">24 GB</option>
+                <option value="32">32 GB</option>
+                <option value="48">48 GB</option>
+                <option value="64">64 GB</option>
+                <option value="80">80 GB</option>
+                <option value="96">96 GB</option>
               </select>
             </label>
-            <label>Server URL
-              <input id="model-url" type="url" value="http://127.0.0.1:11434" required maxlength="240" autocomplete="off" spellcheck="false">
-            </label>
-            <label id="model-token-field" hidden>API token (optional)
-              <input id="model-token" type="password" autocomplete="off" maxlength="4096">
-            </label>
-            <button type="submit" id="discover-custom-models">Find that server</button>
-          </form>
-          <p id="model-setup"></p>
-        </details>
-        <details class="model-guide">
-          <summary>A model on another phone</summary>
-          <div class="model-active" id="device-paired" hidden>
-            <span>Paired phone <strong id="device-paired-name"></strong></span>
+            <label class="tools-toggle"><input type="checkbox" id="desktop-tools-only"> Tools only</label>
+            <button type="button" id="desktop-refresh">Check Ollama</button>
           </div>
-          <form id="device-form">
-            <label>Phone address
-              <input id="device-host" required maxlength="240" autocomplete="off" spellcheck="false" placeholder="192.168.1.42">
+          <p class="settings-note">On a Mac, count about two thirds of its unified memory. Models that need more than you pick are dimmed; they may still run slowly with part of the model on the CPU.</p>
+          <p class="settings-note" id="desktop-model-status" role="status"></p>
+          <div class="meter" id="desktop-model-meter" hidden><span id="desktop-model-meter-bar"></span></div>
+          <ul class="desktop-catalog" id="desktop-catalog"></ul>
+        </section>
+        <section id="settings-cloud">
+          <h3>Cloud models</h3>
+          <p class="settings-note">Add an API key to use a provider’s models. The key is saved in this browser only and is sent only to that provider. Usage is billed to your account with them.</p>
+          <ul class="model-catalog" id="cloud-list" hidden></ul>
+          <form id="cloud-form">
+            <label>Provider
+              <select id="cloud-provider">
+                <option value="anthropic">Anthropic (Claude)</option>
+                <option value="openai">OpenAI</option>
+                <option value="gemini">Google Gemini</option>
+                <option value="openrouter">OpenRouter (many providers)</option>
+              </select>
             </label>
-            <label>Port
-              <input id="device-port" type="number" value="8080" min="1024" max="65535" step="1">
+            <label>API key
+              <input id="cloud-key" type="password" autocomplete="off" maxlength="512" spellcheck="false">
             </label>
-            <label>API key (optional)
-              <input id="device-token" type="password" autocomplete="off" maxlength="4096">
-            </label>
-            <button type="submit" id="discover-lan-device">Find that phone</button>
+            <button type="submit">Add key</button>
           </form>
+          <p class="settings-note" id="cloud-status" role="status"></p>
+        </section>
+        <section id="settings-agents" class="agents">
+          <h3>Agents</h3>
+          <p class="settings-note">Choose a starter or write your own instructions. Agents plan the work, use the tools you select, and report back. Profiles stay on this device.</p>
+          <ul class="mcp-list agent-list" id="agent-list"></ul>
+          <div class="connect-actions" id="agent-templates" aria-label="Start from an agent template"></div>
+          <form id="agent-form">
+            <input type="hidden" id="agent-edit-id">
+            <label>Name
+              <input id="agent-name" required maxlength="60" autocomplete="off" placeholder="Researcher">
+            </label>
+            <label>Instructions
+              <textarea id="agent-instructions" maxlength="4000" rows="4" placeholder="What this agent is for, how it should work, and what a good result looks like."></textarea>
+            </label>
+            <label>Model
+              <select id="agent-model"><option value="">Use selected model</option></select>
+            </label>
+            <label>Tools
+              <select id="agent-tools">
+                <option value="all">All tools: GitHub and every MCP server</option>
+                <option value="pick">Only the ones ticked below</option>
+                <option value="none">No tools (plan only)</option>
+              </select>
+            </label>
+            <div class="agent-servers" id="agent-servers" hidden></div>
+            <label>Most steps per run
+              <input id="agent-steps" type="number" min="1" max="30" step="1" value="12">
+            </label>
+            <label class="mcp-auto"><input type="checkbox" id="agent-auto"> Run this agent’s tools without asking</label>
+            <div class="agent-form-actions">
+              <button type="submit" id="agent-save">Save agent</button>
+              <button type="button" id="agent-cancel" hidden>Cancel</button>
+            </div>
+          </form>
+          <p class="settings-note" id="agent-status" role="status"></p>
+        </section>
+        <section id="settings-voice">
+          <h3>Voice</h3>
+          <div id="voice-options">
+            <p class="settings-note" id="voice-choice-label">Goliath’s voice</p>
+            <div class="voice-choice" role="radiogroup" aria-labelledby="voice-choice-label">
+              <button type="button" id="voice-steady" role="radio" aria-checked="true">Steady</button>
+              <button type="button" id="voice-bright" role="radio" aria-checked="false">Bright</button>
+            </div>
+            <p class="settings-note" id="voice-choice-note">Steady is lower and calmer. Bright is lighter and quicker.</p>
+            <label>Voice engine
+              <select id="tts-engine">
+                <option value="device">This device (free, offline)</option>
+                <option value="elevenlabs">ElevenLabs (most human)</option>
+                <option value="openai">OpenAI (your OpenAI key)</option>
+                <option value="gemini">Google Gemini (your Gemini key)</option>
+                <option value="local">Local voice server (Kokoro)</option>
+              </select>
+            </label>
+            <p class="settings-note" id="tts-engine-note"></p>
+            <div id="tts-eleven" hidden>
+              <label>ElevenLabs API key
+                <input id="tts-eleven-key" type="password" autocomplete="off" maxlength="256" spellcheck="false" placeholder="sk_…">
+              </label>
+              <p class="settings-note">The key stays on this device. Get one at elevenlabs.io under Developers.</p>
+            </div>
+            <div id="tts-local" hidden>
+              <label>Server address
+                <input id="tts-local-url" type="url" autocomplete="off" maxlength="200" spellcheck="false" placeholder="http://localhost:8880/v1">
+              </label>
+              <label>Voices (Steady, Bright)
+                <input id="tts-local-voices" type="text" autocomplete="off" maxlength="200" spellcheck="false" placeholder="am_michael, af_heart">
+              </label>
+              <p class="settings-note">Any OpenAI-compatible speech server works. For Kokoro run: <code>docker run -p 8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu</code></p>
+            </div>
+            <button type="button" id="tts-test">Play a sample</button>
+            <p class="settings-note" id="tts-status" role="status"></p>
+          </div>
+          <div id="listen-options">
+            <label>Listening engine
+              <select id="listen-engine">
+                <option value="device">This device (built-in recognition)</option>
+                <option value="openai">OpenAI (your OpenAI key)</option>
+                <option value="elevenlabs">ElevenLabs Scribe (your ElevenLabs key)</option>
+                <option value="gemini">Google Gemini (your Gemini key)</option>
+                <option value="local">Local Whisper server</option>
+              </select>
+            </label>
+            <p class="settings-note" id="listen-engine-note"></p>
+            <div id="listen-local" hidden>
+              <label>Whisper server address
+                <input id="listen-url" type="url" autocomplete="off" maxlength="200" spellcheck="false" placeholder="http://localhost:8000/v1">
+              </label>
+              <label>Model
+                <input id="listen-model" type="text" autocomplete="off" maxlength="120" spellcheck="false" placeholder="Systran/faster-whisper-small">
+              </label>
+              <p class="settings-note">Any OpenAI-compatible transcription server works. For Speaches run: <code>docker run -p 8000:8000 ghcr.io/speaches-ai/speaches:latest-cpu</code></p>
+            </div>
+            <p class="settings-note" id="listen-status" role="status"></p>
+          </div>
+          <button type="button" id="settings-speak" aria-pressed="false"><span id="settings-speak-label">Speak replies · off</span></button>
+          <p class="settings-note">Talk, in the command box, stays on. Goliath listens, answers in the voice above, then listens again.</p>
+        </section>
+        <details class="settings-more" id="settings-connections">
+          <summary>Connections</summary>
+          <details class="model-guide" id="github-connection">
+            <summary>GitHub</summary>
+            <p class="settings-note">Goliath can read your repositories, commit changes on a branch, open pull requests, merge them and check that they published. It shows you each change and waits for Allow. Connect one account or several; pick the repository from the chip in the command box. Tokens stay on this device.</p>
+            <ol class="github-steps" id="github-steps">
+              <li><a href="https://github.com/settings/personal-access-tokens/new?name=Goliath&amp;description=Lets+Goliath+change%2C+merge+and+publish+your+repositories&amp;expires_in=90&amp;contents=write&amp;pull_requests=write&amp;actions=write&amp;workflows=write&amp;pages=read" target="_blank" rel="noopener noreferrer">Create a token on GitHub</a>. The permissions are filled in for you.</li>
+              <li>Under Repository access, choose All repositories (or only the ones Goliath may change), then Generate token.</li>
+              <li>Copy the token, paste it below and choose Connect.</li>
+            </ol>
+            <p class="settings-note" id="github-account">Not connected</p>
+            <ul class="mcp-list" id="github-accounts" hidden></ul>
+            <form id="github-connect-form">
+              <label><span id="github-token-label">Token</span>
+                <input id="github-token" type="password" autocomplete="off" maxlength="256" spellcheck="false" placeholder="github_pat_…">
+              </label>
+              <button type="submit" id="github-connect">Connect</button>
+            </form>
+            <label id="github-repo-field" hidden>Repository Goliath works in
+              <select id="github-repo"></select>
+            </label>
+            <label class="mcp-auto" id="github-ask-field" hidden><input type="checkbox" id="github-ask" checked> Ask before each change</label>
+            <p class="settings-note" id="github-ask-note" hidden>When this is off, Goliath commits, opens pull requests and merges without asking. Reading never asks. A model that cannot use tools, such as the one inside the Android app, shows a change as a card with buttons instead.</p>
+            <p class="settings-note" id="github-status" role="status"></p>
+            <p class="settings-note">Prefer a classic token? <a href="https://github.com/settings/tokens/new?scopes=repo,workflow&amp;description=Goliath" target="_blank" rel="noopener noreferrer">Create one</a> with the repo and workflow scopes.</p>
+          </details>
+          <details class="model-guide">
+            <summary>Another server</summary>
+            <form id="model-form">
+              <label>Provider
+                <select id="model-provider">
+                  <option value="ollama">Ollama</option>
+                  <option value="openai">OpenAI-compatible (LM Studio, llama.cpp)</option>
+                  <option value="pocketpal">PocketPal</option>
+                </select>
+              </label>
+              <label>Server URL
+                <input id="model-url" type="url" value="http://127.0.0.1:11434" required maxlength="240" autocomplete="off" spellcheck="false">
+              </label>
+              <label id="model-token-field" hidden>API token (optional)
+                <input id="model-token" type="password" autocomplete="off" maxlength="4096">
+              </label>
+              <button type="submit" id="discover-custom-models">Find that server</button>
+            </form>
+            <p id="model-setup"></p>
+          </details>
+          <details class="model-guide" id="phone-connection">
+            <summary>A model on another phone</summary>
+            <div class="model-active" id="device-paired" hidden>
+              <span>Paired phone <strong id="device-paired-name"></strong></span>
+            </div>
+            <form id="device-form">
+              <label>Phone address
+                <input id="device-host" required maxlength="240" autocomplete="off" spellcheck="false" placeholder="192.168.1.42">
+              </label>
+              <label>Port
+                <input id="device-port" type="number" value="8080" min="1024" max="65535" step="1">
+              </label>
+              <label>API key (optional)
+                <input id="device-token" type="password" autocomplete="off" maxlength="4096">
+              </label>
+              <button type="submit" id="discover-lan-device">Find that phone</button>
+            </form>
+          </details>
         </details>
-      </details>
-      <details class="settings-more">
-        <summary>MCP servers</summary>
-        <p class="settings-note">Add a server by its address. Chat then lets the model use its tools. It asks before each tool runs, and each reply shows which tools ran. Ollama, LM Studio and cloud models can use tools; the phone engine cannot. The address and token stay on this device.</p>
-        <label class="mcp-auto"><input type="checkbox" id="mcp-auto"> Run tools without asking</label>
-        <p class="settings-note">When this is off, each tool call waits for you to choose Allow or Deny.</p>
-        <ul class="mcp-list" id="mcp-list"></ul>
-        <form id="mcp-form">
-          <label>Name
-            <input id="mcp-name" maxlength="80" autocomplete="off" placeholder="Files">
-          </label>
-          <label>Server URL
-            <input id="mcp-url" type="url" required maxlength="300" autocomplete="off" spellcheck="false" placeholder="https://example.com/mcp">
-          </label>
-          <label>Token (optional)
-            <input id="mcp-token" type="password" maxlength="4096" autocomplete="off">
-          </label>
-          <button type="submit">Add server</button>
-        </form>
-        <p class="settings-note" id="mcp-status" role="status"></p>
-      </details>
-      <section id="settings-apps" class="apps">
-        <h3>Apps</h3>
-        <p class="settings-note" id="apps-current">Install Goliath on your computer or phone. Both apps keep their interface up to date from this site, and install new versions of themselves.</p>
-        <ul class="app-list">
-          <li data-app="windows">
-            <span class="app-copy"><strong>Windows</strong><small id="app-windows-version">Windows 10 or 11, 64-bit</small></span>
-            <a class="app-get" id="download-exe" href="https://github.com/machine10101-vibes/Goliath/releases/download/windows/Goliath-Setup.exe" download>Download .exe</a>
-          </li>
-          <li data-app="android">
-            <span class="app-copy"><strong>Android</strong><small id="app-android-version">Runs models on the phone</small></span>
-            <a class="app-get" id="download-apk" href="https://github.com/machine10101-vibes/Goliath/releases/download/android/goliath.apk" download>Download .apk</a>
-          </li>
-        </ul>
-        <p class="settings-note">Windows may say it protected your PC the first time, because the app is not code-signed. Choose More info, then Run anyway.</p>
-      </section>
+        <details class="settings-more" id="settings-mcp">
+          <summary>MCP servers</summary>
+          <p class="settings-note">Add a server by its address. Chat then lets the model use its tools. It asks before each tool runs, and each reply shows which tools ran. Ollama, LM Studio and cloud models can use tools; the phone engine cannot. The address and token stay on this device.</p>
+          <label class="mcp-auto"><input type="checkbox" id="mcp-auto"> Run tools without asking</label>
+          <p class="settings-note">When this is off, each tool call waits for you to choose Allow or Deny.</p>
+          <ul class="mcp-list" id="mcp-list"></ul>
+          <form id="mcp-form">
+            <label>Name
+              <input id="mcp-name" maxlength="80" autocomplete="off" placeholder="Files">
+            </label>
+            <label>Server URL
+              <input id="mcp-url" type="url" required maxlength="300" autocomplete="off" spellcheck="false" placeholder="https://example.com/mcp">
+            </label>
+            <label>Token (optional)
+              <input id="mcp-token" type="password" maxlength="4096" autocomplete="off">
+            </label>
+            <button type="submit">Add server</button>
+          </form>
+          <p class="settings-note" id="mcp-status" role="status"></p>
+        </details>
+        <section id="settings-apps" class="apps">
+          <h3>Apps</h3>
+          <p class="settings-note" id="apps-current">Install Goliath on your computer or phone. Both apps keep their interface up to date from this site, and install new versions of themselves.</p>
+          <ul class="app-list">
+            <li data-app="windows">
+              <span class="app-copy"><strong>Windows</strong><small id="app-windows-version">Windows 10 or 11, 64-bit</small></span>
+              <a class="app-get" id="download-exe" href="https://github.com/machine10101-vibes/Goliath/releases/download/windows/Goliath-Setup.exe" download>Download .exe</a>
+            </li>
+            <li data-app="android">
+              <span class="app-copy"><strong>Android</strong><small id="app-android-version">Runs models on the phone</small></span>
+              <a class="app-get" id="download-apk" href="https://github.com/machine10101-vibes/Goliath/releases/download/android/goliath.apk" download>Download .apk</a>
+            </li>
+          </ul>
+          <p class="settings-note">Windows may say it protected your PC the first time, because the app is not code-signed. Choose More info, then Run anyway.</p>
+        </section>
+      </div>
     </div>
   </dialog>
 </main>
