@@ -9,35 +9,36 @@ function installedAppVersion() {
   return match ? Number(match[1]) : 0;
 }
 
+const androidMirror = 'https://machine10101-vibes.github.io/Goliath/';
+
 async function publishedRelease() {
-  let remote = null;
   try {
-    const response = await fetch('https://machine10101-vibes.github.io/Goliath/version.json', { cache: 'no-store' });
-    if (response.ok) remote = await response.json();
+    const response = await fetch(androidMirror + 'version.json', { cache: 'no-store' });
+    if (response.ok) {
+      const release = await response.json();
+      if (Number.isSafeInteger(release?.versionCode) && release.versionCode > 0) return release;
+    }
   } catch {
-    /* The page metadata is the fallback when the site file cannot be read. */
+    // An offline dashboard can be newer than the APK currently on the mirror.
   }
-  const code = Number(document.querySelector('meta[name="goliath-latest"]')?.content);
-  const name = document.querySelector('meta[name="goliath-latest-name"]')?.content || '';
-  const page = code > 0 ? { versionCode: code, versionName: name } : null;
-  if (page && (!remote || Number(page.versionCode) > Number(remote.versionCode))) return page;
-  return remote || page;
+  return null;
 }
 
 async function showAppUpdate() {
   const banner = byId('app-update');
   if (!banner || !goliathAppShell) return;
-  const release = await publishedRelease();
+  const release = await androidRelease;
   if (!release || !(Number(release.versionCode) > installedAppVersion())) return;
   const label = banner.querySelector('[data-update-label]');
   const link = byId('app-update-link');
   const name = release.versionName ? 'Goliath ' + release.versionName : 'A newer Goliath';
   if (label) label.textContent = name + ' is ready.';
-  if (link) link.href = 'https://github.com/machine10101-vibes/Goliath/releases/download/android/goliath.apk';
+  if (link) link.href = androidMirror + 'goliath.apk?v=' + release.versionCode;
   banner.hidden = false;
   window.goliathDisplay?.push(name + ' is ready. Download the update.', 'running');
 }
 
+const androidRelease = publishedRelease();
 showAppUpdate();
 
 /* Settings → Apps: the Windows and Android downloads, with the published versions and the one in use. */
@@ -66,7 +67,8 @@ async function showAppDownloads() {
     if (windowsRow) windowsRow.hidden = true;
     mark('android', 'You are using Goliath for Android. The interface updates from this site on its own, and the app tells you when a new version is ready.');
   }
-  const [windows, android] = await Promise.all([versionOf('windows.json'), versionOf('version.json')]);
+  const [windows, android] = await Promise.all([versionOf('windows.json'), androidRelease]);
+  if (android) byId('download-apk').href = androidMirror + 'goliath.apk?v=' + android.versionCode;
   const windowsLabel = byId('app-windows-version');
   if (windowsLabel && windows?.version) windowsLabel.textContent = 'Version ' + windows.version + ' · Windows 10 or 11, 64-bit';
   const androidLabel = byId('app-android-version');

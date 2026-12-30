@@ -23,6 +23,34 @@ async function signIn(page) {
   await page.waitForSelector('#app');
 }
 
+async function checkAndroidUpdates(browser) {
+  const site = 'https://machine10101-vibes.github.io/Goliath/';
+  const page = await browser.newPage({ userAgent: 'GoliathApp/13' });
+  let code = 13;
+  await page.route(site + '**', route => {
+    if (!route.request().url().endsWith('/version.json') || !code) return route.abort();
+    return route.fulfill({ json: { versionCode: code, versionName: 'fixture' },
+      headers: { 'Access-Control-Allow-Origin': '*' } });
+  });
+  await signIn(page);
+  // A new dashboard may ship before the matching release file.
+  await page.waitForSelector('#download-apk[href$="?v=13"]', { state: 'attached' });
+  assert.equal(await page.isVisible('#app-update'), false);
+  code = 14;
+  await page.reload();
+  await page.waitForSelector('#app-update');
+  for (const link of ['#app-update-link', '#download-apk']) {
+    assert.equal(await page.getAttribute(link, 'href'), site + 'goliath.apk?v=14');
+  }
+  code = 0;
+  await page.reload();
+  await page.waitForSelector('#app');
+  await page.evaluate(() => androidRelease);
+  assert.equal(await page.isVisible('#app-update'), false);
+  await page.close();
+  console.log('Android update mirror, delayed publication and offline checks passed.');
+}
+
 async function check(browser, width, height) {
   const page = await browser.newPage({
     viewport: { width, height }, isMobile: width < 600, hasTouch: width < 600, reducedMotion: 'reduce'
@@ -461,6 +489,7 @@ async function checkCatalog(browser) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
   try {
+    await checkAndroidUpdates(browser);
     await checkCatalog(browser);
     await checkRecovery(browser);
     await checkApprovals(browser);

@@ -36,8 +36,6 @@ import java.util.concurrent.Executors;
 
 final class Engine {
     static final String QWEN_URL = "https://huggingface.co/Hob-forge/Qwen3.5-4B-Instruct-GGUF/resolve/main/Qwen3.5-4B-Instruct-Q4_K_M.gguf";
-    private static final String APK_URL = "https://machine10101-vibes.github.io/Goliath/goliath.apk";
-    private static final String VERSION_URL = "https://github.com/machine10101-vibes/Goliath/releases/download/android/version.json";
     private static final long UPDATE_INTERVAL_MS = 30L * 60L * 1000L;
 
     interface Listener {
@@ -142,8 +140,8 @@ final class Engine {
                 } catch (IOException ignored) {
                     /* Keep the interface already on the phone. */
                 }
-                ReleaseInfo remote = remoteRelease();
-                if (remote.code <= localVersion()) return;
+                UpdateRelease remote = UpdateRelease.check();
+                if (remote == null || remote.code <= localVersion()) return;
                 if (apkDownloadId >= 0) return;
                 File ready = pendingApk;
                 Activity current = foreground.get();
@@ -154,9 +152,6 @@ final class Engine {
                     return;
                 }
                 askToUpdate(current, remote);
-            } catch (Exception error) {
-                String detail = error.getMessage();
-                publish("Could not download the app update." + (detail == null || detail.isEmpty() ? "" : " " + detail));
             } finally {
                 updateCheckRunning = false;
             }
@@ -303,7 +298,7 @@ final class Engine {
         return new File(dir, "goliath.apk");
     }
 
-    private void askToUpdate(Activity activity, ReleaseInfo release) {
+    private void askToUpdate(Activity activity, UpdateRelease release) {
         activity.runOnUiThread(() -> {
             if (activity.isFinishing() || updateDeclined) return;
             if (updateDialog != null && updateDialog.isShowing()) return;
@@ -314,44 +309,12 @@ final class Engine {
                     .setMessage(name + " is ready. Download and install it?")
                     .setPositiveButton("Download", (dialog, which) -> {
                         promptedVersion = release.code;
-                        enqueue(APK_URL + "?v=" + release.code, "updates/goliath.apk", "Goliath update", "application/vnd.android.package-archive", false);
+                        enqueue(release.apkUrl, "updates/goliath.apk", "Goliath update", "application/vnd.android.package-archive", false);
                     })
                     .setNegativeButton("Not now", (dialog, which) -> updateDeclined = true)
                     .setOnCancelListener(dialog -> updateDeclined = true)
                     .show();
         });
-    }
-
-    private static final class ReleaseInfo {
-        final int code;
-        final String name;
-
-        ReleaseInfo(int code, String name) {
-            this.code = code;
-            this.name = name;
-        }
-    }
-
-    private ReleaseInfo remoteRelease() throws IOException {
-        HttpURLConnection conn = HttpFiles.open(VERSION_URL);
-        conn.setUseCaches(false);
-        try {
-            if (conn.getResponseCode() != 200) return new ReleaseInfo(-1, "");
-            String body;
-            try (InputStream in = conn.getInputStream()) {
-                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-                byte[] buffer = new byte[1024];
-                int read;
-                while ((read = in.read(buffer)) >= 0) out.write(buffer, 0, read);
-                body = out.toString("UTF-8");
-            }
-            org.json.JSONObject json = new org.json.JSONObject(body);
-            return new ReleaseInfo(json.getInt("versionCode"), json.optString("versionName", ""));
-        } catch (org.json.JSONException error) {
-            return new ReleaseInfo(-1, "");
-        } finally {
-            conn.disconnect();
-        }
     }
 
     private long localVersion() {
