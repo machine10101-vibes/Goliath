@@ -6,17 +6,21 @@ Live site: [https://machine10101-vibes.github.io/Goliath/](https://machine10101-
 
 ## Accounts and sync
 
-Choose **Sign in → Create account**. Confirm your email and sign in on each device. To bring existing guest preferences into a new profile, check **Copy my guest settings on first sign-in** the first time you sign in. Existing cloud profiles take priority. Sign-in lasts for the tab or app session and survives a reload.
+Sign in with email and password to open Goliath. New users choose **Create account**. When the server returns a session, the dashboard opens immediately. Account creation and the first sign-in on each device require a connection. There is no guest mode.
 
-Goliath syncs saved prompts, agent definitions and selection, voice and spoken reply preferences, and the preferred cloud model. Keep secrets out of prompts and agent instructions. Grant tools separately on each device. Imported or changed agents start with tools and automatic execution disabled. Chats, projects, other provider keys, local models, MCP connections and approvals stay on the device, separated by account. Signing out returns to guest mode and leaves the device cache in browser storage. Use a private browser profile on shared devices.
+After one successful online sign-in with device storage enabled, use the same email and password offline. The installed apps use their local interface. On the website, allow the first online visit to finish caching the application. Green means Goliath can reach the account service, pink means offline, and amber means limited connectivity. Tap the light on a phone for its label.
 
-If connections are missing after sign-in, open **Account → Restore from guest** on the original browser or app. Copy the Claude key or GitHub accounts there. Existing keys stay unchanged and GitHub permissions require separate approval. You can also copy missing prompts and agents. The original guest data stays in place.
+Offline sign-in verifies a device-bound password proof and opens local projects, saved settings and local models. It cannot obtain a server session. Sign out and back in online to sync after an offline sign-in. Password changes and remote revocations cannot take effect on an offline device until it reconnects. Use **Account → Forget offline login** before leaving a shared device. This removes offline sign-in and the encrypted connection cache. Local projects and preferences remain in browser storage.
 
-Sign in first on the device that has your Claude and GitHub connections. Signed-in credentials migrate to an encrypted vault automatically. The cloud copy takes priority over old device copies. Changes including removals upload automatically. Other devices load the latest vault at password sign-in. Already open tabs can retain old credentials until you sign out. Revoke compromised tokens with their provider. A transfer code remains optional for other AI providers.
+Goliath syncs saved prompts, agent definitions and selection, voice and spoken reply preferences, and the preferred cloud model. Keep secrets out of prompts and agent instructions. Grant tools separately on each device. Imported or changed agents start with tools and automatic execution disabled. Chats, projects, other provider keys, local models, MCP connections and approvals stay on the device, separated by account. Signing out returns to the sign-in screen and leaves the device cache in browser storage. Use a private browser profile on shared devices.
+
+If connections are missing after sign-in, open **Account → Import previous device data** on the original browser or app. Copy the Claude key or GitHub accounts there. Existing keys stay unchanged and GitHub permissions require separate approval. You can also copy missing prompts and agents. The original device data stays in place.
+
+Sign in first on the device that has your Claude and GitHub connections. Signed-in credentials migrate to an encrypted vault automatically. The cloud copy takes priority over old device copies. Changes including removals upload automatically. Other devices load the latest vault at password sign-in. Use **Account → Sync now** on an already open device to fetch changes. Revoke compromised tokens with their provider.
 
 The client derives an AES-256-GCM key using PBKDF2-SHA-256 (600,000 iterations, account UUID with a versioned prefix as salt). Each update uses a fresh random 96-bit nonce and authenticates the account context. Only ciphertext and its nonce go into the owner-restricted connections table. Normal settings are separate and do not have this extra encryption. Supabase Auth still receives the login password over HTTPS. Use a strong unique password. Changing or resetting it can lock the existing vault. A failed unlock leaves the cloud copy intact.
 
-Reloads use an encrypted session copy and a wrapped key in tab storage, with a non-exportable wrapping key in IndexedDB. Sign-out removes the tab copy. Only use a trusted device and origin. Code running on that origin can access an unlocked session. Existing guest credentials remain in guest storage until removed there. Keep the tab open until Account confirms upload. If a newer revision blocks an edit, sign in again and reapply it.
+Reloads use an encrypted session copy and a wrapped key in tab storage, with a non-exportable wrapping key in IndexedDB. Sign-out removes the tab copy. Only use a trusted device and origin. Code running on that origin can access an unlocked session. Pre-account credentials remain in their original local storage. Keep the tab open until Account confirms upload. If a newer revision blocks an edit, sign in again and reapply it.
 
 Scroll below the command center to **Workspace**. Expand projects to open threads, insert a saved prompt into your draft or review recent activity. Search filters all three groups.
 
@@ -24,7 +28,7 @@ Changes upload automatically while the app is open. **Account → Sync now** che
 
 ### Deployment checks
 
-The Goliath Command project uses Supabase email and password authentication and the owner-only tables in `supabase/migrations`. Only the project URL and publishable key belong in `index.html`. Before public registration, configure custom SMTP in Supabase Auth, set the Site URL to `https://machine10101-vibes.github.io/Goliath/` and verify a confirmation email with a non-team address. For local regression tests, run `node scripts/account-smoke.cjs` with Playwright and Chromium available. The tests intercept all network requests.
+The Goliath Command project uses Supabase email and password authentication and the owner-only tables in `supabase/migrations`. Only the project URL and publishable key belong in `index.html`. For immediate email and password signup, enable email signups and disable **Confirm email** in Supabase Auth. Keep anonymous sign-ins off. Email ownership is unverified in this configuration. Never use email alone as proof of identity. For local regression tests, run `node scripts/account-smoke.cjs` with Playwright and Chromium available. The tests intercept all network requests.
 
 ## Android app
 
@@ -89,7 +93,7 @@ Goliath loads your saved model list immediately and checks connected providers f
 
 Open **Settings → Cloud models**, choose a provider, paste its API key and choose **Add key**. Goliath checks the key by listing that provider’s models. Choose **Select model** and pick the model you want. Anthropic, OpenAI, Google Gemini and OpenRouter are supported.
 
-- Keys are sent directly to their provider. Signed-in Claude keys sync encrypted. **Remove** updates the vault for the next sign-in. Other keys stay local unless transferred. Anyone who can open this browser profile can read it, so do not add keys on a shared device.
+- Keys are sent directly to their provider. Signed-in Claude keys sync encrypted. **Remove** updates the vault for the next sign-in. Other keys stay local. Anyone who can open this browser profile can read it, so do not add keys on a shared device.
 - Prompts go straight from the browser to the provider and are billed to your account there. Replies stream into the same threads as local models.
 - Goliath remembers the cloud model you last used and reconnects to it on the next visit. Replacing a key keeps your model selected if the provider still offers it. Removing the active provider disconnects that model.
 - Claude requests on Opus 5.5, Opus 5, Sonnet 5.5, Fable 5.1 and Fable 5.2 allow Anthropic's server-side fallback, so a declined request is retried on another Claude model.
@@ -183,7 +187,7 @@ How it works:
 - Changes go on a new branch named `goliath/…` and through a pull request. Goliath merges only when you ask it to merge or publish. Merging into the default branch publishes the repository wherever it deploys from (for this repository: GitHub Pages and, on the next sync, the Android app). After a merge Goliath follows the workflows and reports **Published** or **Publish failed** in the activity log.
 - Edits to existing files are exact find-and-replace changes, so a large file is never retyped. An edit that does not match the file is sent back to the model to fix before you are asked.
 - A model that cannot use tools (the model inside the Android app, or PocketPal) ends its reply with a proposed change instead. The card under the reply offers **Open pull request** or **Commit to main**, then **Merge and publish**.
-- Signed-in tokens sync encrypted. Guest tokens stay on the device. **Remove** disconnects the account. A classic token also works with the `repo` and `workflow` scopes.
+- Signed-in tokens sync encrypted. **Remove** disconnects the account. A classic token also works with the `repo` and `workflow` scopes.
 - Turning on GitHub Pages for a repository that has never had it needs the Administration permission, which this token deliberately does not ask for. Turn it on once under the repository's **Settings → Pages**.
 
 

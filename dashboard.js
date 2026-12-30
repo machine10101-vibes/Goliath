@@ -3113,7 +3113,6 @@ function openCommands() {
 byId('open-commands').addEventListener('click', openCommands);
 if (/Mac|iPad|iPhone/.test(navigator.platform)) byId('open-commands').querySelector('kbd').textContent = '⌘ K';
 
-setupAccount();
 
 function setupWorkspace() {
   const panel = byId('workspace');

@@ -4,6 +4,25 @@ const assert = require('node:assert/strict');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright');
 
+async function signIn(page) {
+  const user = { id: 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa', email: 'smoke@example.invalid' };
+  const rows = new Map();
+  await page.route('https://*.supabase.co/**', route => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    const reply = json => route.fulfill({ json, headers: { 'Access-Control-Allow-Origin': '*' } });
+    if (path === '/auth/v1/token') return reply({ user, access_token: 'fixture', refresh_token: 'fixture', expires_in: 3600 });
+    if (path === '/auth/v1/user') return reply(user);
+    if (req.method() !== 'GET') rows.set(path, { ...req.postDataJSON(), revision: String(Date.now()) });
+    return reply(rows.has(path) ? [rows.get(path)] : []);
+  });
+  await page.goto(pathToFileURL('index.html').href);
+  await page.fill('#account-email', user.email);
+  await page.fill('#account-password', 'smoke-password');
+  await page.click('#account-submit');
+  await page.waitForSelector('#app');
+}
+
 async function check(browser, width, height) {
   const page = await browser.newPage({
     viewport: { width, height }, isMobile: width < 600, hasTouch: width < 600, reducedMotion: 'reduce'
@@ -62,7 +81,7 @@ async function check(browser, width, height) {
     assert.deepEqual(layout, [], 'Unexpected overflow in ' + layout.join(', ') + ' at ' + width);
   };
 
-  await page.goto(pathToFileURL('index.html').href);
+  await signIn(page);
   await fits();
   if (await page.isVisible('#speak-toggle[aria-pressed=true]')) await click('#speak-toggle');
   await click('#quick button:first-child');
@@ -96,7 +115,7 @@ async function check(browser, width, height) {
   assert.match(await text('#command-target'), /test-llm/i);
   await send('temporary question');
   assert.match(await text('#thread'), /fixture responded/);
-  assert.equal(await page.evaluate(() => localStorage.getItem('goliath.records.v1').includes('temporary question')), false);
+  assert.equal(await page.evaluate(() => localStorage.getItem(profileKey('goliath.records.v1')).includes('temporary question')), false);
   await snapshot('reply');
   await fits();
 
@@ -134,6 +153,7 @@ async function check(browser, width, height) {
   releaseReply();
   await page.waitForSelector('#feedback[data-state=stopped]');
   await page.reload();
+  await page.waitForSelector('#app');
   assert.equal(await text('#project-chip-name'), 'Alpha');
   assert.match(await text('#thread'), /follow up/);
   assert.equal(await page.locator('#thread-id option').count(), 2);
@@ -160,11 +180,11 @@ async function checkApprovals(browser) {
   const calls = [];
   const turns = ['read', 'read', 'write', null, 'read', null];
   await page.addInitScript(() => {
-    localStorage.setItem('goliath.cloud', JSON.stringify({
+    localStorage.setItem('goliath.user.aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa.goliath.cloud', JSON.stringify({
       keys: { openai: 'fixture' }, models: { openai: ['test-model'] },
       active: { provider: 'openai', id: 'test-model' }
     }));
-    localStorage.setItem('goliath.mcp', JSON.stringify([{ id: 'n', url: 'https://notes.example/mcp', name: 'Notes' }]));
+    localStorage.setItem('goliath.user.aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa.goliath.mcp', JSON.stringify([{ id: 'n', url: 'https://notes.example/mcp', name: 'Notes' }]));
   });
   await page.route(/^https?:/, async (route) => {
     const url = new URL(route.request().url());
@@ -188,7 +208,7 @@ async function checkApprovals(browser) {
     }
     return route.abort();
   });
-  await page.goto(pathToFileURL('index.html').href);
+  await signIn(page);
   const card = page.locator('.tool-approval');
   await page.fill('#prompt', 'First');
   await page.click('#run');
@@ -206,10 +226,11 @@ async function checkApprovals(browser) {
   assert.equal(turns.length, 0);
   // A missing pinned key must not redirect a prompt to another connected provider.
   await page.evaluate(() => {
-    localStorage.setItem('goliath.agents', JSON.stringify([{ id: 'one', name: 'Pinned', model: 'cloud:anthropic:fixture' }]));
-    localStorage.setItem('goliath.agent', 'one');
+    localStorage.setItem('goliath.user.aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa.goliath.agents', JSON.stringify([{ id: 'one', name: 'Pinned', model: 'cloud:anthropic:fixture' }]));
+    localStorage.setItem('goliath.user.aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa.goliath.agent', 'one');
   });
   await page.reload();
+  await page.waitForSelector('#app');
   await page.fill('#prompt', 'Keep my draft');
   await page.click('#run');
   await page.waitForSelector('#pinned-model');
@@ -266,7 +287,7 @@ async function checkRecovery(browser) {
     await page.locator('.turn:last-child').getByText('Regenerate', { exact: true }).click();
     await page.waitForSelector('#run');
   };
-  await page.goto(pathToFileURL('index.html').href);
+  await signIn(page);
   await page.fill('#prompt', 'Check for regressions.');
   await click('#open-prompts');
   await click('#prompt-from-draft');
@@ -275,6 +296,7 @@ async function checkRecovery(browser) {
   await snapshot('templates');
   await click('#saved-prompts [data-close]');
   await page.reload();
+  await page.waitForSelector('#app');
   await page.fill('#prompt', 'File A');
   await click('#open-prompts');
   await page.fill('#prompt-search', 'regressions');
@@ -299,6 +321,7 @@ async function checkRecovery(browser) {
   await snapshot('versions');
   await click('[aria-label="Previous reply"]');
   await page.reload();
+  await page.waitForSelector('#app');
   assert.match(await page.textContent('.turn:last-child'), /Answer 1/);
   await click('[aria-label="Next reply"]');
   assert.match(await page.textContent('.turn:last-child'), /Answer 2/);
@@ -343,6 +366,7 @@ async function checkRecovery(browser) {
   await click('#run');
   await page.locator('[data-streaming]').getByText('In progress when closed').waitFor();
   await page.reload();
+  await page.waitForSelector('#app');
   assert.match(await page.textContent('.turn:last-child[data-status=stopped]'), /In progress when closed/);
   assert.equal(sent.length, sentBeforeReload);
   await page.locator('.turn:last-child').getByText('Retry', { exact: true }).click();
@@ -356,7 +380,7 @@ async function checkRecovery(browser) {
   await click('#cloud-list [data-role="remove"]');
   await page.waitForTimeout(600);
   assert.equal(await page.textContent('#command-target'), 'Select model');
-  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('goliath.cloud')).keys), {});
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('goliath.user.aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa.goliath.cloud')).keys), {});
   assert.deepEqual(errors, []);
   await page.close();
   console.log('Saved prompts, cloud picker, key rotation, removal, reply versions and recovery checks passed.');
@@ -370,7 +394,7 @@ async function checkCatalog(browser) {
   const requests = [];
   let offline = false;
   await page.addInitScript(() => {
-    if (!localStorage.getItem('goliath.cloud')) localStorage.setItem('goliath.cloud', JSON.stringify({
+    if (!localStorage.getItem('goliath.user.aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa.goliath.cloud')) localStorage.setItem('goliath.user.aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa.goliath.cloud', JSON.stringify({
       keys: { anthropic: 'fixture' }, models: { anthropic: ['claude-opus-5-5'] },
       active: { provider: 'anthropic', id: 'claude-opus-5-5' }
     }));
@@ -386,7 +410,7 @@ async function checkCatalog(browser) {
     data.push({ id: 'claude-opus-5-6' }, { id: 'claude-opus-5-5' }, { id: 'z-last' });
     return route.fulfill({ json: { data, has_more: false } });
   });
-  await page.goto(pathToFileURL('index.html').href);
+  await signIn(page);
   await page.click('#command-manage');
   await page.waitForFunction(() => document.getElementById('model-count').textContent === '808 models');
   assert.equal(await page.textContent('#command-target'), 'claude-opus-5-5');
@@ -399,6 +423,7 @@ async function checkCatalog(browser) {
   assert.deepEqual(requests, ['/v1/models', '/v1/models']);
   offline = true;
   await page.reload();
+  await page.waitForSelector('#app');
   await page.click('#command-manage');
   await page.fill('#model-search', 'z-last');
   assert.equal(await page.textContent('#model-results button span'), 'z-last');

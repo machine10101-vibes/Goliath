@@ -836,13 +836,7 @@ dialog.sheet { width: min(520px, calc(100% - 28px)); max-height: min(740px, 100d
   .top .brand svg { width: 24px; }
 }
 
-#account-guest, #account-transfer { padding: 14px; margin-bottom: 16px; border: 1px solid var(--line); border-radius: 12px; }
-#account-transfer summary { color: var(--cyan); cursor: pointer; }
-#account-transfer[open] summary, #account-transfer input { margin-bottom: 12px; }
-#account-issued { margin-bottom: 14px; }
-#account-code { font-family: monospace; font-size: 14px; }
-#account #account-transfer-status:not(:empty) { margin: 12px 0 0; color: var(--cyan); }
-
+#account-legacy { padding: 14px; margin-bottom: 16px; border: 1px solid var(--line); border-radius: 12px; }
 /* Keep the command surface one screen high, with the workspace in normal flow. */
 body { height: auto; overflow: visible; }
 html:has(dialog[open]) { overflow: hidden; }
@@ -867,4 +861,30 @@ html:has(dialog[open]) { overflow: hidden; }
   #workspace-jump span { display: none; }
   #workspace-jump { padding-inline: 6px; flex: none; }
   footer div { gap: 4px; }
+}
+
+body.locked { min-height: 100dvh; background: radial-gradient(ellipse at top, #10263b, var(--bg) 70%); }
+#boot { margin: auto; text-align: center; padding: 24px; color: var(--muted); }
+#boot button { background: var(--cyan); color: var(--bg); border-radius: 10px; padding: 12px; margin: 8px; }
+.login-brand, .login-note, .locked #account [data-close], .locked .account-note { display: none; }
+.locked #account::backdrop { background: transparent; backdrop-filter: none; }
+.locked #account { width: min(420px, calc(100% - 26px)); border: 1px solid var(--edge-2); }
+.locked .login-brand { display: flex; align-items: center; gap: 12px; padding: 22px 22px 0; font-weight: 750; letter-spacing: .2em; }
+.locked #account .settings-head { padding-bottom: 0; border: 0; }
+.locked .login-note { display: block; }
+.locked #account-form input:not([type=checkbox]) { width: 100%; min-height: 44px; font-size: 16px; }
+.locked #account-form .project-actions { display: grid; gap: 6px; margin: 0; }
+.locked #account-form button { min-height: 44px; justify-content: center; }
+.locked #account-toggle { border: 0; color: var(--cyan); background: transparent; }
+.locked #account #account-status:empty { margin: 0; }
+
+.net-state { display: inline-flex; align-items: center; gap: 7px; font: 500 12px/1.4 system-ui; letter-spacing: 0; color: var(--muted); }
+.net-state::before { content: ""; width: 9px; height: 9px; flex: none; border-radius: 50%; background: currentColor; box-shadow: 0 0 9px currentColor; }
+.net-state[data-state="Online"] { color: var(--green); }
+.net-state[data-state="Offline"] { color: var(--rose); }
+.net-state[data-state="Limited"] { color: var(--amber); }
+.login-brand .net-state { margin-left: auto; }
+@media (max-width: 760px) {
+  .brand .net-state { font-size: 0; gap: 0; padding: 8px 0; }
+  .brand:focus-within .net-state, .brand .net-state:hover { font-size: 11px; position: absolute; left: 12px; top: 48px; z-index: 4; background: var(--panel); padding: 5px 10px; border-radius: 8px; gap: 6px; }
 }
