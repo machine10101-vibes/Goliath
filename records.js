@@ -898,7 +898,7 @@ async function setupAccount() {
       script.async = false;
       script.onload = resolve;
       script.onerror = reject;
-      script.src = name + '.js?v=20261230e';
+      script.src = name + '.js?v=20261230f';
       document.head.append(script);
     })));
     boot.hidden = true;

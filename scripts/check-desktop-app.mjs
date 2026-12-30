@@ -83,7 +83,7 @@ assert.equal(pkg.build.publish[0].url, 'https://github.com/machine10101-vibes/Go
 const index = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 assert.match(index, /id="settings-apps"/);
 assert.match(index, /releases\/download\/windows\/Goliath-Setup\.exe/);
-assert.match(index, /releases\/download\/android\/goliath\.apk/);
+assert.ok(index.includes('id="download-apk" href="https://machine10101-vibes.github.io/Goliath/goliath.apk"'));
 assert.doesNotMatch(index.split('<main')[0], /download-apk/, 'the APK link lives in Settings, not the header');
 
 console.log('Desktop app checks passed.');
