@@ -15,7 +15,7 @@ const files = readdirSync(root, { withFileTypes: true })
 for (const name of files) cpSync(join(root, name), join(seed, name));
 // A fresh installation must be able to load the sign-in screen and command
 // center from the bundled copy even when the published site is unreachable.
-for (const name of ['index.html', 'style.css', 'logo.png', 'records.js', 'adapter.js',
+for (const name of ['index.html', 'style.css', 'logo.png', 'offline.js', 'scope.js', 'records.js', 'adapter.js',
   'github-repositories.js', 'local-models.js', 'devices.js', 'chat.js', 'command-display.js', 'dashboard.js']) {
   if (!files.includes(name)) throw new Error(name + ' is missing from ' + root);
 }
