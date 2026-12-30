@@ -8,17 +8,23 @@ Live site: [https://machine10101-vibes.github.io/Goliath/](https://machine10101-
 
 Choose **Sign in → Create account**. Confirm your email and sign in on each device. To bring existing guest preferences into a new profile, check **Copy my guest settings on first sign-in** the first time you sign in. Existing cloud profiles take priority. Sign-in lasts for the tab or app session and survives a reload.
 
-Goliath syncs saved prompts, agent definitions and selection, voice and spoken reply preferences, and the preferred cloud model. Keep secrets out of prompts and agent instructions. Grant tools separately on each device. Imported or changed agents start with tools and automatic execution disabled. Chats, projects, API keys, GitHub accounts, local models, MCP connections and approvals stay on the device, separated by account. Signing out returns to guest mode and leaves the device cache in browser storage. Use a private browser profile on shared devices.
+Goliath syncs saved prompts, agent definitions and selection, voice and spoken reply preferences, and the preferred cloud model. Keep secrets out of prompts and agent instructions. Grant tools separately on each device. Imported or changed agents start with tools and automatic execution disabled. Chats, projects, other provider keys, local models, MCP connections and approvals stay on the device, separated by account. Signing out returns to guest mode and leaves the device cache in browser storage. Use a private browser profile on shared devices.
 
 If connections are missing after sign-in, open **Account → Restore from guest** on the original browser or app. Copy the Claude key or GitHub accounts there. Existing keys stay unchanged and GitHub permissions require separate approval. You can also copy missing prompts and agents. The original guest data stays in place.
 
-For another device, sign into the same account and open **Account → Transfer an AI key between devices**. Create a code on the first device and type it into the second. The code is a random encryption key. Keep it private. Supabase holds one encrypted package per account, available through the transfer API for ten minutes. A successful claim or cancellation deletes it. Unclaimed expired ciphertext stays inaccessible through the API until overwritten or the account is deleted. The receiving device checks the key with its provider before saving. GitHub tokens never use this transfer.
+Sign in first on the device that has your Claude and GitHub connections. Signed-in credentials migrate to an encrypted vault automatically. The cloud copy takes priority over old device copies. Changes including removals upload automatically. Other devices load the latest vault at password sign-in. Already open tabs can retain old credentials until you sign out. Revoke compromised tokens with their provider. A transfer code remains optional for other AI providers.
+
+The client derives an AES-256-GCM key using PBKDF2-SHA-256 (600,000 iterations, account UUID with a versioned prefix as salt). Each update uses a fresh random 96-bit nonce and authenticates the account context. Only ciphertext and its nonce go into the owner-restricted connections table. Normal settings are separate and do not have this extra encryption. Supabase Auth still receives the login password over HTTPS. Use a strong unique password. Changing or resetting it can lock the existing vault. A failed unlock leaves the cloud copy intact.
+
+Reloads use an encrypted session copy and a wrapped key in tab storage, with a non-exportable wrapping key in IndexedDB. Sign-out removes the tab copy. Only use a trusted device and origin. Code running on that origin can access an unlocked session. Existing guest credentials remain in guest storage until removed there. Keep the tab open until Account confirms upload. If a newer revision blocks an edit, sign in again and reapply it.
+
+Scroll below the command center to **Workspace**. Expand projects to open threads, insert a saved prompt into your draft or review recent activity. Search filters all three groups.
 
 Changes upload automatically while the app is open. **Account → Sync now** checks immediately. If another device has changes, save any drafts before loading the cloud copy. Concurrent edits require choosing one copy. While offline, pending changes stay on the device until sync resumes.
 
 ### Deployment checks
 
-The Goliath Command project uses Supabase email and password authentication and the owner-only table in `supabase/migrations`. Only the project URL and publishable key belong in `index.html`. Before public registration, configure custom SMTP in Supabase Auth, set the Site URL to `https://machine10101-vibes.github.io/Goliath/` and verify a confirmation email with a non-team address. For local regression tests, run `node scripts/account-smoke.cjs` with Playwright and Chromium available. The tests intercept all network requests.
+The Goliath Command project uses Supabase email and password authentication and the owner-only tables in `supabase/migrations`. Only the project URL and publishable key belong in `index.html`. Before public registration, configure custom SMTP in Supabase Auth, set the Site URL to `https://machine10101-vibes.github.io/Goliath/` and verify a confirmation email with a non-team address. For local regression tests, run `node scripts/account-smoke.cjs` with Playwright and Chromium available. The tests intercept all network requests.
 
 ## Android app
 
@@ -83,7 +89,7 @@ Goliath loads your saved model list immediately and checks connected providers f
 
 Open **Settings → Cloud models**, choose a provider, paste its API key and choose **Add key**. Goliath checks the key by listing that provider’s models. Choose **Select model** and pick the model you want. Anthropic, OpenAI, Google Gemini and OpenRouter are supported.
 
-- The key is saved in this browser's storage and is sent directly to that provider. Optional transfers use an encrypted copy. **Remove** deletes it from this device. Anyone who can open this browser profile can read it, so do not add keys on a shared device.
+- Keys are sent directly to their provider. Signed-in Claude keys sync encrypted. **Remove** updates the vault for the next sign-in. Other keys stay local unless transferred. Anyone who can open this browser profile can read it, so do not add keys on a shared device.
 - Prompts go straight from the browser to the provider and are billed to your account there. Replies stream into the same threads as local models.
 - Goliath remembers the cloud model you last used and reconnects to it on the next visit. Replacing a key keeps your model selected if the provider still offers it. Removing the active provider disconnects that model.
 - Claude requests on Opus 5.5, Opus 5, Sonnet 5.5, Fable 5.1 and Fable 5.2 allow Anthropic's server-side fallback, so a declined request is retried on another Claude model.
@@ -177,7 +183,7 @@ How it works:
 - Changes go on a new branch named `goliath/…` and through a pull request. Goliath merges only when you ask it to merge or publish. Merging into the default branch publishes the repository wherever it deploys from (for this repository: GitHub Pages and, on the next sync, the Android app). After a merge Goliath follows the workflows and reports **Published** or **Publish failed** in the activity log.
 - Edits to existing files are exact find-and-replace changes, so a large file is never retyped. An edit that does not match the file is sent back to the model to fix before you are asked.
 - A model that cannot use tools (the model inside the Android app, or PocketPal) ends its reply with a proposed change instead. The card under the reply offers **Open pull request** or **Commit to main**, then **Merge and publish**.
-- Tokens stay in this browser or app on this device and are sent only to `api.github.com`. **Remove** deletes an account's token. A classic token also works with the `repo` and `workflow` scopes.
+- Signed-in tokens sync encrypted. Guest tokens stay on the device. **Remove** disconnects the account. A classic token also works with the `repo` and `workflow` scopes.
 - Turning on GitHub Pages for a repository that has never had it needs the Administration permission, which this token deliberately does not ask for. Turn it on once under the repository's **Settings → Pages**.
 
 

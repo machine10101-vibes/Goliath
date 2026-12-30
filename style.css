@@ -842,3 +842,29 @@ dialog.sheet { width: min(520px, calc(100% - 28px)); max-height: min(740px, 100d
 #account-issued { margin-bottom: 14px; }
 #account-code { font-family: monospace; font-size: 14px; }
 #account #account-transfer-status:not(:empty) { margin: 12px 0 0; color: var(--cyan); }
+
+/* Keep the command surface one screen high, with the workspace in normal flow. */
+body { height: auto; overflow: visible; }
+html:has(dialog[open]) { overflow: hidden; }
+.command-screen { display: flex; flex-direction: column; height: 100vh; height: 100dvh; flex: none; }
+#open-account[data-vault-error]::after { content: "!"; color: var(--amber); }
+#workspace-jump, #workspace-back { color: var(--cyan); }
+#workspace { width: min(920px, 100%); margin: auto; padding: 32px var(--pad) calc(64px + env(safe-area-inset-bottom)); min-height: 75dvh; }
+.workspace-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.workspace-head h2 { margin: 0; font-size: clamp(20px, 4vw, 26px); }
+#workspace-back { min-height: 44px; font-size: 13px; }
+#workspace-search { width: 100%; min-height: 46px; margin: 16px 0 10px; padding: 10px 14px; background: var(--well); border: 1px solid var(--edge-2); border-radius: 10px; }
+#workspace > details { margin-top: 12px; background: var(--panel); border: 1px solid var(--edge); border-radius: 14px; overflow-wrap: anywhere; }
+#workspace summary { padding: 16px; cursor: pointer; font-weight: 600; color: var(--ink); }
+#workspace summary::marker { color: var(--cyan); }
+#workspace summary span { float: right; font: 13px/22px var(--mono); color: var(--cyan); }
+#workspace details div { padding: 0 16px 14px; color: var(--muted); }
+#workspace details details summary { padding: 12px 0; font-size: 14px; }
+#workspace details button, #workspace p { display: block; width: 100%; text-align: left; padding: 12px; margin: 0; color: var(--ink); border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+#workspace details button:hover, #workspace summary:hover { background: #73e6ff0a; }
+#workspace small { display: block; color: var(--muted); margin-top: 4px; }
+@media (max-width: 680px) {
+  #workspace-jump span { display: none; }
+  #workspace-jump { padding-inline: 6px; flex: none; }
+  footer div { gap: 4px; }
+}

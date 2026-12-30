@@ -93,6 +93,7 @@ function persist() {
     currentProjectId: session.currentProjectId
   });
   byId('storage-warning').hidden = ok;
+  window.dispatchEvent(new Event('workspace-change'));
   return ok;
 }
 
@@ -1220,8 +1221,9 @@ function paintGitHub() {
       remove.type = 'button';
       remove.textContent = 'Remove';
       remove.addEventListener('click', () => {
-        goliathGitHub.removeAccount(item.login);
-        githubStatus('Removed ' + (item.login || 'that account') + '. Its token was deleted from this device.');
+        try { goliathGitHub.removeAccount(item.login); }
+        catch { return githubStatus('Could not remove this connection. Check Account and sign in again.', true); }
+        githubStatus('Removed ' + (item.login || 'that account') + '. Its token was removed.');
       });
       actions.append(remove);
       row.append(name, detail, actions);
@@ -1510,6 +1512,19 @@ function choice(label, detail, handler) {
 function unusedProject(project) {
   return !drafts.has(project.currentThreadId) && !(draftId === project.currentThreadId && promptInput.value) && project.name === 'Untitled' && !project.instructions && project.threads.length === 1 && !project.threads[0].messages.length;
 }
+function chooseThread(project, thread) {
+  if (activeRun || connecting) {
+    window.scrollTo(0, 0);
+    return setFeedback('error', 'Finish the current command or connection before switching threads.');
+  }
+  session.currentProjectId = project.id;
+  project.currentThreadId = thread.id;
+  session.mode = 'project';
+  persist();
+  paintMode();
+  projectsDialog.close();
+  window.scrollTo(0, 0);
+}
 function listProjects() {
   const list = byId('project-results');
   const query = searchProjects.value.trim().toLowerCase();
@@ -1521,15 +1536,7 @@ function listProjects() {
       thread.messages.some((message) => message.content.toLowerCase().includes(query))
     ) : [project.threads.find((thread) => thread.id === project.currentThreadId) || project.threads[0]];
     for (const thread of threads) {
-      const button = choice(project.name, thread.title, () => {
-        if (activeRun || connecting) return;
-        session.currentProjectId = project.id;
-        project.currentThreadId = thread.id;
-        session.mode = 'project';
-        persist();
-        paintMode();
-        projectsDialog.close();
-      });
+      const button = choice(project.name, thread.title, () => chooseThread(project, thread));
       if (session.mode === 'project' && project.id === session.currentProjectId && thread.id === project.currentThreadId) button.setAttribute('aria-current', 'true');
       list.append(button);
     }
@@ -2924,16 +2931,16 @@ const promptLibrary = (() => {
   let editing;
   let snapshot;
 
-  function read() {
+  function read(track = true) {
     try {
       const raw = localStorage.getItem(key);
       const saved = JSON.parse(raw || '[]');
       if (!Array.isArray(saved)) throw new Error();
-      snapshot = raw;
+      if (track) snapshot = raw;
       return saved.filter((item) => typeof item?.id === 'string' && typeof item.name === 'string'
         && typeof item.text === 'string' && item.text.length <= promptInput.maxLength);
     } catch {
-      snapshot = undefined;
+      if (track) snapshot = undefined;
       notice.textContent = 'Saved prompts are unavailable. Check browser storage.';
       return [];
     }
@@ -3007,6 +3014,7 @@ const promptLibrary = (() => {
         return;
       }
       localStorage.setItem(key, JSON.stringify(items));
+      window.dispatchEvent(new Event('workspace-change'));
     } catch {
       notice.textContent = 'Could not save changes. Check browser storage and try again.';
       return;
@@ -3106,3 +3114,81 @@ byId('open-commands').addEventListener('click', openCommands);
 if (/Mac|iPad|iPhone/.test(navigator.platform)) byId('open-commands').querySelector('kbd').textContent = '⌘ K';
 
 setupAccount();
+
+function setupWorkspace() {
+  const panel = byId('workspace');
+  const search = byId('workspace-search');
+  const log = byId('hud-log');
+  byId('workspace-jump').onclick = () => {
+    panel.scrollIntoView();
+    byId('workspace-back').focus({ preventScroll: true });
+  };
+  byId('workspace-back').onclick = () => {
+    window.scrollTo(0, 0);
+    byId('workspace-jump').focus({ preventScroll: true });
+  };
+  function group(id, nodes, empty) {
+    const section = byId('work-' + id);
+    section.querySelector('summary span').textContent = nodes.length;
+    section.querySelector('div').replaceChildren(...(nodes.length ? nodes : [search.value.trim() ? 'No matches.' : empty]));
+  }
+  function render() {
+    const query = search.value.toLowerCase().trim();
+    const matches = text => text.toLowerCase().includes(query);
+    const projects = [];
+    const expanded = new Set([...panel.querySelectorAll('details[data-project][open]')].map(item => item.dataset.project));
+    for (const project of session.projects) {
+      if (session.mode === 'chat' && unusedProject(project)) continue;
+      const threads = project.threads.filter(thread => matches(project.name) || matches(thread.title)
+        || thread.messages.some(message => matches(message.content)));
+      if (!threads.length) continue;
+      const card = document.createElement('details');
+      card.dataset.project = project.id;
+      card.open = !!query || expanded.has(project.id);
+      const title = document.createElement('summary');
+      title.textContent = project.name;
+      card.append(title);
+      for (const thread of threads) {
+        const button = choice(thread.title, thread.messages.length + ' messages', () => chooseThread(project, thread));
+
+        card.append(button);
+      }
+      projects.push(card);
+    }
+    group('projects', projects, 'Save a chat as a project to continue it here.');
+    group('prompts', promptLibrary.read(false).filter(item => matches(item.name) || matches(item.text))
+      .map(item => choice(item.name, item.text.slice(0, 160), () => {
+        window.scrollTo(0, 0);
+        promptLibrary.insert(item);
+      })), 'Your saved prompts will appear here.');
+    const events = [...log.children].map(item => ({
+      title: item.querySelector('span').textContent, time: item.querySelector('time').textContent, result: item.dataset.state
+    }));
+    for (const item of activity) {
+      const time = item.time.toLocaleTimeString('en-GB', { hour12: false });
+      if (!events.some(entry => entry.title === item.title && entry.time === time)) {
+        events.push({ ...item, time: item.time.toLocaleString() });
+      }
+    }
+    group('activity', events.filter(item => matches(item.title) || matches(item.result || '')).map(item => {
+      const line = document.createElement('p');
+      const detail = document.createElement('small');
+      detail.textContent = [item.time, item.result].filter(Boolean).join(' · ');
+      line.append(item.title, detail);
+      return line;
+    }), 'No recent activity.');
+  }
+  let frame;
+  function schedule() {
+    if (!frame) frame = requestAnimationFrame(() => { frame = null; render(); });
+  }
+  search.oninput = () => {
+    if (search.value.trim()) for (const group of panel.querySelectorAll(':scope > details')) group.open = true;
+    render();
+  };
+  new MutationObserver(schedule).observe(log, { childList: true });
+  window.addEventListener('workspace-change', schedule);
+  window.addEventListener('storage', schedule);
+  render();
+}
+setupWorkspace();
