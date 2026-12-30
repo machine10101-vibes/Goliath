@@ -114,12 +114,14 @@ public final class MainActivity extends AppCompatActivity implements Engine.List
     protected void onStart() {
         super.onStart();
         engine.addListener(this);
+        UpdateJob.schedule(this);
         engine.watchUpdates(this);
     }
 
     @Override
     protected void onStop() {
         engine.removeListener(this);
+        engine.leaveDashboard(this);
         super.onStop();
     }
 
