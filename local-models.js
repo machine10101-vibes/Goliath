@@ -1579,15 +1579,8 @@ function setupCloudModels(models) {
     keyInput.placeholder = cloudProviders[providerInput.value]?.keyHint || '';
   });
   keyInput.placeholder = cloudProviders[providerInput.value]?.keyHint || '';
-  window.addEventListener('goliath-vault', () => {
-    store = readCloudStore();
-    if (store.active && !models.getActive()) use(store.active.provider, store.active.id);
-    render();
-    sync();
-  });
-  // Follow credential changes in other tabs without adopting another tab's model choice.
-  window.addEventListener('storage', (event) => {
-    if (event.key !== cloudStorageKey && event.key !== null) return;
+  // Adopt authenticated vault changes as well as local catalog changes.
+  function applyChanges() {
     const next = readCloudStore();
     for (const name of Object.keys(store.keys)) {
       if (next.keys[name] !== store.keys[name]) cancelBackground(name);
@@ -1610,6 +1603,14 @@ function setupCloudModels(models) {
     } finally {
       syncing = false;
     }
+  }
+  window.addEventListener('storage', event => {
+    if (event.key === cloudStorageKey || event.key === null) applyChanges();
+  });
+  window.addEventListener('goliath-vault', () => {
+    applyChanges();
+    if (store.active && !models.getActive()) use(store.active.provider, store.active.id);
+    sync();
   });
   if (store.active && !models.getActive()) use(store.active.provider, store.active.id);
   models.onChange((model) => {
