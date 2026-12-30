@@ -835,3 +835,10 @@ dialog.sheet { width: min(520px, calc(100% - 28px)); max-height: min(740px, 100d
   .top .brand { font-size: 14px; gap: 4px; }
   .top .brand svg { width: 24px; }
 }
+
+#account-guest, #account-transfer { padding: 14px; margin-bottom: 16px; border: 1px solid var(--line); border-radius: 12px; }
+#account-transfer summary { color: var(--cyan); cursor: pointer; }
+#account-transfer[open] summary, #account-transfer input { margin-bottom: 12px; }
+#account-issued { margin-bottom: 14px; }
+#account-code { font-family: monospace; font-size: 14px; }
+#account #account-transfer-status:not(:empty) { margin: 12px 0 0; color: var(--cyan); }

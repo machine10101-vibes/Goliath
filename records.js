@@ -408,7 +408,10 @@ function setupAccount() {
   open.onclick = () => {
     showSheet(dialog);
     if (!el('form').hidden) el('email').focus();
-    if (id && !pending) sync();
+    if (id && configured) {
+      connections();
+      if (!pending) sync();
+    }
   };
   dialog.addEventListener('close', () => { el('password').value = ''; });
   dialog.addEventListener('cancel', event => { if (busy && !id) event.preventDefault(); });
@@ -523,6 +526,170 @@ function setupAccount() {
     }
   };
   if (!id) return;
+
+  // Credentials are never part of the settings snapshot. Import only a
+  // user-selected connection and never replace an existing account key.
+  function guestStore(name) {
+    try { return JSON.parse(localStorage.getItem('goliath.' + name)) || {}; }
+    catch { return {}; }
+  }
+
+  function addCloudKey(provider, key, models, active) {
+    if (!Object.hasOwn(cloudProviders, provider) || typeof key !== 'string' || !key) throw new Error();
+    const store = readCloudStore();
+    if (store.keys[provider]) return false;
+    store.keys[provider] = key;
+    store.models[provider] = Array.isArray(models) ? models.filter(item => typeof item === 'string') : [];
+    const preferred = deviceSetup(id).model || active;
+    if (!store.active && preferred?.provider === provider && store.models[provider].includes(preferred.id)) {
+      store.active = { provider, id: preferred.id };
+    }
+    if (!writeCloudStore(store)) throw new Error();
+    return true;
+  }
+
+  function action(parent, label, run) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.onclick = () => {
+      if (busy || expired || !canReload()) return;
+      if (pending) return status('Resolve the settings update before copying connections.', true);
+      try { run(); } catch { status('Could not save the connection. Check device storage.', true); }
+    };
+    el(parent).append(button);
+  }
+
+  function connections() {
+    const guest = guestStore('cloud');
+    const current = readCloudStore();
+    el('restore').replaceChildren();
+    el('send').replaceChildren();
+    for (const [name, provider] of Object.entries(cloudProviders)) {
+      const label = name === 'anthropic' ? 'Claude' : provider.label;
+      if (current.keys[name]) {
+        action('send', 'Create ' + label + ' code', () => transfer('send', name));
+      } else if (guest.keys?.[name]) {
+        action('restore', 'Copy ' + label + ' key and reload', () => {
+          const source = guestStore('cloud');
+          if (addCloudKey(name, source.keys?.[name], source.models?.[name], source.active)) location.reload();
+          else status('This provider is already connected.', true);
+        });
+      }
+    }
+    // A user can confirm in a different browser and accidentally initialize
+    // an empty account there. Recover only items missing from this profile.
+    const missing = (source, target) => source.filter(item => !target.some(entry => entry.id === item.id));
+    for (const [field, name, limit] of [['prompts', 'prompts.v1', 100], ['agents', 'agents', 24]]) {
+      const guestItems = guestStore(name);
+      if (!Array.isArray(guestItems) || !guestItems.length) continue;
+      const source = portableSetup({ [field]: guestItems })[field];
+      const count = missing(source, deviceSetup(id)[field]).length;
+      if (!count) continue;
+      action('restore', 'Copy missing ' + field + ' and reload', () => {
+        const storage = profileKey('goliath.' + name);
+        const items = JSON.parse(localStorage.getItem(storage) || '[]');
+        const incoming = missing(source, items);
+        if (items.length + incoming.length > limit) {
+          status('Make space first. The limit is ' + limit + ' ' + field + '.', true);
+          return;
+        }
+        const safe = field === 'agents' ? incoming.map(a => ({ ...a, tools: 'none', servers: [], autoRun: false })) : incoming;
+        localStorage.setItem(storage, JSON.stringify(items.concat(safe)));
+        location.reload();
+      });
+    }
+    const github = guestStore('github');
+    if (!goliathGitHub.connected() && (github.token || github.accounts?.length)) {
+      action('restore', 'Copy GitHub accounts and reload', () => {
+        const source = guestStore('github');
+        if (goliathGitHub.connected()) return;
+        const accounts = (source.accounts || [source]).map(goliathGitHub.cleanAccount).filter(Boolean);
+        if (!accounts.length) throw new Error();
+        localStorage.removeItem(goliathGitHub.askKey);
+        goliathGitHub.write({ accounts, repo: source.repo, branch: source.branch });
+        location.reload();
+      });
+    }
+    el('guest').hidden = !el('restore').childElementCount;
+  }
+
+  // The server receives only a sealed package. The random AES key is shown
+  // once on the sending device and entered manually on the receiving device.
+  const encode = value => new TextEncoder().encode(value);
+  const additionalData = encode('goliath/transfer/v1/' + id);
+  const base64 = bytes => btoa(String.fromCharCode(...bytes));
+  let ticket = null;
+  let hideCode;
+  function clearCode() {
+    clearTimeout(hideCode);
+    el('issued').hidden = true;
+    el('code').value = el('receive').value = '';
+    ticket = null;
+  }
+  async function transfer(mode, name) {
+    if (busy || expired || (mode === 'receive' && !canReload())) return;
+    const report = message => { el('transfer-status').textContent = message; };
+    const rpc = (operation, body) => request('/rest/v1/rpc/goliath_' + operation + '_connections',
+      'POST', body, session.access_token);
+    setBusy(true);
+    report('Working…');
+    try {
+      if (session.expires_at <= Date.now() / 1000 + 60) await refresh();
+      if (mode === 'cancel') {
+        await rpc('finish', { expected: ticket });
+        clearCode();
+        report('Transfer canceled.');
+        return;
+      }
+      if (mode === 'send') {
+        const key = readCloudStore().keys[name];
+        if (!key) throw new Error();
+        const secret = crypto.getRandomValues(new Uint8Array(16));
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const aes = await crypto.subtle.importKey('raw', secret, 'AES-GCM', false, ['encrypt']);
+        const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData }, aes,
+          encode(JSON.stringify({ provider: name, key })));
+        const next = await rpc('send', { payload: base64(iv) + base64(new Uint8Array(data)) });
+        if (!next || !dialog.open) return;
+        clearCode();
+        ticket = next;
+        el('code').value = Array.from(secret, b => b.toString(16).padStart(2, '0')).join('').match(/.{4}/g).join('-');
+        el('issued').hidden = false;
+        hideCode = setTimeout(clearCode, 600000);
+        report('Enter this code on your other device. Closing Account hides it.');
+        return;
+      }
+      const code = el('receive').value.replace(/[\s-]/g, '');
+      if (!/^[0-9a-f]{32}$/i.test(code)) return report('Enter all 32 characters of the transfer code.');
+      const [item] = await rpc('get', {});
+      if (!item) return report('No active transfer. Create a new code on the first device.');
+      const secret = Uint8Array.from(code.match(/../g), b => parseInt(b, 16));
+      const aes = await crypto.subtle.importKey('raw', secret, 'AES-GCM', false, ['decrypt']);
+      const bytes = Uint8Array.from(atob(item.ciphertext), c => c.charCodeAt(0));
+      const data = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12), additionalData }, aes, bytes.slice(12));
+      const { provider, key } = JSON.parse(new TextDecoder().decode(data));
+      if (!Object.hasOwn(cloudProviders, provider) || typeof key !== 'string' || !key) throw new Error();
+      if (readCloudStore().keys[provider]) return report('Already connected. Your existing key was kept.');
+      report('Checking the key with ' + cloudProviders[provider].label + '…');
+      const models = await listCloudModels(cloudProviders[provider], key, AbortSignal.timeout(20000));
+      if (!models.length || !dialog.open || !canReload()) return report('No models available. Try again.');
+      if (!await rpc('finish', { expected: item.ticket })) return report('Code expired or already used.');
+      if (!addCloudKey(provider, key, models)) return report('Already connected. Your existing key was kept.');
+      clearCode();
+      location.reload();
+    } catch {
+      report('Transfer failed. Check the code, provider access and connection, then retry.');
+    } finally { setBusy(false); }
+  }
+  el('code').onclick = () => el('code').select();
+  el('cancel-transfer').onclick = () => transfer('cancel');
+  el('import').onclick = () => transfer('receive');
+  dialog.addEventListener('close', () => {
+    clearCode();
+    el('transfer-status').textContent = '';
+  });
+
 
   function offer(row, dirty) {
     pending = row;
