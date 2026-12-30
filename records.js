@@ -308,6 +308,173 @@ function applySetup(id, row) {
   localStorage.setItem(key('sync'), JSON.stringify({ revision: row.revision, setup }));
 }
 
+// Bind the wrapped secret to the user and keep it in tab storage. The device key
+// stays non-exportable in IndexedDB. The wrapped secret lives only in this tab.
+const connectionVault = (() => {
+  const slot = 'goliath.vault.v1';
+  const bytes = text => new TextEncoder().encode(text);
+  const decode = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
+  function encode(buffer) {
+    const data = new Uint8Array(buffer);
+    let text = '';
+    for (let i = 0; i < data.length; i += 8192) text += String.fromCharCode(...data.subarray(i, i + 8192));
+    return btoa(text);
+  }
+  const aes = raw => crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+  async function seal(key, purpose, data) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: bytes(purpose) }, key, data);
+    return { nonce: encode(iv), ciphertext: encode(encrypted) };
+  }
+  function unseal(key, purpose, box) {
+    return crypto.subtle.decrypt({ name: 'AES-GCM', iv: decode(box.nonce), additionalData: bytes(purpose) },
+      key, decode(box.ciphertext));
+  }
+  async function deviceKey() {
+    const candidate = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    return new Promise((resolve, reject) => {
+      const open = indexedDB.open('goliath-device-v1', 1);
+      open.onupgradeneeded = () => open.result.createObjectStore('keys');
+      open.onerror = open.onblocked = () => reject(new Error('Device storage unavailable'));
+      open.onsuccess = () => {
+        const db = open.result;
+        const tx = db.transaction('keys', 'readwrite');
+        const store = tx.objectStore('keys');
+        const read = store.get('wrap');
+        read.onsuccess = () => { if (!read.result) store.add(candidate, 'wrap'); };
+        tx.oncomplete = () => resolve(read.result || candidate);
+        tx.onabort = () => reject(tx.error);
+        db.close();
+      };
+    });
+  }
+  const purpose = uid => 'goliath/connections/v1/' + uid;
+  const wrap = uid => 'goliath/session/v1/' + uid;
+  const pack = async (key, uid, value) => seal(key, purpose(uid), bytes(JSON.stringify(value)));
+  const unpack = async (key, uid, row) => row
+    ? JSON.parse(new TextDecoder().decode(await unseal(key, purpose(uid), row))) : {};
+  let key, cache, save, uid, state = {}, saving, dirty = false, conflict = false;
+  function report(text, error = false) {
+    document.getElementById('account-vault').textContent = text;
+    document.getElementById('open-account').toggleAttribute('data-vault-error', error);
+  }
+  async function login(id, password, remote) {
+    sessionStorage.removeItem(slot);
+    const material = await crypto.subtle.importKey('raw', bytes(password), 'PBKDF2', false, ['deriveBits']);
+    // The account UUID supplies 122 random salt bits, scoped to this purpose.
+    const raw = new Uint8Array(await crypto.subtle.deriveBits({
+      name: 'PBKDF2', salt: bytes(purpose(id)), iterations: 600000, hash: 'SHA-256'
+    }, material, 256));
+    try {
+      const secret = await aes(raw);
+      const wrapped = await seal(await deviceKey(), wrap(id), raw);
+      let row = await remote();
+      const value = await unpack(secret, id, row);
+      const cloudKey = profileKey('goliath.cloud', id);
+      const githubKey = profileKey('goliath.github', id);
+      const cloud = JSON.parse(localStorage.getItem(cloudKey)) || {};
+      const github = JSON.parse(localStorage.getItem(githubKey));
+      // An explicit null is a remote disconnect. Never resurrect it on login.
+      let changed = false;
+      if (!Object.hasOwn(value, 'claude') && cloud.keys?.anthropic) {
+        value.claude = { token: cloud.keys.anthropic, models: cloud.models?.anthropic || [] };
+        changed = true;
+      }
+      if (!Object.hasOwn(value, 'github') && github) {
+        const accounts = (github.accounts || [github]).map(goliathGitHub.cleanAccount).filter(Boolean).slice(0, 8);
+        if (!accounts.length) throw new Error('Unreadable GitHub connection');
+        value.github = { accounts, repo: github.repo || '', branch: github.branch || '' };
+        changed = true;
+      }
+      if (changed) row = await remote(await pack(secret, id, value), row?.revision);
+      sessionStorage.setItem(slot, JSON.stringify({ wrapped, row }));
+      if (cloud.keys?.anthropic) {
+        delete cloud.keys.anthropic;
+        localStorage.setItem(cloudKey, JSON.stringify(cloud));
+      }
+      if (github) localStorage.removeItem(githubKey);
+    } finally { raw.fill(0); }
+  }
+  async function resume(id, remote) {
+    uid = id;
+    save = remote;
+    try {
+      cache = JSON.parse(sessionStorage.getItem(slot));
+      if (!cache) throw new Error();
+      const raw = new Uint8Array(await unseal(await deviceKey(), wrap(uid), cache.wrapped));
+      try { key = await aes(raw); } finally { raw.fill(0); }
+      state = await unpack(key, uid, cache.row);
+      dirty = !!cache.pending;
+      if (dirty) await flush();
+      else report('Claude and GitHub sync automatically when you sign in.');
+    } catch {
+      key = null;
+      report('Connections locked. Sign out and sign in again. A password change may require your previous password.', true);
+    }
+  }
+  function flush() {
+    if (saving) return saving;
+    if (!dirty || conflict || !key) return Promise.resolve(!dirty);
+    saving = (async () => {
+      try {
+        while (dirty && key) {
+          const snapshot = state;
+          const box = await pack(key, uid, snapshot);
+          if (!key) return false;
+          const revision = cache.row?.revision;
+          cache.row = { ...box, revision };
+          cache.pending = true;
+          sessionStorage.setItem(slot, JSON.stringify(cache));
+          const row = await save(box, revision);
+          if (!key) return false;
+          cache.row = row;
+          cache.pending = false;
+          sessionStorage.setItem(slot, JSON.stringify(cache));
+          dirty = state !== snapshot;
+        }
+        report('Encrypted connections saved. Sign in on another device to load them.');
+        return true;
+      } catch (error) {
+        conflict = error.code === 409;
+        report(conflict ? 'Connections changed elsewhere. Sign in again to load them. Your changes here were not uploaded.'
+          : 'Connections not synced. Keep this tab open and retry Sync now.', true);
+        return false;
+      } finally { saving = null; }
+    })();
+    return saving;
+  }
+  function change(field, value) {
+    if (!key || conflict) throw new Error('Sign in again to unlock connections.');
+    if (JSON.stringify(state[field]) === JSON.stringify(value)) return;
+    state = { ...state, [field]: value };
+    dirty = true;
+    report('Encrypting connections…');
+    flush();
+  }
+  function clear() {
+    key = null;
+    state = {};
+    sessionStorage.removeItem(slot);
+  }
+  return { login, resume, flush, change, clear, get current() { return state; }, get unlocked() { return !!key && !conflict; } };
+})();
+
+
+// Route only signed-in GitHub credentials through the encrypted store.
+let githubFiles = [];
+function githubStorage() {
+  if (!accountSession) return localStorage;
+  return {
+    getItem: () => JSON.stringify(connectionVault.current.github ? { ...connectionVault.current.github, files: githubFiles } : null),
+    removeItem: () => { connectionVault.change('github', null); githubFiles = []; },
+    setItem: (_, text) => {
+      const { accounts, repo, branch, files } = JSON.parse(text);
+      connectionVault.change('github', { accounts, repo, branch });
+      githubFiles = files || [];
+    }
+  };
+}
+
 function setupAccount() {
   const url = document.querySelector('meta[name="goliath-supabase-url"]').content;
   const apikey = document.querySelector('meta[name="goliath-supabase-key"]').content;
@@ -373,13 +540,22 @@ function setupAccount() {
       user: { id: data.user.id, email: data.user.email } };
   }
 
-  async function refresh() {
+  let refreshing;
+  function refresh() {
+    return refreshing ||= renew().finally(() => { refreshing = null; });
+  }
+  async function renew() {
     try {
       session = credentials(await request('/auth/v1/token?grant_type=refresh_token', 'POST',
         { refresh_token: session.refresh_token }));
       if (id) sessionStorage.setItem(accountSessionKey, JSON.stringify(session));
     } catch (error) {
-      if ([400, 401, 403].includes(error.code)) expired = true;
+      if ([400, 401, 403].includes(error.code)) {
+        expired = true;
+        connectionVault.clear();
+        sessionStorage.removeItem(accountSessionKey);
+        location.reload();
+      }
       throw error;
     }
   }
@@ -400,6 +576,19 @@ function setupAccount() {
     return rows[0];
   }
 
+  async function vaultRemote(box, revision) {
+    const method = !box ? 'GET' : revision ? 'PATCH' : 'POST';
+    let path = '/rest/v1/goliath_connections?select=revision,nonce,ciphertext';
+    if (method !== 'POST') path += '&user_id=eq.' + session.user.id;
+    if (revision) path += '&revision=eq.' + encodeURIComponent(revision);
+    if (expired || !session) throw new Error();
+    if (session.expires_at <= Date.now() / 1000 + 60) await refresh();
+    const rows = await request(path, method, box, session.access_token);
+    if (!Array.isArray(rows)) throw new Error();
+    if (box && !rows[0]?.revision) throw Object.assign(new Error('Connection conflict'), { code: 409 });
+    return rows[0] || null;
+  }
+
   open.setAttribute('aria-label', label);
   el('title').textContent = label;
   el('form').hidden = !!id || !configured;
@@ -418,6 +607,11 @@ function setupAccount() {
   el('logout').onclick = async () => {
     if (!canReload()) return;
     setBusy(true);
+    if (!await connectionVault.flush() && !confirm('Unsynced connection changes will be lost. Sign out anyway?')) {
+      setBusy(false);
+      return;
+    }
+    connectionVault.clear();
     sessionStorage.removeItem(accountSessionKey);
     if (configured) {
       fetch(url + '/auth/v1/logout?scope=local', { method: 'POST', keepalive: true,
@@ -485,6 +679,7 @@ function setupAccount() {
     status('Connecting…');
     session = null;
     try {
+      const password = el('password').value;
       const data = await request('/auth/v1/' + (signup ? 'signup' : 'token?grant_type=password'),
         'POST', { email: el('email').value.trim(), password: el('password').value });
       if (signup && data?.id && !data.access_token) {
@@ -506,11 +701,16 @@ function setupAccount() {
         row = await remote('POST', initial);
       }
       if (!dialog.open || !canReload()) return;
+      // A damaged or inaccessible vault must never be replaced with an empty one.
+      try { await connectionVault.login(uid, password, vaultRemote); }
+      catch { connectionVault.clear(); }
+      if (!dialog.open || !canReload()) { connectionVault.clear(); return; }
       if (!previous || same(deviceSetup(uid), previous.setup)) applySetup(uid, row);
       sessionStorage.setItem(accountSessionKey, JSON.stringify(session));
       rememberImport(email, null);
       location.reload();
     } catch (error) {
+      if (session) connectionVault.clear();
       if (session) status('Could not load your setup. Check the connection and sign in again.', true);
       else if (signup && error.code >= 500) status('The account service could not complete signup. Confirmation email delivery may be unavailable. Your guest data is still here. Try again later.', true);
       else if (error.reason === 'email_not_confirmed') status('Confirm your email before signing in.', true);
@@ -552,10 +752,12 @@ function setupAccount() {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = label;
-    button.onclick = () => {
+    button.onclick = async () => {
       if (busy || expired || !canReload()) return;
       if (pending) return status('Resolve the settings update before copying connections.', true);
-      try { run(); } catch { status('Could not save the connection. Check device storage.', true); }
+      try {
+        if (await run() && await connectionVault.flush()) location.reload();
+      } catch { status('Could not save the connection. Check storage and sign in again.', true); }
     };
     el(parent).append(button);
   }
@@ -567,12 +769,13 @@ function setupAccount() {
     el('send').replaceChildren();
     for (const [name, provider] of Object.entries(cloudProviders)) {
       const label = name === 'anthropic' ? 'Claude' : provider.label;
+      if (name === 'anthropic' && !connectionVault.unlocked) continue;
       if (current.keys[name]) {
-        action('send', 'Create ' + label + ' code', () => transfer('send', name));
+        if (name !== 'anthropic') action('send', 'Create ' + label + ' code', () => transfer('send', name));
       } else if (guest.keys?.[name]) {
         action('restore', 'Copy ' + label + ' key and reload', () => {
           const source = guestStore('cloud');
-          if (addCloudKey(name, source.keys?.[name], source.models?.[name], source.active)) location.reload();
+          if (addCloudKey(name, source.keys?.[name], source.models?.[name], source.active)) return true;
           else status('This provider is already connected.', true);
         });
       }
@@ -600,7 +803,7 @@ function setupAccount() {
       });
     }
     const github = guestStore('github');
-    if (!goliathGitHub.connected() && (github.token || github.accounts?.length)) {
+    if (connectionVault.unlocked && !goliathGitHub.connected() && (github.token || github.accounts?.length)) {
       action('restore', 'Copy GitHub accounts and reload', () => {
         const source = guestStore('github');
         if (goliathGitHub.connected()) return;
@@ -608,7 +811,7 @@ function setupAccount() {
         if (!accounts.length) throw new Error();
         localStorage.removeItem(goliathGitHub.askKey);
         goliathGitHub.write({ accounts, repo: source.repo, branch: source.branch });
-        location.reload();
+        return true;
       });
     }
     el('guest').hidden = !el('restore').childElementCount;
@@ -677,7 +880,7 @@ function setupAccount() {
       if (!await rpc('finish', { expected: item.ticket })) return report('Code expired or already used.');
       if (!addCloudKey(provider, key, models)) return report('Already connected. Your existing key was kept.');
       clearCode();
-      location.reload();
+      if (await connectionVault.flush()) location.reload();
     } catch {
       report('Transfer failed. Check the code, provider access and connection, then retry.');
     } finally { setBusy(false); }
@@ -744,8 +947,8 @@ function setupAccount() {
     } catch { status('Could not store settings. Check available device space.', true); }
   };
   el('push').onclick = () => sync(true);
-  el('sync').onclick = () => sync();
-  window.addEventListener('online', () => sync());
+  el('sync').onclick = () => { connectionVault.flush(); sync(); };
+  window.addEventListener('online', () => { connectionVault.flush(); sync(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
   setInterval(() => {
     if (busy || expired || document.hidden || Date.now() < retryAfter) return;
@@ -757,5 +960,10 @@ function setupAccount() {
     } catch { status('Cannot read settings. Check device storage.', true); }
   }, 2000);
   status('Checking for changes…');
-  sync();
+  connectionVault.resume(id, vaultRemote).then(() => {
+    window.dispatchEvent(new Event('goliath-vault'));
+    goliathGitHub.changed();
+    if (dialog.open) connections();
+    sync();
+  });
 }

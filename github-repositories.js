@@ -34,7 +34,7 @@ const goliathGitHub = {
   /* The saved accounts, every repository they can change, and the chosen one. Older saves held one token. */
   read() {
     try {
-      const raw = JSON.parse(localStorage.getItem(goliathGitHub.storageKey) || 'null');
+      const raw = JSON.parse((globalThis.githubStorage?.() ?? localStorage).getItem(goliathGitHub.storageKey) || 'null');
       if (!raw || typeof raw !== 'object') return null;
       const list = Array.isArray(raw.accounts) ? raw.accounts : raw.token ? [{ token: raw.token, login: raw.login, scopes: raw.scopes, repos: raw.repos }] : [];
       const accounts = list.map(goliathGitHub.cleanAccount).filter(Boolean).slice(0, 8);
@@ -69,9 +69,9 @@ const goliathGitHub = {
     goliathGitHub.repos.clear();
     const accounts = (value?.accounts || []).map(goliathGitHub.cleanAccount).filter(Boolean).slice(0, 8);
     if (!accounts.length) {
-      localStorage.removeItem(goliathGitHub.storageKey);
+      (globalThis.githubStorage?.() ?? localStorage).removeItem(goliathGitHub.storageKey);
     } else {
-      localStorage.setItem(goliathGitHub.storageKey, JSON.stringify({
+      (globalThis.githubStorage?.() ?? localStorage).setItem(goliathGitHub.storageKey, JSON.stringify({
         accounts,
         repo: value.repo || '',
         branch: value.branch || '',
@@ -121,7 +121,7 @@ const goliathGitHub = {
     goliathGitHub.rootFiles(goliathGitHub.tokenFor(repo.full_name), repo.full_name, repo.branch).then((files) => {
       const now = goliathGitHub.read();
       if (now && now.repo === repo.full_name && files.length) {
-        localStorage.setItem(goliathGitHub.storageKey, JSON.stringify({ accounts: now.accounts, repo: now.repo, branch: now.branch, files }));
+        (globalThis.githubStorage?.() ?? localStorage).setItem(goliathGitHub.storageKey, JSON.stringify({ accounts: now.accounts, repo: now.repo, branch: now.branch, files }));
       }
     });
     return repo;

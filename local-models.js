@@ -1325,7 +1325,19 @@ async function listCloudModels(provider, key, signal) {
 
 function readCloudStore() {
   try {
-    const raw = JSON.parse(localStorage.getItem(cloudStorageKey) || 'null');
+    const raw = JSON.parse(localStorage.getItem(cloudStorageKey) || '{}');
+    if (typeof accountSession !== 'undefined' && accountSession) {
+      const claude = connectionVault.current.claude;
+      raw.keys ||= {};
+      delete raw.keys.anthropic;
+      if (claude) {
+        raw.keys.anthropic = claude.token;
+        raw.models ||= {};
+        raw.models.anthropic ||= claude.models;
+        const preferred = JSON.parse(localStorage.getItem(profileKey('goliath.preferred')));
+        if (!raw.active && preferred?.provider === 'anthropic') raw.active = preferred;
+      }
+    }
     const store = { keys: {}, models: {}, active: null };
     if (!raw || typeof raw !== 'object') return store;
     for (const name of Object.keys(cloudProviders)) {
@@ -1345,7 +1357,14 @@ function readCloudStore() {
 
 function writeCloudStore(store) {
   try {
-    localStorage.setItem(cloudStorageKey, JSON.stringify(store));
+    if (typeof accountSession !== 'undefined' && accountSession) {
+      const { anthropic, ...keys } = store.keys;
+      if (!connectionVault.unlocked && (anthropic || JSON.parse(localStorage.getItem(cloudStorageKey))?.keys?.anthropic)) return false;
+      if (anthropic !== connectionVault.current.claude?.token) {
+        connectionVault.change('claude', anthropic ? { token: anthropic, models: store.models.anthropic } : null);
+      }
+      localStorage.setItem(cloudStorageKey, JSON.stringify({ ...store, keys }));
+    } else localStorage.setItem(cloudStorageKey, JSON.stringify(store));
     return true;
   } catch {
     return false;
@@ -1475,7 +1494,9 @@ function setupCloudModels(models) {
 
   function save(next) {
     if (!writeCloudStore(next)) {
-      report('Could not update browser storage. Check available space and site permissions, then retry.', true);
+      report(typeof accountSession !== 'undefined' && accountSession && !connectionVault.unlocked
+        ? 'Connections locked. Check Account and sign in again.'
+        : 'Could not update browser storage. Check available space and site permissions, then retry.', true);
       return false;
     }
     store = next;
@@ -1538,7 +1559,7 @@ function setupCloudModels(models) {
     if (!save(next)) return;
     if (active?.endpoint.cloud && active.endpoint.provider.key === name) models.disconnect();
     render();
-    report(cloudProviders[name].label + ' key removed from this device.');
+    report(cloudProviders[name].label + ' key removed.');
   }
 
   function use(name, id) {
@@ -1558,6 +1579,12 @@ function setupCloudModels(models) {
     keyInput.placeholder = cloudProviders[providerInput.value]?.keyHint || '';
   });
   keyInput.placeholder = cloudProviders[providerInput.value]?.keyHint || '';
+  window.addEventListener('goliath-vault', () => {
+    store = readCloudStore();
+    if (store.active && !models.getActive()) use(store.active.provider, store.active.id);
+    render();
+    sync();
+  });
   // Follow credential changes in other tabs without adopting another tab's model choice.
   window.addEventListener('storage', (event) => {
     if (event.key !== cloudStorageKey && event.key !== null) return;

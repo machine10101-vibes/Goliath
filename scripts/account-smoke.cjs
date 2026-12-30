@@ -10,7 +10,7 @@ const html = readFileSync('index.html', 'utf8')
 const user = { id: 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa', email: 'test@example.invalid' };
 const prefix = 'goliath.user.' + user.id + '.goliath.';
 const errors = [];
-let parcel;
+let vault;
 let row, revision = 0, refreshes = 0, fail = false;
 
 async function device(browser, width) {
@@ -43,19 +43,16 @@ async function device(browser, width) {
     }
     assert.equal(req.headers().authorization, 'Bearer test-token');
     if (url.pathname === '/auth/v1/logout') return reply({});
-    if (url.pathname.startsWith('/rest/v1/rpc/')) {
-      const body = req.postDataJSON();
-      assert.doesNotMatch(req.postData(), /private|anthropic|claude|test-token|test-refresh/);
-      if (url.pathname.endsWith('send_connections')) {
-        parcel = { ticket: 'sample-ticket', ciphertext: body.payload };
-        return reply(parcel.ticket);
-      }
-      if (url.pathname.endsWith('get_connections')) return reply(parcel ? [parcel] : []);
-      if (url.pathname.endsWith('finish_connections')) {
-        assert.equal(body.expected, parcel.ticket);
-        parcel = null;
-        return reply(true);
-      }
+    if (url.pathname === '/rest/v1/goliath_connections') {
+      if (req.method() !== 'POST') assert.equal(url.searchParams.get('user_id'), 'eq.' + user.id);
+      if (req.method() === 'GET') return reply(vault ? [vault] : []);
+      if (req.method() === 'POST' && vault) return reply({}, 409);
+      if (req.method() === 'PATCH' && url.searchParams.get('revision') !== 'eq.' + vault.revision) return reply([]);
+      assert.doesNotMatch(req.postData(), /private|anthropic|claude|test-token|test-refresh|test-only-password/);
+      assert.deepEqual(Object.keys(req.postDataJSON()).sort(), ['ciphertext', 'nonce']);
+      assert.notEqual(req.postDataJSON().nonce, vault?.nonce);
+      vault = { ...req.postDataJSON(), revision: String(++revision) };
+      return reply([vault]);
     }
     assert.equal(url.pathname, '/rest/v1/goliath_setups');
     if (fail) return reply({}, 503);
@@ -135,42 +132,24 @@ async function login(page) {
     assert.equal(await desk.evaluate(() => Object.keys(readCloudStore().keys).length), 0);
     await desk.click('#open-account');
     await Promise.all([desk.waitForEvent('load'), desk.click('#account-restore button:has-text("GitHub")')]);
-    assert.equal(await desk.evaluate(() => goliathGitHub.connected()), true);
+    await desk.waitForFunction(() => goliathGitHub.connected());
     assert.equal(await desk.evaluate(() => localStorage.getItem(goliathGitHub.askKey)), null);
     await desk.click('#open-account');
     await Promise.all([desk.waitForEvent('load'), desk.click('#account-restore button:has-text("Claude")')]);
+    await desk.waitForFunction(() => readCloudStore().active);
     assert.equal(await desk.evaluate(() => readCloudStore().active.id), 'claude-opus-5-6');
     await desk.click('#open-account');
     assert.equal(await desk.isVisible('#account-guest'), false);
-    await desk.click('#account-transfer summary');
-    await desk.click('#account-send button:has-text("Claude")');
-    await desk.waitForSelector('#account-code');
-    await desk.click('#account-cancel-transfer');
-    await desk.waitForSelector('#account-transfer-status:text("Transfer canceled")');
-    assert.equal(parcel, null);
-    await desk.click('#account-send button:has-text("Claude")');
-    await desk.waitForSelector('#account-code');
-    const code = await desk.inputValue('#account-code');
-    assert.equal(code.length, 39);
-    assert.equal(await desk.evaluate(c => JSON.stringify(localStorage).includes(c), code), false);
-    await phone.click('#open-account');
-    await phone.click('#account-transfer summary');
-    await phone.fill('#account-receive', '0'.repeat(32));
-    await phone.click('#account-import');
-    await phone.waitForSelector('#account-transfer-status:text("Transfer failed")');
-    assert.equal(await phone.evaluate(() => Object.keys(readCloudStore().keys).length), 0);
-    await phone.fill('#account-receive', code);
-    await Promise.all([phone.waitForEvent('load'), phone.click('#account-import')]);
-    assert.equal(parcel, null);
-    assert.equal(await phone.evaluate(() => readCloudStore().active.id), 'claude-opus-5-6');
-    assert.equal(await phone.evaluate(() => goliathGitHub.connected()), false);
     await desk.keyboard.press('Escape');
     await phone.click('#open-account');
-    await phone.click('#account-transfer summary');
-    await phone.fill('#account-receive', code);
-    await phone.click('#account-import');
-    await phone.waitForSelector('#account-transfer-status:text("No active transfer")');
-    await phone.keyboard.press('Escape');
+    await Promise.all([phone.waitForEvent('load'), phone.click('#account-logout')]);
+    await phone.click('#open-account');
+    await phone.fill('#account-email', user.email);
+    await login(phone);
+    assert.equal(await phone.evaluate(() => readCloudStore().active.id), 'claude-opus-5-6');
+    assert.equal(await phone.evaluate(() => goliathGitHub.read().accounts[0].token), 'private');
+    assert.equal(await phone.evaluate(() => localStorage.getItem(goliathGitHub.askKey)), null);
+    assert.doesNotMatch(await phone.evaluate(() => JSON.stringify([localStorage, sessionStorage])), /private|test-only-password/);
     await phone.click('#open-prompts');
     await phone.waitForSelector('#prompt-results:has-text("Review")');
     await phone.keyboard.press('Escape');
@@ -206,7 +185,56 @@ async function login(page) {
     await Promise.all([phone.waitForEvent('load'), phone.click('#account-restore button:has-text("missing prompts")')]);
     await phone.waitForFunction(() => document.querySelector('#account-status').textContent.startsWith('Synced'));
     assert.deepEqual(row.setup.prompts.map(p => p.name), ['Review', 'Second']);
+    await phone.click('#workspace-jump');
+    assert(await phone.evaluate(() => scrollY > 0 && document.documentElement.scrollWidth <= innerWidth));
+    await phone.click('#work-prompts summary');
+    await phone.click('#work-prompts button:has-text("Review")');
+    assert.equal(await phone.inputValue('#prompt'), 'Review changes');
+    await phone.evaluate(() => {
+      session.projects[0].name = 'Test launch';
+      persist();
+      goliathDisplay.push('Workspace activity', 'complete');
+    });
+    await phone.fill('#workspace-search', 'Workspace activity');
+    await phone.waitForSelector('#work-activity p:has-text("Workspace activity")');
+    await phone.fill('#workspace-search', 'Test launch');
+    await phone.click('#work-projects button');
+    assert.equal(await phone.evaluate(() => session.mode), 'project');
+    assert.equal(await phone.evaluate(() => window.scrollY), 0);
+
+    const original = vault;
+    vault = { ...vault, ciphertext: (vault.ciphertext.startsWith('X') ? 'Y' : 'X') + vault.ciphertext.slice(1) };
+    const locked = await device(browser, 390);
+    await login(locked);
+    assert(await locked.evaluate(() => !goliathGitHub.connected() && !readCloudStore().keys.anthropic));
+    assert.match(await locked.textContent('#account-vault'), /locked/);
+    assert.equal(vault.revision, original.revision);
+    vault = original;
+
+    await phone.evaluate(() => goliathGitHub.write(null));
+    assert(await phone.evaluate(() => connectionVault.flush()));
+    await desk.evaluate(() => goliathGitHub.write(null));
+    assert.equal(await desk.evaluate(() => connectionVault.flush()), false);
+    assert.match(await desk.textContent('#account-vault'), /elsewhere/);
+    const fresh = await device(browser, 390);
+    await login(fresh);
+    assert.equal(await fresh.evaluate(() => goliathGitHub.connected()), false);
+    assert.equal(await fresh.evaluate(() => readCloudStore().keys.anthropic), 'private');
+    await fresh.click('#open-account');
+    await Promise.all([fresh.waitForEvent('load'), fresh.click('#account-logout')]);
+    assert.equal(await fresh.evaluate(() => sessionStorage.getItem('goliath.vault.v1')), null);
+    // A returning user with account-scoped data should never need a guest import.
+    vault = undefined;
+    const legacy = await device(browser, 1024);
+    await legacy.evaluate(k => {
+      localStorage.setItem(k + 'cloud', JSON.stringify({ keys: { anthropic: 'private' }, models: { anthropic: ['claude-opus-5-6'] } }));
+      localStorage.setItem(k + 'github', JSON.stringify({ accounts: [{ token: 'private', login: 'tester' }] }));
+    }, prefix);
+    await login(legacy);
+    assert(vault?.ciphertext);
+    assert(await legacy.evaluate(() => goliathGitHub.connected() && readCloudStore().keys.anthropic === 'private'));
+    assert.doesNotMatch(await legacy.evaluate(() => JSON.stringify([localStorage, sessionStorage])), /private|test-only-password/);
     assert.deepEqual(errors, []);
-    console.log('Account tests passed: signup, login, refresh, guest recovery, encrypted transfer, cancellation, replay, mobile, conflicts, retry, guest isolation.');
+    console.log('Account tests passed: signup, login, refresh, guest recovery, automatic encrypted login, mobile, conflicts, retry, guest isolation.');
   } finally { await browser.close(); }
 })().catch(e => { console.error(e, errors); process.exitCode = 1; });
