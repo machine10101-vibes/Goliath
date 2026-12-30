@@ -1,6 +1,6 @@
 // Only public command-center assets belong here. Auth and provider requests
 // never pass through this cache, even if they share the same origin later.
-const cacheName = 'goliath-shell-20261230d';
+const cacheName = 'goliath-shell-20261230e';
 const base = self.registration.scope;
 const assets = ['index.html', 'style.css', 'logo.png', 'records.js', 'adapter.js',
   'github-repositories.js', 'local-models.js', 'devices.js', 'chat.js',

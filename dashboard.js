@@ -403,7 +403,7 @@ function fillPrompt(text) {
 function showBusy() {
   const busy = Boolean(activeRun) || connecting;
   const transferFocus = document.activeElement === (busy ? runButton : stopButton);
-  for (const id of ['mode-project', 'chat-mode', 'chat-clear', 'new-thread', 'project-chip', 'save-chat', 'agent-pick', 'repo-pick']) {
+  for (const id of ['work-new-project', 'mode-project', 'chat-mode', 'chat-clear', 'new-thread', 'project-chip', 'save-chat', 'agent-pick', 'repo-pick']) {
     byId(id).disabled = busy;
   }
   runButton.hidden = busy;
@@ -1805,14 +1805,51 @@ function setupModelPicker() {
   const search = byId('model-search');
   const list = byId('model-results');
   const count = byId('model-count');
+  const source = byId('model-source');
+  const favorite = byId('favorite-model');
+  const storage = profileKey('goliath.favoriteModels.v1');
+  // Use the displayed destination and model ID. Never persist an endpoint token.
+  const identity = model => JSON.stringify([model.source, model.detail.split(' · ')[0], model.id]);
+  const favorites = new Set();
+  try {
+    const saved = JSON.parse(localStorage.getItem(storage));
+    if (Array.isArray(saved)) for (const item of saved) if (typeof item === 'string') favorites.add(item);
+  } catch { /* Catalog browsing works without storage. */ }
   let catalog = [];
+  let activeEntry;
+  favorite.onclick = () => {
+    if (!activeEntry) return;
+    const key = identity(activeEntry);
+    const wasSaved = favorites.has(key);
+    if (wasSaved) favorites.delete(key);
+    else favorites.add(key);
+    try { localStorage.setItem(storage, JSON.stringify([...favorites])); }
+    catch {
+      if (wasSaved) favorites.add(key);
+      else favorites.delete(key);
+      count.textContent = 'Could not save favorites. Check device storage.';
+      return;
+    }
+    refresh();
+  };
+  source.onchange = () => render();
   function render(limit = 24) {
     const matches = modelMatcher(search.value);
-    const results = catalog.filter((model) => matches(model.id, model.detail));
+    const results = catalog.filter(model => {
+      if (source.value === 'favorites' && !model.favorite) return false;
+      if (source.value.startsWith('source:') && source.value !== 'source:' + model.source) return false;
+      return matches(model.id, model.detail);
+    });
+    const exact = search.value.trim().toLowerCase();
+    if (exact) results.sort((a, b) => Number(b.id.toLowerCase() === exact) - Number(a.id.toLowerCase() === exact));
     const pinned = goliathAgents.active()?.model;
     const buttons = results.slice(0, limit).map((model) => {
       const button = choice(model.cloud ? model.id : modelLabel(model.id), model.detail, model.choose);
       button.dataset.kind = model.cloud ? 'cloud' : 'local';
+      if (model.favorite) {
+        button.dataset.favorite = 'true';
+        button.querySelector('small').prepend('★ ');
+      }
       button.title = model.id + ' · ' + model.detail;
       button.disabled = Boolean(pinned);
       if (model.current) button.setAttribute('aria-current', 'true');
@@ -1836,8 +1873,27 @@ function setupModelPicker() {
     byId('choose-local').hidden = !catalog.some((item) => !item.cloud);
     picker.hidden = !catalog.length;
     const active = runModel();
-    for (const entry of catalog) entry.current = entry.id === active?.id && entry.base === active.endpoint.base;
-    catalog.sort((a, b) => Number(b.current) - Number(a.current));
+    for (const entry of catalog) {
+      entry.current = entry.id === active?.id && entry.base === active.endpoint.base;
+      entry.favorite = favorites.has(identity(entry));
+    }
+    activeEntry = catalog.find(entry => entry.current);
+    favorite.hidden = !activeEntry;
+    favorite.textContent = activeEntry?.favorite ? '★ Favorited' : '☆ Favorite';
+    favorite.setAttribute('aria-pressed', String(!!activeEntry?.favorite));
+    favorite.title = activeEntry ? 'Toggle favorite for ' + activeEntry.id : '';
+    favorite.setAttribute('aria-label', favorite.title);
+    const filter = source.value;
+    const options = [new Option('All models', '')];
+    const total = catalog.filter(entry => entry.favorite).length;
+    if (total) options.push(new Option('Favorites (' + total + ')', 'favorites'));
+    for (const name of new Set(catalog.map(model => model.source))) {
+      options.push(new Option(name, 'source:' + name));
+    }
+    source.replaceChildren(...options);
+    source.value = options.some(option => option.value === filter) ? filter : '';
+    source.hidden = !total && options.length <= 2;
+    catalog.sort((a, b) => Number(b.current) - Number(a.current) || Number(b.favorite) - Number(a.favorite));
     render();
     updateTarget();
   }
@@ -1847,6 +1903,7 @@ function setupModelPicker() {
     if (['model-setup-panel', 'settings-agents', 'settings-cloud'].includes(settingsPicker.value)) cloud.sync();
     if (settingsPicker.value === 'model-setup-panel') {
       search.value = '';
+      source.value = '';
       refresh();
       if (!picker.hidden && !goliathAgents.active()?.model && matchMedia('(pointer:fine)').matches) {
         queueMicrotask(() => search.focus({ preventScroll: true }));
@@ -1864,6 +1921,7 @@ function setupModelPicker() {
 function navigateChoices(event, search, list) {
   if (event.isComposing || event.defaultPrevented) return;
   const item = event.target.closest('.choices button');
+  if (!item && event.target !== search) return;
   if (event.key === 'ArrowDown') (item?.nextElementSibling || list.firstElementChild)?.focus();
   else if (event.key === 'ArrowUp') (item ? item.previousElementSibling || search : list.lastElementChild)?.focus();
   else if (event.key === 'Enter' && event.target === search) list.firstElementChild?.click();
@@ -3061,6 +3119,7 @@ function openCommands() {
   const list = byId('command-results');
   const commands = [
     ['Focus command box', '/', () => promptInput.focus()],
+    ['Workspace', 'Search projects, prompts and activity', () => byId('workspace-jump').click()],
     ['Saved prompts', 'Browse or create', () => byId('open-prompts').click()],
     ['Account', 'Sign in and sync', () => byId('open-account').click()],
     ['Activity', 'Session', () => byId('open-activity').click()],
@@ -3096,9 +3155,22 @@ function openCommands() {
         if (matches(model.id, model.detail)) results.push([model.id, model.detail, model.choose]);
       }
     }
-    list.replaceChildren(...results.slice(0, 60).map(([name, category, run]) =>
-      choice(name, category, () => { dialog.close(); run(); })
-    ));
+    if (query) results.sort((a, b) => Number(b[0].toLowerCase() === query) - Number(a[0].toLowerCase() === query));
+    list.replaceChildren();
+    function appendPage(start) {
+      const buttons = results.slice(start, start + 60).map(([name, category, run]) =>
+        choice(name, category, () => { dialog.close(); run(); }));
+      list.append(...buttons);
+      if (start + 60 < results.length) {
+        const more = choice('Show more', (results.length - start - 60) + ' left', () => {
+          more.remove();
+          appendPage(start + 60);
+          list.children[start + 60]?.focus();
+        });
+        list.append(more);
+      }
+    }
+    appendPage(0);
     if (!results.length) list.textContent = 'No matching commands.';
     list.scrollTop = 0;
   }
@@ -3118,6 +3190,31 @@ function setupWorkspace() {
   const panel = byId('workspace');
   const search = byId('workspace-search');
   const log = byId('hud-log');
+  const sections = [...panel.querySelectorAll(':scope > details')];
+  const clear = byId('work-clear');
+  let previous;
+  const expanded = new Set();
+  byId('work-new-project').onclick = () => {
+    if (activeRun || connecting) return;
+    window.scrollTo(0, 0);
+    createProject(false);
+  };
+  byId('work-new-prompt').onclick = () => {
+    byId('open-prompts').click();
+    byId('prompt-create').click();
+  };
+  clear.onclick = () => {
+    search.value = '';
+    search.oninput();
+    search.focus({ preventScroll: true });
+  };
+  search.onkeydown = event => {
+    if (event.isComposing) return;
+    if (event.key === 'Escape' && search.value) {
+      event.preventDefault();
+      clear.click();
+    }
+  };
   byId('workspace-jump').onclick = () => {
     panel.scrollIntoView();
     byId('workspace-back').focus({ preventScroll: true });
@@ -3135,31 +3232,55 @@ function setupWorkspace() {
     const query = search.value.toLowerCase().trim();
     const matches = text => text.toLowerCase().includes(query);
     const projects = [];
-    const expanded = new Set([...panel.querySelectorAll('details[data-project][open]')].map(item => item.dataset.project));
+    const excerpt = text => {
+      const index = query ? text.toLowerCase().indexOf(query) : 0;
+      const start = Math.max(0, index - 44);
+      return (start ? '…' : '') + text.slice(start, start + 150).replace(/\s+/g, ' ') + (text.length > start + 150 ? '…' : '');
+    };
+    const threadDraft = thread => draftId === thread.id ? promptInput.value : drafts.get(thread.id) || '';
     for (const project of session.projects) {
       if (session.mode === 'chat' && unusedProject(project)) continue;
       const threads = project.threads.filter(thread => matches(project.name) || matches(thread.title)
-        || thread.messages.some(message => matches(message.content)));
+        || matches(threadDraft(thread)) || thread.messages.some(message => matches(message.content)));
       if (!threads.length) continue;
       const card = document.createElement('details');
       card.dataset.project = project.id;
       card.open = !!query || expanded.has(project.id);
       const title = document.createElement('summary');
       title.textContent = project.name;
+      const badge = document.createElement('span');
+      badge.textContent = threads.length + (threads.length === 1 ? ' thread' : ' threads');
+      title.append(badge);
+      card.ontoggle = () => {
+        if (!card.isConnected || query) return;
+        if (card.open) expanded.add(project.id);
+        else expanded.delete(project.id);
+      };
       card.append(title);
       for (const thread of threads) {
-        const button = choice(thread.title, thread.messages.length + ' messages', () => chooseThread(project, thread));
-
+        const match = query && thread.messages.find(message => matches(message.content));
+        const draft = threadDraft(thread);
+        const summary = match ? excerpt(match.content) : draft ? 'Draft · ' + excerpt(draft)
+          : thread.messages.length + (thread.messages.length === 1 ? ' message' : ' messages');
+        const button = choice(thread.title, summary, () => chooseThread(project, thread));
+        if (session.mode === 'project' && project.id === session.currentProjectId && thread.id === project.currentThreadId) {
+          button.setAttribute('aria-current', 'true');
+        }
         card.append(button);
       }
       projects.push(card);
     }
     group('projects', projects, 'Save a chat as a project to continue it here.');
     group('prompts', promptLibrary.read(false).filter(item => matches(item.name) || matches(item.text))
-      .map(item => choice(item.name, item.text.slice(0, 160), () => {
+      .map(item => choice(item.name, excerpt(item.text), () => {
         window.scrollTo(0, 0);
         promptLibrary.insert(item);
       })), 'Your saved prompts will appear here.');
+    renderActivity();
+  }
+  function renderActivity() {
+    const query = search.value.toLowerCase().trim();
+    const matches = text => text.toLowerCase().includes(query);
     const events = [...log.children].map(item => ({
       title: item.querySelector('span').textContent, time: item.querySelector('time').textContent, result: item.dataset.state
     }));
@@ -3173,19 +3294,40 @@ function setupWorkspace() {
       const line = document.createElement('p');
       const detail = document.createElement('small');
       detail.textContent = [item.time, item.result].filter(Boolean).join(' · ');
+      line.dataset.state = item.result || '';
       line.append(item.title, detail);
       return line;
     }), 'No recent activity.');
+    const total = sections.reduce((sum, section) => {
+      const count = Number(section.querySelector('summary span').textContent);
+      section.hidden = !!query && !count;
+      return sum + count;
+    }, 0);
+    byId('workspace-status').textContent = query ? total ? total + (total === 1 ? ' result' : ' results')
+      : 'Nothing found. Try another search.' : '';
   }
   let frame;
   function schedule() {
     if (!frame) frame = requestAnimationFrame(() => { frame = null; render(); });
   }
   search.oninput = () => {
-    if (search.value.trim()) for (const group of panel.querySelectorAll(':scope > details')) group.open = true;
+    clear.hidden = !search.value;
+    if (search.value.trim()) {
+      previous ||= sections.map(section => section.open);
+      sections.forEach(section => { section.open = true; });
+    } else if (previous) {
+      sections.forEach((section, index) => { section.open = previous[index]; });
+      previous = null;
+    }
     render();
   };
-  new MutationObserver(schedule).observe(log, { childList: true });
+  new MutationObserver(renderActivity).observe(log, { childList: true });
+  promptInput.addEventListener('input', () => {
+    if (session.mode === 'project' && panel.getBoundingClientRect().top < innerHeight) schedule();
+  });
+  new IntersectionObserver(entries => {
+    if (entries[0].isIntersecting) schedule();
+  }).observe(panel);
   window.addEventListener('workspace-change', schedule);
   window.addEventListener('storage', schedule);
   render();

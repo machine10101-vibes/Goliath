@@ -215,6 +215,9 @@ async function login(page) {
     assert.deepEqual(row.setup.prompts.map(p => p.name), ['Review', 'Second']);
     await phone.click('#workspace-jump');
     assert(await phone.evaluate(() => scrollY > 0 && document.documentElement.scrollWidth <= innerWidth));
+    await phone.click('#work-new-prompt');
+    await phone.waitForSelector('#prompt-editor');
+    await phone.keyboard.press('Escape');
     await phone.click('#work-prompts summary');
     await phone.click('#work-prompts button:has-text("Review")');
     assert.equal(await phone.inputValue('#prompt'), 'Review changes');
