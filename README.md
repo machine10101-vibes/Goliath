@@ -22,7 +22,9 @@ The client derives an AES-256-GCM key using PBKDF2-SHA-256 (600,000 iterations, 
 
 Reloads use an encrypted session copy and a wrapped key in tab storage, with a non-exportable wrapping key in IndexedDB. Sign-out removes the tab copy. Only use a trusted device and origin. Code running on that origin can access an unlocked session. Pre-account credentials remain in their original local storage. Keep the tab open until Account confirms upload. If a newer revision blocks an edit, sign in again and reapply it.
 
-Scroll below the command center to **Workspace**. Expand projects to open threads, insert a saved prompt into your draft or review recent activity. Search filters all three groups.
+Scroll below the command center to **Workspace**. Expand projects to open threads, insert a saved prompt into your draft or review recent activity. Search includes thread messages and drafts. Press Escape to clear the search and restore the groups you had open. Use **New project** or **New prompt** to create one from Workspace.
+
+Open the model picker and select **☆ Favorite** to save the active model for this account on this device. Filter by provider or Favorites, or use **Commands** to search by model ID. Exact IDs appear first. Select **Show more** to browse longer lists.
 
 Changes upload automatically while the app is open. **Account → Sync now** checks immediately. If another device has changes, save any drafts before loading the cloud copy. Concurrent edits require choosing one copy. While offline, pending changes stay on the device until sync resumes.
 

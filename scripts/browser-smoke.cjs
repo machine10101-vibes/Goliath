@@ -157,6 +157,15 @@ async function check(browser, width, height) {
   assert.equal(await text('#project-chip-name'), 'Alpha');
   assert.match(await text('#thread'), /follow up/);
   assert.equal(await page.locator('#thread-id option').count(), 2);
+  await click('#workspace-jump');
+  await fill('#workspace-search', 'follow up');
+  assert.match(await text('#work-projects details button[aria-current] small'), /follow up/i);
+  await fill('#workspace-search', 'missing-workspace-item');
+  assert.match(await text('#workspace-status'), /Nothing found/);
+  await esc();
+  assert.equal(await page.inputValue('#workspace-search'), '');
+  assert.equal(await page.locator('#work-prompts').evaluate(node => node.open), false);
+  await click('#workspace-back');
   await page.selectOption('#agent-pick', '__manage');
   await click('#agent-templates button:first-child');
   assert.equal(await page.inputValue('#agent-name'), 'Planner');
@@ -414,6 +423,11 @@ async function checkCatalog(browser) {
   await page.click('#command-manage');
   await page.waitForFunction(() => document.getElementById('model-count').textContent === '808 models');
   assert.equal(await page.textContent('#command-target'), 'claude-opus-5-5');
+  await page.click('#favorite-model');
+  assert.equal(await page.getAttribute('#favorite-model', 'aria-pressed'), 'true');
+  await page.selectOption('#model-source', 'favorites');
+  assert.equal(await page.textContent('#model-count'), '1 model');
+  await page.selectOption('#model-source', '');
   for (const value of ['Opus 5.6', 'opus-5-6', 'Claude Opus 5.6', 'OPUS5.6']) {
     await page.fill('#model-search', value);
     assert.equal(await page.textContent('#model-results button span'), 'claude-opus-5-6');
@@ -425,10 +439,18 @@ async function checkCatalog(browser) {
   await page.reload();
   await page.waitForSelector('#app');
   await page.click('#command-manage');
+  await page.selectOption('#model-source', 'favorites');
+  assert.equal(await page.textContent('#model-results button span'), 'claude-opus-5-5');
+  await page.selectOption('#model-source', '');
   await page.fill('#model-search', 'z-last');
   assert.equal(await page.textContent('#model-results button span'), 'z-last');
   await page.click('#settings-close');
   await page.keyboard.press('Control+k');
+  await page.fill('#command-search', 'fixture-');
+  await page.click('#command-results button:has-text("Show more")');
+  assert(await page.locator('#command-results button').count() > 61);
+  await page.fill('#command-search', 'fixture-80');
+  assert.equal(await page.textContent('#command-results button span'), 'fixture-80');
   await page.fill('#command-search', 'Opus 5.6');
   assert.equal(await page.textContent('#command-results button span'), 'claude-opus-5-6');
   assert.deepEqual(errors, []);
