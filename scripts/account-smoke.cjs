@@ -26,7 +26,10 @@ async function device(browser, width) {
     if (url.origin !== project) return route.abort();
     assert.equal(req.headers().apikey, 'sb_publishable_fake');
     const reply = (json, status = 200) => route.fulfill({ status, json, headers: { 'Access-Control-Allow-Origin': '*' } });
-    if (url.pathname === '/auth/v1/signup') return reply(user);
+    if (url.pathname === '/auth/v1/signup') {
+      if (fail) return reply({ error_code: 'unexpected_failure', msg: 'Error sending confirmation email' }, 500);
+      return reply(user);
+    }
     if (url.pathname === '/auth/v1/token') {
       const refreshing = url.searchParams.get('grant_type') === 'refresh_token';
       if (refreshing) refreshes++;
@@ -62,9 +65,28 @@ async function login(page) {
   try {
     const desk = await device(browser, 1366);
     await desk.click('#account-toggle');
+    await desk.check('#account-copy');
+    await desk.evaluate(() => localStorage.setItem('goliath.voice', 'bright'));
+    fail = true;
+    await desk.fill('#account-password', 'test-only-password');
+    await desk.click('#account-submit');
+    await desk.waitForSelector('#account-status:text("Confirmation email delivery may be unavailable")');
+    assert.equal(await desk.isChecked('#account-copy'), true);
+    assert.equal(await desk.evaluate(() => localStorage.getItem('goliath.voice')), 'bright');
+    assert.equal(row, undefined);
+    fail = false;
     await desk.fill('#account-password', 'test-only-password');
     await desk.click('#account-submit');
     await desk.waitForSelector('#account-status:text("Check your email")');
+    assert.equal(row, undefined);
+    assert.equal(await desk.evaluate(() => JSON.stringify(localStorage).includes('test-only-password')), false);
+    await desk.reload();
+    await desk.click('#open-account');
+    await desk.fill('#account-email', user.email);
+    assert.equal(await desk.isChecked('#account-copy'), true);
+    await desk.fill('#account-email', 'other@example.invalid');
+    assert.equal(await desk.isChecked('#account-copy'), false);
+    await desk.fill('#account-email', user.email);
     await desk.fill('#account-password', 'wrong');
     await desk.click('#account-submit');
     await desk.waitForSelector('#account-status:text("Sign-in failed")');
@@ -74,8 +96,9 @@ async function login(page) {
       localStorage.setItem('goliath.cloud', JSON.stringify({ active: { provider: 'anthropic', id: 'claude-opus-5-6' }, keys: { anthropic: 'private' } }));
       localStorage.setItem('goliath.voice', 'bright');
     });
-    await desk.check('#account-copy');
+    assert.equal(await desk.isChecked('#account-copy'), true);
     await login(desk);
+    assert.equal(await desk.evaluate(() => localStorage.getItem('goliath.pendingGuestImport.v1')), null);
     assert.equal(row.setup.model.id, 'claude-opus-5-6');
     assert.equal(refreshes, 1);
     const phone = await device(browser, 320);

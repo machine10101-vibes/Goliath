@@ -429,6 +429,38 @@ function setupAccount() {
     return;
   }
 
+  // Only remember the import choice on this device. Confirmation may open
+  // in another browser or cause Android to restart the original WebView.
+  const pendingKey = 'goliath.pendingGuestImport.v1';
+  const address = () => el('email').value.trim().toLowerCase();
+  function pendingImport() {
+    try {
+      const value = JSON.parse(localStorage.getItem(pendingKey));
+      if (value?.expires > Date.now() && value.uid && value.email) return value;
+      if (value) localStorage.removeItem(pendingKey);
+    } catch { /* Manual import remains available. */ }
+    return null;
+  }
+  function rememberImport(email, uid) {
+    try {
+      if (uid) localStorage.setItem(pendingKey, JSON.stringify({ email, uid, expires: Date.now() + 86400000 }));
+      else if (pendingImport()?.email === email) localStorage.removeItem(pendingKey);
+      return true;
+    } catch { return false; }
+  }
+  let restored = null;
+  function restoreChoice() {
+    const pending = pendingImport();
+    const match = pending && address() === pending.email ? pending : null;
+    if (match || restored) el('copy').checked = !!match;
+    restored = match;
+  }
+  el('email').addEventListener('input', restoreChoice);
+  el('copy').addEventListener('change', () => {
+    if (!el('copy').checked) rememberImport(address(), null);
+    restored = null;
+  });
+
   function toggle() {
     signup = !signup;
     el('password').value = '';
@@ -443,14 +475,22 @@ function setupAccount() {
     event.preventDefault();
     if (busy || id || !canReload()) return;
     setBusy(true);
+    const email = address();
+    const copy = el('copy').checked;
+    const expected = restored;
+    el('email').readOnly = el('copy').disabled = true;
     status('Connecting…');
     session = null;
     try {
       const data = await request('/auth/v1/' + (signup ? 'signup' : 'token?grant_type=password'),
         'POST', { email: el('email').value.trim(), password: el('password').value });
       if (signup && data?.id && !data.access_token) {
+        const saved = rememberImport(email, copy ? data.id : null);
         toggle();
-        status('Check your email to confirm your address, then sign in here.');
+        restoreChoice();
+        status('Check your email to confirm your address. ' + (!copy ? 'Then sign in here.'
+          : saved ? 'Return to this app on this device and sign in with the same email to copy your guest settings.'
+            : 'Return here and select the guest settings checkbox again before signing in.'));
         return;
       }
       session = credentials(data);
@@ -458,21 +498,26 @@ function setupAccount() {
       const previous = baseline(uid);
       let row = await remote('GET');
       if (!row) {
-        const initial = deviceSetup(!previous && el('copy').checked ? null : uid);
+        const importGuest = copy && !previous && (!expected || (expected.uid === uid && expected.email === email));
+        const initial = deviceSetup(importGuest ? null : uid);
         row = await remote('POST', initial);
       }
       if (!dialog.open || !canReload()) return;
       if (!previous || same(deviceSetup(uid), previous.setup)) applySetup(uid, row);
       sessionStorage.setItem(accountSessionKey, JSON.stringify(session));
+      rememberImport(email, null);
       location.reload();
     } catch (error) {
       if (session) status('Could not load your setup. Check the connection and sign in again.', true);
+      else if (signup && error.code >= 500) status('The account service could not complete signup. Confirmation email delivery may be unavailable. Your guest data is still here. Try again later.', true);
       else if (error.reason === 'email_not_confirmed') status('Confirm your email before signing in.', true);
       else if (error.reason === 'email_address_not_authorized') status('Public registration is waiting for email delivery setup. You can continue as a guest.', true);
       else if (error.code === 429) status('Too many attempts. Please try again later.', true);
+      else if (!error.code) status('Could not reach the account service. Your guest data is still here. Check your connection and retry.', true);
       else status(signup ? 'Could not create account. Check your email and password or try signing in.'
         : 'Sign-in failed. Check your connection, email and password.', true);
     } finally {
+      el('email').readOnly = el('copy').disabled = false;
       el('password').value = '';
       setBusy(false);
     }
