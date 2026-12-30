@@ -26,8 +26,8 @@
 </script>
 <base href="./">
 <link rel="icon" href="logo.png" type="image/png">
-<link rel="stylesheet" href="style.css?v=20261229d">
-<script src="records.js?v=20261230a" defer></script>
+<link rel="stylesheet" href="style.css?v=20261230b">
+<script src="records.js?v=20261230b" defer></script>
 <script src="adapter.js?v=20261229d" defer></script>
 <script src="github-repositories.js?v=20261229d" defer></script>
 <script src="local-models.js?v=20261229d" defer></script>
@@ -184,7 +184,7 @@
     <div class="sheet-body">
       <strong id="account-user"></strong>
       <p>Sync saved prompts, agent instructions, voice settings and your preferred cloud model across devices.</p>
-      <p>Chats, projects, keys, connections and tool permissions stay on this device. Keep secrets out of saved prompts and agents.</p>
+      <p>Chats, projects and tool permissions stay on this device. Keys are excluded from automatic sync. Keep secrets out of saved prompts and agents.</p>
       <form id="account-form" hidden>
         <label>Email<input required type="email" autocomplete="username" id="account-email"></label>
         <label>Password<input required type="password" autocomplete="current-password" id="account-password"></label>
@@ -193,6 +193,23 @@
       </form>
       <p role="status" id="account-status"></p>
       <div id="account-controls" hidden>
+        <section id="account-guest" hidden>
+          <h3>Restore from guest on this device</h3>
+          <p>Copy only your own data. Prompts and agents will sync. Connections stay local and tool approvals stay separate.</p>
+          <div id="account-restore" class="project-actions"></div>
+        </section>
+        <details id="account-transfer">
+          <summary>Transfer an AI key between devices</summary>
+          <p>Sign in to this account on both devices. Create a code on the device with the key, then enter it on the other device. The encrypted copy is available for 10 minutes. Never share the code.</p>
+          <div id="account-send" class="project-actions"></div>
+          <div id="account-issued" hidden>
+            <label>Private transfer code<input id="account-code" readonly autocomplete="off"></label>
+            <button id="account-cancel-transfer">Cancel transfer</button>
+          </div>
+          <label>Receive a key<input id="account-receive" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="48" placeholder="Enter your transfer code"></label>
+          <button id="account-import">Connect and reload</button>
+          <p id="account-transfer-status" role="status"></p>
+        </details>
         <div class="project-actions">
           <button id="account-sync">Sync now</button>
           <button id="account-pull" hidden>Use cloud and reload</button>
@@ -334,7 +351,7 @@
         </section>
         <section id="settings-cloud">
           <h3>Cloud models</h3>
-          <p class="settings-note">Add an API key to use a provider’s models. The key is saved in this browser only and is sent only to that provider. Usage is billed to your account with them.</p>
+          <p class="settings-note">Add an API key to use a provider’s models. Keys stay on this device unless you choose an encrypted transfer in Account. Usage is billed to your account with them.</p>
           <ul class="model-catalog" id="cloud-list" hidden></ul>
           <form id="cloud-form">
             <label>Provider

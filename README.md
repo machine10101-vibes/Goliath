@@ -6,9 +6,13 @@ Live site: [https://machine10101-vibes.github.io/Goliath/](https://machine10101-
 
 ## Accounts and sync
 
-Choose **Sign in → Create account**. Confirm your email and sign in on each device. To bring existing guest preferences into a new profile, check **Start a new profile with my guest settings** the first time you sign in. Existing cloud profiles take priority. Sign-in lasts for the tab or app session and survives a reload.
+Choose **Sign in → Create account**. Confirm your email and sign in on each device. To bring existing guest preferences into a new profile, check **Copy my guest settings on first sign-in** the first time you sign in. Existing cloud profiles take priority. Sign-in lasts for the tab or app session and survives a reload.
 
-Goliath syncs saved prompts, agent definitions and selection, voice and spoken reply preferences, and the preferred cloud model. Keep secrets out of prompts and agent instructions. Reconnect providers and grant tools separately on each device. Imported or changed agents start with tools and automatic execution disabled. Chats, projects, API keys, GitHub accounts, local models, MCP connections and approvals stay on the device, separated by account. Signing out returns to guest mode and leaves the device cache in browser storage. Use a private browser profile on shared devices.
+Goliath syncs saved prompts, agent definitions and selection, voice and spoken reply preferences, and the preferred cloud model. Keep secrets out of prompts and agent instructions. Grant tools separately on each device. Imported or changed agents start with tools and automatic execution disabled. Chats, projects, API keys, GitHub accounts, local models, MCP connections and approvals stay on the device, separated by account. Signing out returns to guest mode and leaves the device cache in browser storage. Use a private browser profile on shared devices.
+
+If connections are missing after sign-in, open **Account → Restore from guest** on the original browser or app. Copy the Claude key or GitHub accounts there. Existing keys stay unchanged and GitHub permissions require separate approval. You can also copy missing prompts and agents. The original guest data stays in place.
+
+For another device, sign into the same account and open **Account → Transfer an AI key between devices**. Create a code on the first device and type it into the second. The code is a random encryption key. Keep it private. Supabase holds one encrypted package per account, available through the transfer API for ten minutes. A successful claim or cancellation deletes it. Unclaimed expired ciphertext stays inaccessible through the API until overwritten or the account is deleted. The receiving device checks the key with its provider before saving. GitHub tokens never use this transfer.
 
 Changes upload automatically while the app is open. **Account → Sync now** checks immediately. If another device has changes, save any drafts before loading the cloud copy. Concurrent edits require choosing one copy. While offline, pending changes stay on the device until sync resumes.
 
@@ -79,7 +83,7 @@ Goliath loads your saved model list immediately and checks connected providers f
 
 Open **Settings → Cloud models**, choose a provider, paste its API key and choose **Add key**. Goliath checks the key by listing that provider’s models. Choose **Select model** and pick the model you want. Anthropic, OpenAI, Google Gemini and OpenRouter are supported.
 
-- The key is saved in this browser's storage and is sent only to that provider. **Remove** deletes it from this device. Anyone who can open this browser profile can read it, so do not add keys on a shared device.
+- The key is saved in this browser's storage and is sent directly to that provider. Optional transfers use an encrypted copy. **Remove** deletes it from this device. Anyone who can open this browser profile can read it, so do not add keys on a shared device.
 - Prompts go straight from the browser to the provider and are billed to your account there. Replies stream into the same threads as local models.
 - Goliath remembers the cloud model you last used and reconnects to it on the next visit. Replacing a key keeps your model selected if the provider still offers it. Removing the active provider disconnects that model.
 - Claude requests on Opus 5.5, Opus 5, Sonnet 5.5, Fable 5.1 and Fable 5.2 allow Anthropic's server-side fallback, so a declined request is retried on another Claude model.
