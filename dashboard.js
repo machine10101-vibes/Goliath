@@ -26,7 +26,7 @@ async function publishedRelease() {
 
 async function showAppUpdate() {
   const banner = byId('app-update');
-  if (!banner || !goliathAppShell) return;
+  if (!banner || !goliathAppShell || installedAppVersion() >= 15) return;
   const release = await androidRelease;
   if (!release || !(Number(release.versionCode) > installedAppVersion())) return;
   const label = banner.querySelector('[data-update-label]');
@@ -65,7 +65,12 @@ async function showAppDownloads() {
     /* The Android app hands every download to its APK installer, so the Windows row stays out of it. */
     const windowsRow = document.querySelector('.app-list [data-app="windows"]');
     if (windowsRow) windowsRow.hidden = true;
-    mark('android', 'You are using Goliath for Android. The interface updates from this site on its own, and the app tells you when a new version is ready.');
+    if (installedAppVersion() >= 15) {
+      byId('download-apk').textContent = 'Check for updates';
+      mark('android', 'Updates download automatically on Wi-Fi or mobile data, except when roaming. Android asks you to confirm installation. Choose Check for updates to install a saved update.');
+    } else {
+      mark('android', 'Install the latest APK once to enable automatic downloads for future updates.');
+    }
   }
   const [windows, android] = await Promise.all([versionOf('windows.json'), androidRelease]);
   if (android) byId('download-apk').href = androidMirror + 'goliath.apk?v=' + android.versionCode;

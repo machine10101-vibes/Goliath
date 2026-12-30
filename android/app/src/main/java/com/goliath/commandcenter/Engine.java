@@ -60,12 +60,12 @@ final class Engine {
     private volatile boolean failed;
     private volatile boolean busy;
     private volatile boolean updateCheckRunning;
-    private volatile boolean installOffered;
+    private final ExecutorService apkChecks = Executors.newSingleThreadExecutor();
+    private boolean checkingApk;
+    private boolean manualCheck;
+    private long offeredVersion;
     private volatile boolean awaitingInstallPermission;
-    private volatile boolean updateDeclined;
     private AlertDialog updateDialog;
-    private volatile int promptedVersion;
-    private volatile File pendingApk;
     private volatile long modelDownloadId = -1;
     private volatile long apkDownloadId = -1;
     private volatile boolean ticking;
@@ -116,44 +116,94 @@ final class Engine {
         });
     }
 
-    /** Refreshes the interface from main and installs a newer APK as soon as one is published. */
+    void leaveDashboard(Activity activity) {
+        if (foreground.get() != activity) return;
+        foreground.clear();
+        handler.removeCallbacks(updateLater);
+        if (updateDialog != null && updateDialog.isShowing()) {
+            updateDialog.dismiss();
+            offeredVersion = 0;
+        }
+        updateDialog = null;
+    }
+
     void watchUpdates(Activity activity) {
         foreground = new WeakReference<>(activity);
         handler.removeCallbacks(updateLater);
         handler.postDelayed(updateLater, UPDATE_INTERVAL_MS);
-        if (awaitingInstallPermission && pendingApk != null && pendingApk.isFile()) {
-            if (Build.VERSION.SDK_INT < 26 || activity.getPackageManager().canRequestPackageInstalls()) {
-                offerInstall(activity);
-            }
-            return;
-        }
         if (modelDownloadId < 0) modelDownloadId = prefs.getLong("model_download_id", -1);
-        if (apkDownloadId < 0) apkDownloadId = prefs.getLong("apk_download_id", -1);
-        if (modelDownloadId >= 0 || apkDownloadId >= 0) scheduleTick();
+        if (modelDownloadId >= 0) scheduleTick();
+        boolean resume = awaitingInstallPermission && activity.getPackageManager().canRequestPackageInstalls();
+        awaitingInstallPermission = false;
+        checkApk(resume, null);
         if (updateCheckRunning) return;
         updateCheckRunning = true;
         updates.execute(() -> {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
             try {
-                try {
-                    if (RepoSync.sync(app)) publish("Updated the interface from the repository.");
-                } catch (IOException ignored) {
-                    /* Keep the interface already on the phone. */
-                }
-                UpdateRelease remote = UpdateRelease.check();
-                if (remote == null || remote.code <= localVersion()) return;
-                if (apkDownloadId >= 0) return;
-                File ready = pendingApk;
-                Activity current = foreground.get();
-                if (current == null || current.isFinishing()) return;
-                if (ready != null && ready.isFile() && ready.length() > 1_000_000L) {
-                    promptedVersion = remote.code;
-                    current.runOnUiThread(() -> offerInstall(current));
-                    return;
-                }
-                askToUpdate(current, remote);
+                if (RepoSync.sync(app)) publish("Updated the interface from the repository.");
+            } catch (IOException ignored) {
+                // Keep the interface already on the phone.
             } finally {
                 updateCheckRunning = false;
+            }
+        });
+    }
+
+    // Entry points and DownloadManager state changes run on the main thread.
+    void checkApk(boolean manual, Runnable finished) {
+        if (apkDownloadId < 0) apkDownloadId = prefs.getLong("apk_download_id", -1);
+        if (apkDownloadId >= 0 && foreground.get() == null) {
+            // A terminal download may have completed while the process was gone.
+            // Keep its file for validation, and allow failed downloads to retry.
+            DownloadManager manager = app.getSystemService(DownloadManager.class);
+            if (manager != null && !stillRunning(manager, apkDownloadId)) clearDownload(false);
+        }
+        if (apkDownloadId >= 0) {
+            if (foreground.get() != null) scheduleTick();
+            if (finished != null) handler.post(finished);
+            return;
+        }
+        manualCheck |= manual;
+        if (checkingApk) {
+            if (finished != null) handler.post(finished);
+            return;
+        }
+        checkingApk = true;
+        apkChecks.execute(() -> {
+            try {
+                long installed = localVersion();
+                File dir = app.getExternalFilesDir(null);
+                if (dir == null) {
+                    if (foreground.get() != null) publish("Update storage unavailable. Goliath will retry later.");
+                    return;
+                }
+                File file = new File(dir, "updates/goliath.apk");
+                long cached = ApkUpdate.verifiedVersion(app, file);
+                if (file.isFile() && cached <= installed && installed != Long.MAX_VALUE) file.delete();
+                UpdateRelease remote = UpdateRelease.check();
+                handler.post(() -> {
+                    if (apkDownloadId >= 0) return;
+                    Activity activity = foreground.get();
+                    if (remote != null && remote.code > Math.max(installed, cached)) {
+                        try {
+                            enqueue(remote.apkUrl, "updates/goliath.apk", "Goliath update",
+                                    "application/vnd.android.package-archive", false);
+                        } catch (RuntimeException unavailable) {
+                            if (activity != null) publish("Could not start the update. Goliath will retry later.");
+                        }
+                    } else if (cached > installed && activity != null && !activity.isFinishing()) {
+                        showReady(activity, file, cached, manualCheck);
+                    } else if (manualCheck) {
+                        publish(remote == null ? "Could not check for updates. Try again when connected." : "Goliath is up to date.");
+                    }
+                });
+            } finally {
+                handler.post(() -> {
+                    checkingApk = false;
+                    manualCheck = false;
+                    if (finished != null) finished.run();
+                });
             }
         });
     }
@@ -215,8 +265,9 @@ final class Engine {
     }
 
     void downloadApk(String url) {
-        if (url == null || url.isEmpty()) return;
-        enqueue(url, "updates/goliath.apk", "Goliath update", "application/vnd.android.package-archive", false);
+        // WebView links can request a check, never choose an arbitrary installation source.
+        String path = url == null ? null : Uri.parse(url).getPath();
+        if (path != null && path.endsWith(".apk")) checkApk(true, null);
     }
 
     void importModel(Uri uri) {
@@ -278,43 +329,39 @@ final class Engine {
         });
     }
 
-    private void offerInstall(Activity activity) {
+    private void offerInstall(Activity activity, File apk) {
         if (activity.isFinishing()) return;
-        File apk = pendingApk;
         if (apk == null || !apk.isFile()) return;
-        boolean started = AppInstaller.install(activity, apk);
+        boolean started;
+        try {
+            started = AppInstaller.install(activity, apk);
+        } catch (RuntimeException error) {
+            publish("Could not open the Android installer. Retry in Settings → Apps.");
+            return;
+        }
         awaitingInstallPermission = !started;
         if (started) {
-            installOffered = true;
             publish("Confirm the install prompt to update Goliath.");
         } else {
             publish("Allow installs for Goliath. The update continues when you come back.");
         }
     }
 
-    private File updateFile() throws IOException {
-        File dir = new File(app.getCacheDir(), "updates");
-        if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Could not store the update.");
-        return new File(dir, "goliath.apk");
-    }
-
-    private void askToUpdate(Activity activity, UpdateRelease release) {
-        activity.runOnUiThread(() -> {
-            if (activity.isFinishing() || updateDeclined) return;
-            if (updateDialog != null && updateDialog.isShowing()) return;
-            report("update", "A Goliath update is available.", 0, 0, 0, "App update");
-            String name = release.name == null || release.name.isEmpty() ? "A newer Goliath" : "Goliath " + release.name;
-            updateDialog = new AlertDialog.Builder(activity)
-                    .setTitle("Update Goliath")
-                    .setMessage(name + " is ready. Download and install it?")
-                    .setPositiveButton("Download", (dialog, which) -> {
-                        promptedVersion = release.code;
-                        enqueue(release.apkUrl, "updates/goliath.apk", "Goliath update", "application/vnd.android.package-archive", false);
-                    })
-                    .setNegativeButton("Not now", (dialog, which) -> updateDeclined = true)
-                    .setOnCancelListener(dialog -> updateDeclined = true)
-                    .show();
-        });
+    private void showReady(Activity activity, File file, long code, boolean manual) {
+        if (updateDialog != null && updateDialog.isShowing()) return;
+        if (!manual && offeredVersion == code) return;
+        offeredVersion = code;
+        if (manual) {
+            offerInstall(activity, file);
+            return;
+        }
+        report("idle", "Update downloaded. Install from Settings → Apps.", -1, 0, 0, "App update");
+        updateDialog = new AlertDialog.Builder(activity)
+                .setTitle("Goliath update downloaded")
+                .setMessage("Install now or finish later in Settings → Apps.")
+                .setPositiveButton("Install", (dialog, which) -> offerInstall(activity, file))
+                .setNegativeButton("Later", null)
+                .show();
     }
 
     private long localVersion() {
@@ -643,8 +690,7 @@ final class Engine {
     private void enqueue(String url, String subPath, String title, String mime, boolean model) {
         DownloadManager manager = (DownloadManager) app.getSystemService(Context.DOWNLOAD_SERVICE);
         if (manager == null) {
-            busy = false;
-            failed = true;
+            if (model) { failed = true; busy = false; }
             report("error", "Downloads are unavailable on this phone.", -1, 0, 0, title);
             return;
         }
@@ -660,7 +706,7 @@ final class Engine {
         File dest = new File(app.getExternalFilesDir(null), subPath);
         File parent = dest.getParentFile();
         if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
-            busy = false;
+            if (model) busy = false;
             report("error", "Could not store " + title + ".", -1, 0, 0, title);
             return;
         }
@@ -671,13 +717,13 @@ final class Engine {
         request.setMimeType(mime);
         request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE);
         request.setAllowedOverMetered(true);
-        request.setAllowedOverRoaming(true);
+        request.setAllowedOverRoaming(model);
         request.setDestinationInExternalFilesDir(app, null, subPath);
         long id;
         try {
             id = manager.enqueue(request);
         } catch (RuntimeException error) {
-            busy = false;
+            if (model) busy = false;
             report("error", "Could not start downloading " + title + ". " + (error.getMessage() == null ? "" : error.getMessage()), -1, 0, 0, title);
             return;
         }
@@ -689,7 +735,7 @@ final class Engine {
             prefs.edit().putLong("apk_download_id", id).apply();
         }
         report(model ? "download" : "update", "Downloading " + title + "…", 0, 0, 0, title);
-        scheduleTick();
+        if (model || foreground.get() != null) scheduleTick();
     }
 
     private boolean stillRunning(DownloadManager manager, long id) {
@@ -713,7 +759,7 @@ final class Engine {
     private void onTick() {
         boolean more = false;
         more |= poll(modelDownloadId, true);
-        more |= poll(apkDownloadId, false);
+        if (foreground.get() != null) more |= poll(apkDownloadId, false);
         if (more) handler.postDelayed(tick, 500);
         else ticking = false;
     }
@@ -756,14 +802,20 @@ final class Engine {
                     report("loading", "Download finished. Loading " + file.getName() + " from this phone.", -1, done, total, title);
                     work.execute(() -> startProcess(file, false));
                 } else {
-                    pendingApk = file;
-                    Activity current = foreground.get();
-                    if (current != null && !current.isFinishing()) offerInstall(current);
+                    apkChecks.execute(() -> {
+                        long code = ApkUpdate.verifiedVersion(app, file);
+                        long installed = localVersion();
+                        handler.post(() -> {
+                            Activity current = foreground.get();
+                            if (current == null || current.isFinishing() || apkDownloadId >= 0) return;
+                            if (code > installed) showReady(current, file, code, false);
+                            else report("error", "Update verification failed. Goliath will retry later.", -1, 0, 0, title);
+                        });
+                    });
                 }
                 return false;
             }
-            busy = false;
-            failed = model;
+            if (model) { busy = false; failed = true; }
             int reasonIndex = cursor.getColumnIndex(DownloadManager.COLUMN_REASON);
             int reason = reasonIndex >= 0 ? cursor.getInt(reasonIndex) : 0;
             String why = reason == DownloadManager.ERROR_INSUFFICIENT_SPACE

@@ -48,7 +48,17 @@ async function checkAndroidUpdates(browser) {
   await page.evaluate(() => androidRelease);
   assert.equal(await page.isVisible('#app-update'), false);
   await page.close();
-  console.log('Android update mirror, delayed publication and offline checks passed.');
+  const auto = await browser.newPage({ userAgent: 'GoliathApp/15' });
+  await auto.route(site + '**', route => route.fulfill({
+    json: { versionCode: 16, versionName: 'future' }, headers: { 'Access-Control-Allow-Origin': '*' }
+  }));
+  await signIn(auto);
+  await auto.waitForSelector('#download-apk[href$="?v=16"]', { state: 'attached' });
+  assert.equal(await auto.isVisible('#app-update'), false);
+  assert.equal(await auto.textContent('#download-apk'), 'Check for updates');
+  assert.match(await auto.textContent('#apps-current'), /automatically/);
+  await auto.close();
+  console.log('Android automatic update UI, legacy mirror and offline checks passed.');
 }
 
 async function check(browser, width, height) {
