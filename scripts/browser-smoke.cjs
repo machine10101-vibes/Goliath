@@ -57,7 +57,22 @@ async function checkAndroidUpdates(browser) {
   assert.equal(await auto.isVisible('#app-update'), false);
   assert.equal(await auto.textContent('#download-apk'), 'Check for updates');
   assert.match(await auto.textContent('#apps-current'), /automatically/);
+  assert.equal(await auto.textContent('#apk-installed'), '1.4.9');
+  assert.equal(await auto.textContent('#apk-state'), 'New version available');
+  await auto.evaluate(() => window.goliathApplyStatus({phase: 'update', percent: 42, detail: 'Downloading'}));
+  assert.match(await auto.textContent('#apk-state'), /42%/);
   await auto.close();
+  const current = await browser.newPage({ userAgent: 'GoliathApp/16 GoliathVersion/1.4.10', viewport: { width: 320, height: 568 } });
+  await current.route(site + '**', route => route.fulfill({
+    json: { versionCode: 16, versionName: '1.4.10' }, headers: { 'Access-Control-Allow-Origin': '*' }
+  }));
+  await signIn(current);
+  await current.evaluate(() => openSettings('settings-apps'));
+  await current.waitForSelector('#apk-state[data-state=current]');
+  assert.equal(await current.textContent('#apk-installed'), '1.4.10');
+  assert.equal(await current.textContent('#apk-state'), 'Up to date');
+  assert(await current.locator('#settings-apps').evaluate(node => node.scrollWidth <= node.clientWidth));
+  await current.close();
   console.log('Android automatic update UI, legacy mirror and offline checks passed.');
 }
 
@@ -196,8 +211,22 @@ async function check(browser, width, height) {
   assert.match(await text('#thread'), /follow up/);
   assert.equal(await page.locator('#thread-id option').count(), 2);
   await click('#workspace-jump');
+  await fill('#prompt', 'Unfinished example');
+  await click('[data-filter="drafts"]');
+  assert.match(await text('#work-projects details button[aria-current] small'), /Unfinished example/);
+  assert(await page.isHidden('#work-prompts'));
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await click('[data-filter="activity"]');
+  assert(await page.isHidden('#work-projects'));
+  await click('[data-filter="all"]');
   await fill('#workspace-search', 'follow up');
   assert.match(await text('#work-projects details button[aria-current] small'), /follow up/i);
+  assert.equal(await text('#work-projects button[aria-current] small mark'), 'follow up');
+  await click('#work-projects button[aria-current]');
+  assert.match(await text('#thread .search-hit'), /follow up/);
+  assert.equal(await page.inputValue('#prompt'), 'Unfinished example');
+  await fill('#prompt', '');
+  await click('#workspace-jump');
   await fill('#workspace-search', 'missing-workspace-item');
   assert.match(await text('#workspace-status'), /Nothing found/);
   await esc();

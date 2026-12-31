@@ -39,6 +39,20 @@ async function showAppUpdate() {
 }
 
 const androidRelease = publishedRelease();
+let apkProgress = '';
+function paintApkStatus(release) {
+  if (!goliathAppShell) return;
+  const code = installedAppVersion();
+  const version = /GoliathVersion\/([\d.]+)/.exec(navigator.userAgent)?.[1];
+  byId('apk-installed').textContent = version || (code === 15 ? '1.4.9' : 'Build ' + code);
+  byId('apk-latest').textContent = release?.versionName || 'Unavailable';
+  const available = release && release.versionCode > code;
+  const state = byId('apk-state');
+  state.textContent = apkProgress || (!release ? 'Unable to check. Will retry later.' :
+    available ? 'New version available' : 'Up to date');
+  state.dataset.state = apkProgress || available ? 'active' : release ? 'current' : 'offline';
+  byId('apk-status').hidden = false;
+}
 showAppUpdate();
 
 /* Settings → Apps: the Windows and Android downloads, with the published versions and the one in use. */
@@ -65,19 +79,27 @@ async function showAppDownloads() {
     /* The Android app hands every download to its APK installer, so the Windows row stays out of it. */
     const windowsRow = document.querySelector('.app-list [data-app="windows"]');
     if (windowsRow) windowsRow.hidden = true;
+    byId("windows-install-note").hidden = true;
     if (installedAppVersion() >= 15) {
       byId('download-apk').textContent = 'Check for updates';
-      mark('android', 'Updates download automatically on Wi-Fi or mobile data, except when roaming. Android asks you to confirm installation. Choose Check for updates to install a saved update.');
+      mark('android', 'Updates download automatically unless roaming. Android asks before installing.');
     } else {
       mark('android', 'Install the latest APK once to enable automatic downloads for future updates.');
     }
   }
-  const [windows, android] = await Promise.all([versionOf('windows.json'), androidRelease]);
+  const [windows, android] = await Promise.all([goliathAppShell ? null : versionOf('windows.json'), androidRelease]);
+  paintApkStatus(android);
   if (android) byId('download-apk').href = androidMirror + 'goliath.apk?v=' + android.versionCode;
   const windowsLabel = byId('app-windows-version');
   if (windowsLabel && windows?.version) windowsLabel.textContent = 'Version ' + windows.version + ' · Windows 10 or 11, 64-bit';
   const androidLabel = byId('app-android-version');
-  if (androidLabel && android?.versionName) androidLabel.textContent = 'Version ' + android.versionName + ' · runs models on the phone';
+  if (goliathAppShell) {
+    androidLabel.textContent = installedAppVersion() >= 15 ? 'Automatic downloads on' : 'Manual upgrade needed';
+    byId('settings').addEventListener('sectionchange', async () => {
+      if (byId('settings-apps').hidden) return;
+      paintApkStatus(await publishedRelease());
+    });
+  } else if (androidLabel && android?.versionName) androidLabel.textContent = 'Version ' + android.versionName + ' · runs models on the phone';
 }
 
 showAppDownloads();
@@ -2559,7 +2581,18 @@ renderModelCatalog();
   let seenPhase = '';
   window.goliathApplyStatus = (status) => {
     if (typeof applyStatus === 'function') applyStatus(status);
-    paintModelProgress(status);
+    if (goliathAppShell && status?.phase === 'update') {
+      apkProgress = status.percent >= 0 ? 'Downloading update · ' + status.percent + '%' : 'Downloading update…';
+      byId('apk-state').textContent = apkProgress;
+      byId('apk-state').dataset.state = 'active';
+    } else if (goliathAppShell && /^(Update downloaded|Confirm the install|Allow installs|Update verification failed|Goliath is up to date)/.test(status?.detail || '')) {
+      apkProgress = status.detail.startsWith('Update downloaded') ? 'Downloaded · Ready to install' : status.detail;
+      byId('apk-state').textContent = apkProgress;
+    } else if (goliathAppShell && apkProgress.startsWith('Downloading') && status?.phase === 'error') {
+      apkProgress = '';
+      byId('apk-state').textContent = 'Download interrupted · Will retry';
+    }
+    if (status?.phase !== 'update') paintModelProgress(status);
     const phase = status && status.phase || '';
     if (phase !== seenPhase) {
       seenPhase = phase;
@@ -3199,6 +3232,24 @@ function setupWorkspace() {
   const log = byId('hud-log');
   const sections = [...panel.querySelectorAll(':scope > details')];
   const clear = byId('work-clear');
+  const filters = [...panel.querySelectorAll('[data-filter]')];
+  let filter = 'all';
+  for (const button of filters) button.onclick = () => {
+    filter = button.dataset.filter;
+    search.oninput();
+  };
+  const visibleGroup = id => filter === 'all' || id === (filter === 'drafts' ? 'projects' : filter);
+  function highlight(button, query) {
+    if (!query) return;
+    for (const part of button.children) {
+      const text = part.textContent;
+      const index = text.toLowerCase().indexOf(query);
+      if (index < 0) continue;
+      const mark = document.createElement('mark');
+      mark.textContent = text.slice(index, index + query.length);
+      part.replaceChildren(text.slice(0, index), mark, text.slice(index + query.length));
+    }
+  }
   let previous;
   const expanded = new Set();
   byId('work-new-project').onclick = () => {
@@ -3211,13 +3262,14 @@ function setupWorkspace() {
     byId('prompt-create').click();
   };
   clear.onclick = () => {
+    filter = 'all';
     search.value = '';
     search.oninput();
     search.focus({ preventScroll: true });
   };
   search.onkeydown = event => {
     if (event.isComposing) return;
-    if (event.key === 'Escape' && search.value) {
+    if (event.key === 'Escape' && (search.value || filter !== 'all')) {
       event.preventDefault();
       clear.click();
     }
@@ -3246,30 +3298,48 @@ function setupWorkspace() {
     };
     const threadDraft = thread => draftId === thread.id ? promptInput.value : drafts.get(thread.id) || '';
     for (const project of session.projects) {
+      if (!visibleGroup('projects')) break;
       if (session.mode === 'chat' && unusedProject(project)) continue;
-      const threads = project.threads.filter(thread => matches(project.name) || matches(thread.title)
-        || matches(threadDraft(thread)) || thread.messages.some(message => matches(message.content)));
+      const threads = project.threads.filter(thread => {
+        if (filter === 'drafts' && !threadDraft(thread).trim()) return false;
+        return matches(project.name) || matches(thread.title) || matches(threadDraft(thread))
+          || (filter !== 'drafts' && thread.messages.some(message => matches(message.content)));
+      });
       if (!threads.length) continue;
       const card = document.createElement('details');
       card.dataset.project = project.id;
-      card.open = !!query || expanded.has(project.id);
+      card.open = !!query || filter === 'drafts' || expanded.has(project.id);
       const title = document.createElement('summary');
       title.textContent = project.name;
       const badge = document.createElement('span');
       badge.textContent = threads.length + (threads.length === 1 ? ' thread' : ' threads');
       title.append(badge);
       card.ontoggle = () => {
-        if (!card.isConnected || query) return;
+        if (!card.isConnected || query || filter === 'drafts') return;
         if (card.open) expanded.add(project.id);
         else expanded.delete(project.id);
       };
       card.append(title);
       for (const thread of threads) {
-        const match = query && thread.messages.find(message => matches(message.content));
+        const match = query && filter !== 'drafts' && thread.messages.find(message => matches(message.content));
         const draft = threadDraft(thread);
         const summary = match ? excerpt(match.content) : draft ? 'Draft · ' + excerpt(draft)
           : thread.messages.length + (thread.messages.length === 1 ? ' message' : ' messages');
-        const button = choice(thread.title, summary, () => chooseThread(project, thread));
+        const button = choice(thread.title, summary, () => {
+          const blocked = activeRun || connecting;
+          chooseThread(project, thread);
+          if (blocked) return;
+          if (match) {
+            const turn = byId('thread').children[thread.messages.indexOf(match)];
+            if (!turn) return;
+            turn.tabIndex = -1;
+            turn.focus({ preventScroll: true });
+            turn.scrollIntoView({ block: 'start' });
+            turn.classList.add('search-hit');
+            setTimeout(() => turn.classList.remove('search-hit'), 3500);
+          } else if (filter === 'drafts') promptInput.focus();
+        });
+        highlight(button, query);
         if (session.mode === 'project' && project.id === session.currentProjectId && thread.id === project.currentThreadId) {
           button.setAttribute('aria-current', 'true');
         }
@@ -3283,6 +3353,7 @@ function setupWorkspace() {
         window.scrollTo(0, 0);
         promptLibrary.insert(item);
       })), 'Your saved prompts will appear here.');
+    for (const button of byId('work-prompts').querySelectorAll('button')) highlight(button, query);
     renderActivity();
   }
   function renderActivity() {
@@ -3307,10 +3378,11 @@ function setupWorkspace() {
     }), 'No recent activity.');
     const total = sections.reduce((sum, section) => {
       const count = Number(section.querySelector('summary span').textContent);
-      section.hidden = !!query && !count;
-      return sum + count;
+      section.hidden = !visibleGroup(section.id.slice(5)) || ((!!query || filter === 'drafts') && !count);
+      return sum + (section.hidden ? 0 : count);
     }, 0);
-    byId('workspace-status').textContent = query ? total ? total + (total === 1 ? ' result' : ' results')
+    byId('workspace-status').textContent = filter === 'drafts' && !query && !total
+      ? 'No unfinished project drafts on this device.' : query ? total ? total + (total === 1 ? ' result' : ' results')
       : 'Nothing found. Try another search.' : '';
   }
   let frame;
@@ -3318,8 +3390,10 @@ function setupWorkspace() {
     if (!frame) frame = requestAnimationFrame(() => { frame = null; render(); });
   }
   search.oninput = () => {
-    clear.hidden = !search.value;
-    if (search.value.trim()) {
+    for (const button of filters) button.setAttribute('aria-pressed', String(button.dataset.filter === filter));
+    clear.hidden = !search.value && filter === 'all';
+    clear.textContent = filter === 'all' ? 'Clear' : 'Reset';
+    if (search.value.trim() || filter !== 'all') {
       previous ||= sections.map(section => section.open);
       sections.forEach(section => { section.open = true; });
     } else if (previous) {
