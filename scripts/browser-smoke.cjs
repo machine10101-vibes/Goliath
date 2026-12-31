@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright');
 
-async function signIn(page) {
+async function signIn(page, url = pathToFileURL('index.html').href) {
   const user = { id: 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa', email: 'smoke@example.invalid' };
   const rows = new Map();
   await page.route('https://*.supabase.co/**', route => {
@@ -16,11 +16,50 @@ async function signIn(page) {
     if (req.method() !== 'GET') rows.set(path, { ...req.postDataJSON(), revision: String(Date.now()) });
     return reply(rows.has(path) ? [rows.get(path)] : []);
   });
-  await page.goto(pathToFileURL('index.html').href);
+  await page.goto(url);
   await page.fill('#account-email', user.email);
   await page.fill('#account-password', 'smoke-password');
   await page.click('#account-submit');
   await page.waitForSelector('#app');
+}
+
+async function checkLegacyUpgrade(browser) {
+  const assets = 'https://appassets.androidplatform.net/www/';
+  const site = 'https://machine10101-vibes.github.io/Goliath/';
+  const page = await browser.newPage({ userAgent: 'GoliathApp/14', viewport: { width: 360, height: 760 } });
+  await page.addInitScript(() => { window.GoliathNative = {}; });
+  await page.route(assets + '**', route => {
+    const file = new URL(route.request().url()).pathname.slice('/www/'.length);
+    return /^[\w.-]+$/.test(file) ? route.fulfill({ path: file }) : route.abort();
+  });
+  const requests = [];
+  await page.route(site + '**', route => {
+    const url = route.request().url();
+    if (url === site + 'version.json') return route.fulfill({
+      json: { versionCode: 16, versionName: '1.4.10' }, headers: { 'Access-Control-Allow-Origin': '*' }
+    });
+    if (url.includes('.apk')) requests.push(url);
+    return route.fulfill({ status: 204 });
+  });
+  const started = page.waitForRequest(site + 'goliath.apk?v=16');
+  await signIn(page, assets + 'index.html');
+  await page.waitForSelector('#app-update-link[hidden]', {state:'attached', timeout:5000});
+  await started;
+  assert.deepEqual(requests, [site + 'goliath.apk?v=16']);
+  assert.equal(await page.textContent('#apk-installed'), '1.4.8');
+  await page.evaluate(() => window.goliathApplyStatus({phase: 'update', detail: 'Downloading App update…', percent: 42}));
+  assert.match(await page.textContent('[data-update-label]'), /42%/);
+  await page.reload();
+  await page.waitForSelector('#app-update-link');
+  assert.equal(requests.length, 1);
+  await page.evaluate(() => window.goliathApplyStatus({phase: 'error', title: 'App update', detail: 'Download failed.'}));
+  await page.evaluate(() => document.getElementById('settings').close());
+  await Promise.all([page.waitForRequest(site + 'goliath.apk?v=16'), page.click('#app-update-link')]);
+  assert.deepEqual(requests, Array(2).fill(site + 'goliath.apk?v=16'));
+  await page.evaluate(() => window.goliathApplyStatus({phase: 'idle', detail: 'Confirm the install prompt to update Goliath.'}));
+  assert.match(await page.textContent('[data-update-label]'), /Confirm the install/);
+  await page.close();
+  console.log('Legacy Android handoff, progress, reload protection and retry passed.');
 }
 
 async function checkAndroidUpdates(browser) {
@@ -528,6 +567,7 @@ async function checkCatalog(browser) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
   try {
+    await checkLegacyUpgrade(browser);
     await checkAndroidUpdates(browser);
     await checkCatalog(browser);
     await checkRecovery(browser);

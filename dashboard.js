@@ -24,18 +24,80 @@ async function publishedRelease() {
   return null;
 }
 
+// Earlier WebViews already forward HTTPS APK navigations to Android's
+// DownloadManager. Build 15+ owns scheduling entirely in native code.
+function legacyDownloader() {
+  const code = installedAppVersion();
+  return code >= 11 && code < 15 && window.GoliathNative &&
+    location.origin === 'https://appassets.androidplatform.net' && window.top === window;
+}
+
+let legacyStatus = null;
 async function showAppUpdate() {
   const banner = byId('app-update');
   if (!banner || !goliathAppShell || installedAppVersion() >= 15) return;
   const release = await androidRelease;
-  if (!release || !(Number(release.versionCode) > installedAppVersion())) return;
+  if (!release || release.versionCode <= installedAppVersion()) return;
   const label = banner.querySelector('[data-update-label]');
   const link = byId('app-update-link');
-  const name = release.versionName ? 'Goliath ' + release.versionName : 'A newer Goliath';
-  if (label) label.textContent = name + ' is ready.';
-  if (link) link.href = androidMirror + 'goliath.apk?v=' + release.versionCode;
+  const name = release.versionName ? 'Goliath ' + release.versionName : 'Goliath update';
+  const apk = androidMirror + 'goliath.apk?v=' + release.versionCode;
+  label.textContent = name + ' is available.';
+  link.href = apk;
   banner.hidden = false;
-  window.goliathDisplay?.push(name + ' is ready. Download the update.', 'running');
+  if (!legacyDownloader()) return;
+
+  const key = 'goliath.apk.requested';
+  const target = String(release.versionCode);
+  function allowRetry() {
+    try {
+      if (localStorage.getItem(key) === target) localStorage.removeItem(key);
+    } catch { /* The link remains available. */ }
+  }
+  let timer;
+  function display(message, retry = false) {
+    clearTimeout(timer);
+    label.textContent = message;
+    link.hidden = !retry;
+    if (retry) link.textContent = 'Retry download';
+    apkProgress = message;
+    paintApkStatus(release);
+  }
+  function start() {
+    try { localStorage.setItem(key, target); } catch { /* Manual retry stays available. */ }
+    display('Starting ' + name + ' download…');
+    timer = setTimeout(() => {
+      display('Waiting for Android to start the update.', true);
+    }, 15000);
+  }
+  legacyStatus = status => {
+    if (!status) return;
+    const detail = status.detail || '';
+    if (status.phase === 'update' && /^Downloading /i.test(detail)) {
+      display(status.percent >= 0 ? name + ' downloading · ' + status.percent + '%' : name + ' downloading…');
+    } else if (/^(Confirm the install|Allow installs)/.test(detail)) {
+      display(detail);
+    } else if (status.phase === 'error' && /update|downloads are unavailable/i.test(status.title + ' ' + detail)) {
+      allowRetry();
+      display('Update interrupted. Check your connection or storage.', true);
+    } else return;
+    return true;
+  };
+  link.addEventListener('click', start);
+  byId('download-apk').addEventListener('click', start);
+  function requestOnce() {
+    if (document.hidden) return;
+    document.removeEventListener('visibilitychange', requestOnce);
+    try {
+      if (localStorage.getItem(key) === target) {
+        if (!apkProgress) display('Update already requested. Check Android notifications.', true);
+        return;
+      }
+    } catch { return; }
+    if (!apkProgress) link.click();
+  }
+  if (document.hidden) document.addEventListener('visibilitychange', requestOnce);
+  else requestOnce();
 }
 
 const androidRelease = publishedRelease();
@@ -44,7 +106,8 @@ function paintApkStatus(release) {
   if (!goliathAppShell) return;
   const code = installedAppVersion();
   const version = /GoliathVersion\/([\d.]+)/.exec(navigator.userAgent)?.[1];
-  byId('apk-installed').textContent = version || (code === 15 ? '1.4.9' : 'Build ' + code);
+  const prior = { 11: '1.4.5', 12: '1.4.6', 13: '1.4.7', 14: '1.4.8', 15: '1.4.9' };
+  byId('apk-installed').textContent = version || prior[code] || (code ? 'Build ' + code : 'Unknown');
   byId('apk-latest').textContent = release?.versionName || 'Unavailable';
   const available = release && release.versionCode > code;
   const state = byId('apk-state');
@@ -83,6 +146,8 @@ async function showAppDownloads() {
     if (installedAppVersion() >= 15) {
       byId('download-apk').textContent = 'Check for updates';
       mark('android', 'Updates download automatically unless roaming. Android asks before installing.');
+    } else if (legacyDownloader()) {
+      mark('android', 'Goliath requests the update automatically. Confirm installation when Android asks.');
     } else {
       mark('android', 'Install the latest APK once to enable automatic downloads for future updates.');
     }
@@ -94,7 +159,7 @@ async function showAppDownloads() {
   if (windowsLabel && windows?.version) windowsLabel.textContent = 'Version ' + windows.version + ' · Windows 10 or 11, 64-bit';
   const androidLabel = byId('app-android-version');
   if (goliathAppShell) {
-    androidLabel.textContent = installedAppVersion() >= 15 ? 'Automatic downloads on' : 'Manual upgrade needed';
+    androidLabel.textContent = installedAppVersion() >= 15 ? 'Automatic downloads on' : legacyDownloader() ? 'Upgrade to enable background checks' : 'Manual upgrade needed';
     byId('settings').addEventListener('sectionchange', async () => {
       if (byId('settings-apps').hidden) return;
       paintApkStatus(await publishedRelease());
@@ -2581,7 +2646,8 @@ renderModelCatalog();
   let seenPhase = '';
   window.goliathApplyStatus = (status) => {
     if (typeof applyStatus === 'function') applyStatus(status);
-    if (goliathAppShell && status?.phase === 'update') {
+    if (legacyStatus?.(status)) return;
+    if (goliathAppShell && status?.phase === 'update' && /^Downloading /i.test(status.detail || '')) {
       apkProgress = status.percent >= 0 ? 'Downloading update · ' + status.percent + '%' : 'Downloading update…';
       byId('apk-state').textContent = apkProgress;
       byId('apk-state').dataset.state = 'active';
