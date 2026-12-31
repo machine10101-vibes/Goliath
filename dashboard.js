@@ -2647,7 +2647,7 @@ renderModelCatalog();
   window.goliathApplyStatus = (status) => {
     if (typeof applyStatus === 'function') applyStatus(status);
     if (legacyStatus?.(status)) return;
-    if (goliathAppShell && status?.phase === 'update' && /^Downloading /i.test(status.detail || '')) {
+    if (goliathAppShell && status?.phase === 'update' && status.detail !== 'A Goliath update is available.') {
       apkProgress = status.percent >= 0 ? 'Downloading update · ' + status.percent + '%' : 'Downloading update…';
       byId('apk-state').textContent = apkProgress;
       byId('apk-state').dataset.state = 'active';
