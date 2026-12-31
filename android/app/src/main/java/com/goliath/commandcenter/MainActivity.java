@@ -530,13 +530,15 @@ public final class MainActivity extends AppCompatActivity implements Engine.List
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         String agent = settings.getUserAgentString();
         long versionCode = 0;
+        String versionName = "";
         try {
             android.content.pm.PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            versionName = info.versionName;
             versionCode = Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
         } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {
             versionCode = 0;
         }
-        settings.setUserAgentString(agent + " GoliathApp/" + versionCode);
+        settings.setUserAgentString(agent + " GoliathApp/" + versionCode + " GoliathVersion/" + versionName);
         webView.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> engine.downloadApk(url));
         webView.setWebChromeClient(new WebChromeClient() {
             @Override

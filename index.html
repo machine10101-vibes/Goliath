@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#070a11">
 <meta name="description" content="Run commands with Goliath on a local or cloud AI model.">
-<meta name="goliath-latest" content="15">
-<meta name="goliath-latest-name" content="1.4.9">
+<meta name="goliath-latest" content="16">
+<meta name="goliath-latest-name" content="1.4.10">
 <meta name="goliath-supabase-url" content="https://iscvdyiybnvpkgqglxjd.supabase.co">
 <meta name="goliath-supabase-key" content="sb_publishable_rBT1aSOegczX4c6PLn-h5A_8E1DNHaX">
 <title>Goliath — Command Center</title>
@@ -26,11 +26,11 @@
 </script>
 <base href="./">
 <link rel="icon" href="logo.png" type="image/png">
-<link rel="stylesheet" href="style.css?v=20261230g">
-<script src="records.js?v=20261230g" defer></script>
-<script src="adapter.js?v=20261230g" defer></script>
-<script src="github-repositories.js?v=20261230g" defer></script>
-<script src="local-models.js?v=20261230g" defer></script>
+<link rel="stylesheet" href="style.css?v=20261231a">
+<script src="records.js?v=20261231a" defer></script>
+<script src="adapter.js?v=20261231a" defer></script>
+<script src="github-repositories.js?v=20261231a" defer></script>
+<script src="local-models.js?v=20261231a" defer></script>
 </head>
 <body class="locked">
   <div id="boot" role="status">Opening Goliath…</div>
@@ -552,6 +552,11 @@
         <section id="settings-apps" class="apps">
           <h3>Apps</h3>
           <p class="settings-note" id="apps-current">Install Goliath on your computer or phone. Both apps keep their interface up to date from this site, and install new versions of themselves.</p>
+          <div id="apk-status" hidden>
+            <div><span>Installed</span><strong id="apk-installed"></strong></div>
+            <div><span>Latest</span><strong id="apk-latest">Checking…</strong></div>
+            <output id="apk-state" aria-live="polite">Checking for updates…</output>
+          </div>
           <ul class="app-list">
             <li data-app="windows">
               <span class="app-copy"><strong>Windows</strong><small id="app-windows-version">Windows 10 or 11, 64-bit</small></span>
@@ -562,7 +567,7 @@
               <a class="app-get" id="download-apk" href="https://machine10101-vibes.github.io/Goliath/goliath.apk" download>Download .apk</a>
             </li>
           </ul>
-          <p class="settings-note">Windows may say it protected your PC the first time, because the app is not code-signed. Choose More info, then Run anyway.</p>
+          <p id="windows-install-note" class="settings-note">Windows may say it protected your PC the first time, because the app is not code-signed. Choose More info, then Run anyway.</p>
         </section>
       </div>
     </div>
@@ -575,6 +580,13 @@
     <button id="workspace-back">↑ Command center</button>
   </div>
   <input type="search" id="workspace-search" aria-label="Search workspace" placeholder="Search projects, prompts and activity">
+  <div class="work-filters" role="group" aria-label="Filter workspace">
+    <button data-filter="all" aria-pressed="true">All</button>
+    <button data-filter="projects" aria-pressed="false">Projects</button>
+    <button data-filter="drafts" aria-pressed="false">Drafts</button>
+    <button data-filter="prompts" aria-pressed="false">Prompts</button>
+    <button data-filter="activity" aria-pressed="false">Activity</button>
+  </div>
   <div class="workspace-tools">
     <button id="work-new-project">+ New project</button>
     <button id="work-new-prompt">+ New prompt</button>
