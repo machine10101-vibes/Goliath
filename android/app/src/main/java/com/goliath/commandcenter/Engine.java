@@ -59,6 +59,8 @@ final class Engine {
     private volatile boolean cpuFallbackUsed;
     private volatile boolean failed;
     private volatile boolean busy;
+    // Fresh token per authenticated dashboard. Never restore this from disk.
+    private volatile Object updateSession;
     private volatile boolean updateCheckRunning;
     private final ExecutorService apkChecks = Executors.newSingleThreadExecutor();
     private boolean checkingApk;
@@ -116,6 +118,38 @@ final class Engine {
         });
     }
 
+    void unlockUpdates(Activity activity) {
+        updateSession = new Object();
+        UpdateJob.schedule(activity);
+    }
+
+    void lockUpdates(Activity activity, boolean signedOut) {
+        updateSession = null;
+        leaveDashboard(activity);
+        checkingApk = false;
+        manualCheck = false;
+        awaitingInstallPermission = false;
+        offeredVersion = 0;
+        if (!signedOut) return;
+        UpdateJob.cancel(app);
+        // Do not touch model downloads. Android may still own a transfer from
+        // an earlier process even before this instance has polled its ID.
+        long id = prefs.getLong("apk_download_id", apkDownloadId);
+        if (id >= 0) {
+            DownloadManager manager = app.getSystemService(DownloadManager.class);
+            try {
+                if (manager != null) manager.remove(id);
+            } catch (RuntimeException ignored) {
+                // The update may already have been removed by the system.
+            }
+            clearDownload(false);
+        }
+    }
+
+    boolean updatesAllowed() {
+        return updateSession != null;
+    }
+
     void leaveDashboard(Activity activity) {
         if (foreground.get() != activity) return;
         foreground.clear();
@@ -128,6 +162,8 @@ final class Engine {
     }
 
     void watchUpdates(Activity activity) {
+        Object session = updateSession;
+        if (session == null) return;
         foreground = new WeakReference<>(activity);
         handler.removeCallbacks(updateLater);
         handler.postDelayed(updateLater, UPDATE_INTERVAL_MS);
@@ -141,7 +177,8 @@ final class Engine {
         updates.execute(() -> {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
             try {
-                if (RepoSync.sync(app)) publish("Updated the interface from the repository.");
+                if (session == updateSession && RepoSync.sync(app, () -> session == updateSession)
+                        && session == updateSession) publish("Updated the interface from the repository.");
             } catch (IOException ignored) {
                 // Keep the interface already on the phone.
             } finally {
@@ -152,6 +189,11 @@ final class Engine {
 
     // Entry points and DownloadManager state changes run on the main thread.
     void checkApk(boolean manual, Runnable finished) {
+        Object session = updateSession;
+        if (session == null) {
+            if (finished != null) handler.post(finished);
+            return;
+        }
         if (apkDownloadId < 0) apkDownloadId = prefs.getLong("apk_download_id", -1);
         if (apkDownloadId >= 0 && foreground.get() == null) {
             // A terminal download may have completed while the process was gone.
@@ -172,6 +214,7 @@ final class Engine {
         checkingApk = true;
         apkChecks.execute(() -> {
             try {
+                if (session != updateSession) return;
                 long installed = localVersion();
                 File dir = app.getExternalFilesDir(null);
                 if (dir == null) {
@@ -181,9 +224,10 @@ final class Engine {
                 File file = new File(dir, "updates/goliath.apk");
                 long cached = ApkUpdate.verifiedVersion(app, file);
                 if (file.isFile() && cached <= installed && installed != Long.MAX_VALUE) file.delete();
+                if (session != updateSession) return;
                 UpdateRelease remote = UpdateRelease.check();
                 handler.post(() -> {
-                    if (apkDownloadId >= 0) return;
+                    if (session != updateSession || apkDownloadId >= 0) return;
                     Activity activity = foreground.get();
                     if (remote != null && remote.code > Math.max(installed, cached)) {
                         try {
@@ -200,8 +244,10 @@ final class Engine {
                 });
             } finally {
                 handler.post(() -> {
-                    checkingApk = false;
-                    manualCheck = false;
+                    if (session == updateSession) {
+                        checkingApk = false;
+                        manualCheck = false;
+                    }
                     if (finished != null) finished.run();
                 });
             }
@@ -330,7 +376,7 @@ final class Engine {
     }
 
     private void offerInstall(Activity activity, File apk) {
-        if (activity.isFinishing()) return;
+        if (!updatesAllowed() || activity != foreground.get() || activity.isFinishing()) return;
         if (apk == null || !apk.isFile()) return;
         boolean started;
         try {
@@ -348,6 +394,7 @@ final class Engine {
     }
 
     private void showReady(Activity activity, File file, long code, boolean manual) {
+        if (!updatesAllowed() || activity != foreground.get()) return;
         if (updateDialog != null && updateDialog.isShowing()) return;
         if (!manual && offeredVersion == code) return;
         offeredVersion = code;
@@ -759,7 +806,7 @@ final class Engine {
     private void onTick() {
         boolean more = false;
         more |= poll(modelDownloadId, true);
-        if (foreground.get() != null) more |= poll(apkDownloadId, false);
+        if (updatesAllowed() && foreground.get() != null) more |= poll(apkDownloadId, false);
         if (more) handler.postDelayed(tick, 500);
         else ticking = false;
     }
@@ -802,12 +849,13 @@ final class Engine {
                     report("loading", "Download finished. Loading " + file.getName() + " from this phone.", -1, done, total, title);
                     work.execute(() -> startProcess(file, false));
                 } else {
+                    Object session = updateSession;
                     apkChecks.execute(() -> {
                         long code = ApkUpdate.verifiedVersion(app, file);
                         long installed = localVersion();
                         handler.post(() -> {
                             Activity current = foreground.get();
-                            if (current == null || current.isFinishing() || apkDownloadId >= 0) return;
+                            if (session != updateSession || current == null || current.isFinishing() || apkDownloadId >= 0) return;
                             if (code > installed) showReady(current, file, code, false);
                             else report("error", "Update verification failed. Goliath will retry later.", -1, 0, 0, title);
                         });

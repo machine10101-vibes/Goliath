@@ -26,9 +26,16 @@ public final class UpdateJob extends JobService {
         }
     }
 
+    static void cancel(Context context) {
+        JobScheduler jobs = context.getSystemService(JobScheduler.class);
+        if (jobs != null) jobs.cancel(ID);
+    }
+
     @Override public boolean onStartJob(JobParameters params) {
+        Engine engine = ((GoliathApp) getApplication()).engine();
+        if (!engine.updatesAllowed()) return false;
         running = params;
-        ((GoliathApp) getApplication()).engine().checkApk(false, () -> {
+        engine.checkApk(false, () -> {
             if (running == params) {
                 running = null;
                 jobFinished(params, false);

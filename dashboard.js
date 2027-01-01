@@ -37,7 +37,7 @@ async function showAppUpdate() {
   const banner = byId('app-update');
   if (!banner || !goliathAppShell || installedAppVersion() >= 15) return;
   const release = await androidRelease;
-  if (!release || release.versionCode <= installedAppVersion()) return;
+  if (byId('app').hidden || !release || release.versionCode <= installedAppVersion()) return;
   const label = banner.querySelector('[data-update-label]');
   const link = byId('app-update-link');
   const name = release.versionName ? 'Goliath ' + release.versionName : 'Goliath update';
@@ -86,7 +86,7 @@ async function showAppUpdate() {
   link.addEventListener('click', start);
   byId('download-apk').addEventListener('click', start);
   function requestOnce() {
-    if (document.hidden) return;
+    if (document.hidden || byId('app').hidden) return;
     document.removeEventListener('visibilitychange', requestOnce);
     try {
       if (localStorage.getItem(key) === target) {
@@ -100,7 +100,7 @@ async function showAppUpdate() {
   else requestOnce();
 }
 
-const androidRelease = publishedRelease();
+let androidRelease;
 let apkProgress = '';
 function paintApkStatus(release) {
   if (!goliathAppShell) return;
@@ -116,7 +116,6 @@ function paintApkStatus(release) {
   state.dataset.state = apkProgress || available ? 'active' : release ? 'current' : 'offline';
   byId('apk-status').hidden = false;
 }
-showAppUpdate();
 
 /* Settings → Apps: the Windows and Android downloads, with the published versions and the one in use. */
 async function showAppDownloads() {
@@ -167,7 +166,11 @@ async function showAppDownloads() {
   } else if (androidLabel && android?.versionName) androidLabel.textContent = 'Version ' + android.versionName + ' · runs models on the phone';
 }
 
-showAppDownloads();
+window.addEventListener('dashboard-unlocked', () => {
+  androidRelease = publishedRelease();
+  showAppUpdate();
+  showAppDownloads();
+}, { once: true });
 const stored = readRecords();
 const activity = stored.activity;
 let completed = stored.completed;
