@@ -68,7 +68,7 @@ final class RepoSync {
     }
 
     /** Downloads the site from main when the commit changed. */
-    static boolean sync(Context context) throws IOException {
+    static boolean sync(Context context, java.util.function.BooleanSupplier allowed) throws IOException {
         String sha = remoteSha();
         File live = webDir(context);
         File stamp = new File(live, ".sha");
@@ -77,10 +77,12 @@ final class RepoSync {
         deleteTree(staging);
         if (!staging.mkdirs()) throw new IOException("Could not stage the interface update.");
         for (String name : NAMES) {
+            if (!allowed.getAsBoolean()) return false;
             HttpFiles.download(
                     "https://raw.githubusercontent.com/" + REPO + "/" + sha + "/" + name,
                     new File(staging, name));
         }
+        if (!allowed.getAsBoolean()) return false;
         write(new File(staging, ".sha"), sha);
         File old = new File(context.getFilesDir(), "www-old");
         deleteTree(old);

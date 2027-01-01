@@ -7,7 +7,6 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Bundle;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
@@ -45,6 +44,9 @@ public final class MainActivity extends AppCompatActivity implements Engine.List
     private TextView statusView;
     private Button retry;
     private boolean pageLoaded;
+    private boolean started;
+    private boolean dashboardReady;
+    private int pageGeneration;
     private String seenStatus = "";
 
     private final ActivityResultLauncher<String[]> picker = registerForActivityResult(
@@ -114,12 +116,13 @@ public final class MainActivity extends AppCompatActivity implements Engine.List
     protected void onStart() {
         super.onStart();
         engine.addListener(this);
-        UpdateJob.schedule(this);
-        engine.watchUpdates(this);
+        started = true;
+        if (dashboardReady) engine.watchUpdates(this);
     }
 
     @Override
     protected void onStop() {
+        started = false;
         engine.removeListener(this);
         engine.leaveDashboard(this);
         super.onStop();
@@ -170,7 +173,37 @@ public final class MainActivity extends AppCompatActivity implements Engine.List
         }
     }
 
+    private void lockUpdates(boolean signedOut) {
+        pageGeneration++;
+        dashboardReady = false;
+        engine.lockUpdates(this, signedOut);
+    }
+
     private final class Bridge {
+        // No account identifiers, credentials or session tokens cross this bridge.
+        @android.webkit.JavascriptInterface
+        public void dashboardUnlocked(boolean unlocked) {
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (!unlocked) {
+                    lockUpdates(true);
+                    return;
+                }
+                if (!"https://appassets.androidplatform.net/www/index.html".equals(webView.getUrl())) return;
+                int generation = pageGeneration;
+                // Validate the top-level document, even if a frame invoked the bridge.
+                webView.evaluateJavascript(
+                        "!!(document.getElementById('app') && !document.getElementById('app').hidden"
+                        + " && !document.body.classList.contains('locked'))", visible -> {
+                    if (!"true".equals(visible) || generation != pageGeneration
+                            || isFinishing() || isDestroyed() || dashboardReady) return;
+                    dashboardReady = true;
+                    engine.unlockUpdates(MainActivity.this);
+                    if (started) engine.watchUpdates(MainActivity.this);
+                });
+            });
+        }
+
         @android.webkit.JavascriptInterface
         public void downloadQwen() {
             engine.downloadQwen();
@@ -502,6 +535,7 @@ public final class MainActivity extends AppCompatActivity implements Engine.List
 
     @Override
     protected void onDestroy() {
+        if (dashboardReady) lockUpdates(false);
         if (speech != null) {
             speech.destroy();
             speech = null;
@@ -571,6 +605,12 @@ public final class MainActivity extends AppCompatActivity implements Engine.List
             @Override
             public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 return loader.shouldInterceptRequest(request.getUrl());
+            }
+
+            @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
+                pageLoaded = false;
+                lockUpdates(false);
             }
 
             @Override

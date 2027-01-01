@@ -560,8 +560,13 @@ async function setupAccount() {
     boot.hidden = false;
     boot.textContent = 'Checking your session…';
   }
+  function notifyAndroid(unlocked) {
+    try { window.GoliathNative?.dashboardUnlocked?.(unlocked); }
+    catch { /* Older Android shells have no session bridge. */ }
+  }
   function resetSession() {
     lock();
+    notifyAndroid(false);
     connectionVault.clear();
     sessionStorage.removeItem(accountSessionKey);
     location.reload();
@@ -734,6 +739,7 @@ async function setupAccount() {
       return;
     }
     lock();
+    notifyAndroid(false);
     dialog.close();
     connectionVault.clear();
     sessionStorage.removeItem(accountSessionKey);
@@ -865,6 +871,7 @@ async function setupAccount() {
     }
   };
   if (!id) {
+    notifyAndroid(false);
     boot.hidden = true;
     try {
       el('copy').parentElement.hidden = !pendingImport() && !['cloud', 'agents', 'prompts.v1', 'voice', 'speak']
@@ -898,12 +905,14 @@ async function setupAccount() {
       script.async = false;
       script.onload = resolve;
       script.onerror = reject;
-      script.src = name + '.js?v=20261231b';
+      script.src = name + '.js?v=20270101a';
       document.head.append(script);
     })));
     boot.hidden = true;
     document.body.classList.remove('locked');
     app.hidden = app.inert = false;
+    notifyAndroid(true);
+    window.dispatchEvent(new Event('dashboard-unlocked'));
     window.dispatchEvent(new Event('resize'));
   } catch (error) {
     if (expired) return;

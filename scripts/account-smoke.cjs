@@ -16,6 +16,14 @@ let row, revision = 0, refreshes = 0, fail = false;
 async function device(browser, width) {
   const page = await browser.newPage({ viewport: { width, height: width < 600 ? 568 : 900 }, reducedMotion: 'reduce' });
   page.setDefaultTimeout(8000);
+  await page.addInitScript(() => {
+    window.GoliathNative = { dashboardUnlocked(ready) {
+      const shown = !document.getElementById('app').hidden && !document.body.classList.contains('locked');
+      if (ready !== shown) window.updateStateMismatch = true;
+      window.updateSignals ||= [];
+      window.updateSignals.push(ready);
+    } };
+  });
   page.on('pageerror', e => errors.push(e.message));
   await page.route('**/*', async route => {
     const req = route.request();
@@ -73,6 +81,7 @@ async function device(browser, width) {
   assert(!await page.isVisible('#app'));
   assert.equal(await page.locator('#account-receive, #account-transfer').count(), 0);
   assert.equal(await page.evaluate(() => typeof setupWorkspace), 'undefined');
+  assert.deepEqual(await page.evaluate(() => window.updateSignals), [false]);
   assert(await page.evaluate(() => document.querySelector('#account .sheet-body').scrollWidth <= document.querySelector('#account .sheet-body').clientWidth));
   await page.fill('#account-email', user.email);
   return page;
@@ -82,6 +91,8 @@ async function login(page) {
   await page.fill('#account-password', 'test-only-password');
   await Promise.all([page.waitForEvent('load'), page.click('#account-submit')]);
   await page.waitForFunction(() => document.querySelector('#account-status').textContent.startsWith('Synced'));
+  assert.deepEqual(await page.evaluate(() => window.updateSignals), [true]);
+  assert(!await page.evaluate(() => window.updateStateMismatch));
 }
 
 (async () => {
@@ -101,11 +112,13 @@ async function login(page) {
     assert.equal(await desk.isChecked('#account-copy'), true);
     assert.equal(await desk.evaluate(() => localStorage.getItem('goliath.voice')), 'bright');
     assert.equal(row, undefined);
+    assert.deepEqual(await desk.evaluate(() => window.updateSignals), [false]);
     fail = false;
     await desk.fill('#account-password', 'test-only-password');
     await desk.click('#account-submit');
     await desk.waitForSelector('#account-status:text("Check your email")');
     assert.equal(row, undefined);
+    assert.deepEqual(await desk.evaluate(() => window.updateSignals), [false]);
     assert.equal(await desk.evaluate(() => JSON.stringify(localStorage).includes('test-only-password')), false);
     await desk.reload();
     await desk.fill('#account-email', user.email);
@@ -116,6 +129,7 @@ async function login(page) {
     await desk.fill('#account-password', 'wrong');
     await desk.click('#account-submit');
     await desk.waitForSelector('#account-status:text("Sign-in failed")');
+    assert.deepEqual(await desk.evaluate(() => window.updateSignals), [false]);
     await desk.evaluate(() => {
       localStorage.setItem('goliath.prompts.v1', JSON.stringify([{ id: 'p', name: 'Review', text: 'Review changes', secret: 'private' }]));
       localStorage.setItem('goliath.github', JSON.stringify({ accounts: [{ login: 'tester', token: 'private' }] }));
@@ -183,6 +197,7 @@ async function login(page) {
     await Promise.all([phone.waitForEvent('load'), phone.click('#account-logout')]);
     assert.equal(await phone.evaluate(() => sessionStorage.getItem('goliath.session.v1')), null);
     assert(await phone.isVisible('#account-form'));
+    assert.deepEqual(await phone.evaluate(() => window.updateSignals), [false]);
     assert(!await phone.isVisible('#app'));
     await phone.context().setOffline(true);
     await phone.waitForSelector('.login-brand .net-state[data-state=Offline]');
@@ -194,6 +209,7 @@ async function login(page) {
     await phone.fill('#account-password', 'test-only-password');
     await phone.click('#account-submit');
     await phone.waitForSelector('#app');
+    assert.deepEqual(await phone.evaluate(() => window.updateSignals), [true]);
     assert(await phone.evaluate(() => accountSession.offline && !accountSession.access_token));
     assert(await phone.evaluate(() => goliathGitHub.connected() && readCloudStore().keys.anthropic === 'private'));
     await phone.reload();
@@ -270,6 +286,7 @@ async function login(page) {
     await forged.reload().catch(() => {});
     await forged.waitForSelector('#account-email');
     assert(!await forged.isVisible('#app'));
+    assert.deepEqual(await forged.evaluate(() => window.updateSignals), [false]);
     assert.deepEqual(errors, []);
     console.log('Account tests passed: signup, login, refresh, guest recovery, automatic encrypted login, mobile, conflicts, retry, guest isolation.');
   } finally { await browser.close(); }
