@@ -905,7 +905,7 @@ async function setupAccount() {
       script.async = false;
       script.onload = resolve;
       script.onerror = reject;
-      script.src = name + '.js?v=20270101a';
+      script.src = name + '.js?v=20270101b';
       document.head.append(script);
     })));
     boot.hidden = true;

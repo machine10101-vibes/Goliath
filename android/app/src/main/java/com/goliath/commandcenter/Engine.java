@@ -3,7 +3,6 @@ package com.goliath.commandcenter;
 import android.app.Activity;
 import android.app.DownloadManager;
 
-import androidx.appcompat.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -65,9 +64,9 @@ final class Engine {
     private final ExecutorService apkChecks = Executors.newSingleThreadExecutor();
     private boolean checkingApk;
     private boolean manualCheck;
-    private long offeredVersion;
+    private volatile String apkState = "";
+    private volatile int apkPercent = -1;
     private volatile boolean awaitingInstallPermission;
-    private AlertDialog updateDialog;
     private volatile long modelDownloadId = -1;
     private volatile long apkDownloadId = -1;
     private volatile boolean ticking;
@@ -129,7 +128,8 @@ final class Engine {
         checkingApk = false;
         manualCheck = false;
         awaitingInstallPermission = false;
-        offeredVersion = 0;
+        apkState = "";
+        apkPercent = -1;
         if (!signedOut) return;
         UpdateJob.cancel(app);
         // Do not touch model downloads. Android may still own a transfer from
@@ -154,11 +154,6 @@ final class Engine {
         if (foreground.get() != activity) return;
         foreground.clear();
         handler.removeCallbacks(updateLater);
-        if (updateDialog != null && updateDialog.isShowing()) {
-            updateDialog.dismiss();
-            offeredVersion = 0;
-        }
-        updateDialog = null;
     }
 
     void watchUpdates(Activity activity) {
@@ -212,20 +207,23 @@ final class Engine {
             return;
         }
         checkingApk = true;
+        if (manual) updateStatus("checking", -1);
         apkChecks.execute(() -> {
             try {
                 if (session != updateSession) return;
                 long installed = localVersion();
                 File dir = app.getExternalFilesDir(null);
                 if (dir == null) {
-                    if (foreground.get() != null) publish("Update storage unavailable. Goliath will retry later.");
+                    handler.post(() -> { if (session == updateSession) updateStatus("storage", -1); });
                     return;
                 }
                 File file = new File(dir, "updates/goliath.apk");
                 long cached = ApkUpdate.verifiedVersion(app, file);
                 if (file.isFile() && cached <= installed && installed != Long.MAX_VALUE) file.delete();
                 if (session != updateSession) return;
-                UpdateRelease remote = UpdateRelease.check();
+                // A user returning from Android settings or retrying a saved
+                // installer should not have to wait for the network.
+                UpdateRelease remote = manual && cached > installed ? null : UpdateRelease.check();
                 handler.post(() -> {
                     if (session != updateSession || apkDownloadId >= 0) return;
                     Activity activity = foreground.get();
@@ -234,12 +232,12 @@ final class Engine {
                             enqueue(remote.apkUrl, "updates/goliath.apk", "Goliath update",
                                     "application/vnd.android.package-archive", false);
                         } catch (RuntimeException unavailable) {
-                            if (activity != null) publish("Could not start the update. Goliath will retry later.");
+                            updateStatus("retry", -1);
                         }
                     } else if (cached > installed && activity != null && !activity.isFinishing()) {
                         showReady(activity, file, cached, manualCheck);
-                    } else if (manualCheck) {
-                        publish(remote == null ? "Could not check for updates. Try again when connected." : "Goliath is up to date.");
+                    } else if (cached <= installed) {
+                        updateStatus(remote == null ? "offline" : "current", -1);
                     }
                 });
             } finally {
@@ -375,40 +373,38 @@ final class Engine {
         });
     }
 
-    private void offerInstall(Activity activity, File apk) {
-        if (!updatesAllowed() || activity != foreground.get() || activity.isFinishing()) return;
-        if (apk == null || !apk.isFile()) return;
-        boolean started;
-        try {
-            started = AppInstaller.install(activity, apk);
-        } catch (RuntimeException error) {
-            publish("Could not open the Android installer. Retry in Settings → Apps.");
-            return;
-        }
-        awaitingInstallPermission = !started;
-        if (started) {
-            publish("Confirm the install prompt to update Goliath.");
-        } else {
-            publish("Allow installs for Goliath. The update continues when you come back.");
-        }
+    private void updateStatus(String state, int pct) {
+        if (!updatesAllowed() || (state.equals(apkState) && pct == apkPercent)) return;
+        apkState = state;
+        apkPercent = pct;
+        for (Listener listener : listeners) listener.onChanged();
     }
 
     private void showReady(Activity activity, File file, long code, boolean manual) {
-        if (!updatesAllowed() || activity != foreground.get()) return;
-        if (updateDialog != null && updateDialog.isShowing()) return;
-        if (!manual && offeredVersion == code) return;
-        offeredVersion = code;
-        if (manual) {
-            offerInstall(activity, file);
+        if (!updatesAllowed() || activity != foreground.get() || activity.isFinishing()) return;
+        if (!file.isFile()) {
+            updateStatus("retry", -1);
             return;
         }
-        report("idle", "Update downloaded. Install from Settings → Apps.", -1, 0, 0, "App update");
-        updateDialog = new AlertDialog.Builder(activity)
-                .setTitle("Goliath update downloaded")
-                .setMessage("Install now or finish later in Settings → Apps.")
-                .setPositiveButton("Install", (dialog, which) -> offerInstall(activity, file))
-                .setNegativeButton("Later", null)
-                .show();
+        try {
+            // Never redirect to permission settings without a user action.
+            if (!manual && !activity.getPackageManager().canRequestPackageInstalls()) {
+                updateStatus("permission", -1);
+                return;
+            }
+            // Only open Android's confirmation automatically once per version.
+            // After cancellation leave a single Install action in the dashboard.
+            if (!manual && prefs.getLong("apk_offered", 0) == code) {
+                updateStatus("ready", -1);
+                return;
+            }
+            boolean started = AppInstaller.install(activity, file);
+            awaitingInstallPermission = !started;
+            if (started) prefs.edit().putLong("apk_offered", code).apply();
+            updateStatus(started ? "ready" : "permission", -1);
+        } catch (RuntimeException error) {
+            updateStatus("installer", -1);
+        }
     }
 
     private long localVersion() {
@@ -697,6 +693,8 @@ final class Engine {
     String snapshot() {
         try {
             JSONObject object = new JSONObject();
+            object.put("apkState", apkState);
+            object.put("apkPercent", apkPercent);
             object.put("phase", phase);
             object.put("detail", status);
             object.put("percent", percent);
@@ -738,6 +736,7 @@ final class Engine {
         DownloadManager manager = (DownloadManager) app.getSystemService(Context.DOWNLOAD_SERVICE);
         if (manager == null) {
             if (model) { failed = true; busy = false; }
+            if (!model) { updateStatus("retry", -1); return; }
             report("error", "Downloads are unavailable on this phone.", -1, 0, 0, title);
             return;
         }
@@ -754,6 +753,7 @@ final class Engine {
         File parent = dest.getParentFile();
         if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
             if (model) busy = false;
+            if (!model) { updateStatus("storage", -1); return; }
             report("error", "Could not store " + title + ".", -1, 0, 0, title);
             return;
         }
@@ -771,6 +771,7 @@ final class Engine {
             id = manager.enqueue(request);
         } catch (RuntimeException error) {
             if (model) busy = false;
+            if (!model) { updateStatus("retry", -1); return; }
             report("error", "Could not start downloading " + title + ". " + (error.getMessage() == null ? "" : error.getMessage()), -1, 0, 0, title);
             return;
         }
@@ -781,7 +782,8 @@ final class Engine {
             apkDownloadId = id;
             prefs.edit().putLong("apk_download_id", id).apply();
         }
-        report(model ? "download" : "update", "Downloading " + title + "…", 0, 0, 0, title);
+        if (model) report("download", "Downloading " + title + "…", 0, 0, 0, title);
+        else updateStatus("downloading", 0);
         if (model || foreground.get() != null) scheduleTick();
     }
 
@@ -822,7 +824,7 @@ final class Engine {
                 if (model) {
                     busy = false;
                     report("error", "The " + downloadTitle() + " download was cancelled. Tap Download to start it again.", -1, 0, 0, downloadTitle());
-                }
+                } else updateStatus("retry", -1);
                 return false;
             }
             int state = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
@@ -833,10 +835,14 @@ final class Engine {
             if (state == DownloadManager.STATUS_PENDING
                     || state == DownloadManager.STATUS_RUNNING
                     || state == DownloadManager.STATUS_PAUSED) {
+                if (!model) {
+                    updateStatus(state == DownloadManager.STATUS_PAUSED ? "paused" : "downloading", pct);
+                    return true;
+                }
                 String text = pct >= 0
                         ? "Downloading " + title + "… " + pct + "%"
                         : "Downloading " + title + "… " + (done / (1024 * 1024)) + " MB";
-                report(model ? "download" : "update", text, pct, done, total, title);
+                report("download", text, pct, done, total, title);
                 return true;
             }
             clearDownload(model);
@@ -849,6 +855,7 @@ final class Engine {
                     report("loading", "Download finished. Loading " + file.getName() + " from this phone.", -1, done, total, title);
                     work.execute(() -> startProcess(file, false));
                 } else {
+                    updateStatus("verifying", 100);
                     Object session = updateSession;
                     apkChecks.execute(() -> {
                         long code = ApkUpdate.verifiedVersion(app, file);
@@ -857,7 +864,7 @@ final class Engine {
                             Activity current = foreground.get();
                             if (session != updateSession || current == null || current.isFinishing() || apkDownloadId >= 0) return;
                             if (code > installed) showReady(current, file, code, false);
-                            else report("error", "Update verification failed. Goliath will retry later.", -1, 0, 0, title);
+                            else updateStatus("invalid", -1);
                         });
                     });
                 }
@@ -866,6 +873,10 @@ final class Engine {
             if (model) { busy = false; failed = true; }
             int reasonIndex = cursor.getColumnIndex(DownloadManager.COLUMN_REASON);
             int reason = reasonIndex >= 0 ? cursor.getInt(reasonIndex) : 0;
+            if (!model) {
+                updateStatus(reason == DownloadManager.ERROR_INSUFFICIENT_SPACE ? "storage" : "retry", -1);
+                return false;
+            }
             String why = reason == DownloadManager.ERROR_INSUFFICIENT_SPACE
                     ? "Download failed: this phone ran out of storage. Free up space or remove a model, then try again."
                     : reason == DownloadManager.ERROR_FILE_ERROR || reason == DownloadManager.ERROR_DEVICE_NOT_FOUND
@@ -877,6 +888,7 @@ final class Engine {
             /* Never leave a dead download blocking new ones. */
             clearDownload(model);
             if (model) busy = false;
+            else updateStatus("retry", -1);
             return false;
         }
     }
