@@ -112,6 +112,36 @@ async function checkAndroidUpdates(browser) {
   assert.equal(await current.textContent('#apk-state'), 'Up to date');
   assert(await current.locator('#settings-apps').evaluate(node => node.scrollWidth <= node.clientWidth));
   await current.close();
+  const simple = await browser.newPage({ userAgent: 'GoliathApp/18 GoliathVersion/1.4.12', viewport: { width: 320, height: 568 } });
+  await simple.route(site + '**', route => route.fulfill({
+    json: { versionCode: 19, versionName: '1.4.13' }, headers: { 'Access-Control-Allow-Origin': '*' }
+  }));
+  await signIn(simple);
+  await simple.evaluate(() => openSettings('settings-apps'));
+  await simple.waitForSelector('#apk-status #download-apk');
+  const step = (apkState, apkPercent = -1) => simple.evaluate(status => window.goliathApplyStatus(status),
+    {phase: 'idle', detail: '', apkState, apkPercent});
+  await step('downloading', 62);
+  assert(await simple.isHidden('#download-apk'));
+  assert.equal(await simple.getAttribute('#apk-meter', 'value'), '62');
+  assert.match(await simple.textContent('#apk-state'), /62%/);
+  await step('verifying');
+  assert(await simple.isHidden('#apk-meter'));
+  await step('permission');
+  assert.equal(await simple.textContent('#download-apk'), 'Allow installs');
+  assert(await simple.locator('#settings-apps').evaluate(node => node.scrollWidth <= node.clientWidth));
+  await simple.keyboard.press('Escape');
+  assert.equal(await simple.textContent('#app-update-link'), 'Allow installs');
+  await step('ready');
+  assert(await simple.isVisible('#app-update-link'));
+  assert.equal(await simple.textContent('#app-update-link'), 'Install');
+  assert(await simple.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await step('retry');
+  assert(await simple.isHidden('#app-update'));
+  assert.equal(await simple.textContent('#download-apk'), 'Retry');
+  await step('current');
+  assert.equal(await simple.textContent('#download-apk'), 'Check for updates');
+  await simple.close();
   console.log('Android automatic update UI, legacy mirror and offline checks passed.');
 }
 

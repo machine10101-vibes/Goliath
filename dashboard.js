@@ -102,8 +102,47 @@ async function showAppUpdate() {
 
 let androidRelease;
 let apkProgress = '';
+let nativeUpdate = '';
+let lastRelease = null;
+const updateSteps = {
+  checking: ['Checking for updates…'],
+  downloading: ['Downloading…'],
+  paused: ['Waiting for a connection'],
+  verifying: ['Verifying update…'],
+  permission: ['Allow installs from Goliath once.', 'Allow installs'],
+  ready: ['Update ready', 'Install'],
+  installer: ['Could not open Android installer', 'Try again'],
+  retry: ['Download interrupted', 'Retry'],
+  storage: ['Free up storage to update', 'Retry'],
+  invalid: ['Update could not be verified', 'Retry'],
+  offline: ['Offline · Will retry automatically', 'Check again'],
+  current: ['Up to date', 'Check for updates']
+};
+
+function showUpdateStep(step, percent) {
+  if (!goliathAppShell || installedAppVersion() < 18 || !Object.hasOwn(updateSteps, step)) return;
+  nativeUpdate = step;
+  const [message, action] = updateSteps[step];
+  const meter = byId('apk-meter');
+  meter.hidden = step !== 'downloading' && step !== 'paused';
+  if (percent >= 0) meter.value = percent;
+  else meter.removeAttribute('value');
+  apkProgress = step === 'downloading' && percent >= 0 ? 'Downloading · ' + percent + '%' : message;
+  const link = byId('download-apk');
+  link.hidden = !action;
+  if (action) link.textContent = action;
+  const banner = byId('app-update');
+  banner.hidden = !['permission', 'ready', 'installer'].includes(step);
+  if (!banner.hidden) {
+    banner.querySelector('[data-update-label]').textContent = message;
+    byId('app-update-link').textContent = action;
+  }
+  paintApkStatus(lastRelease);
+}
+
 function paintApkStatus(release) {
   if (!goliathAppShell) return;
+  lastRelease = release;
   const code = installedAppVersion();
   const version = /GoliathVersion\/([\d.]+)/.exec(navigator.userAgent)?.[1];
   const prior = { 11: '1.4.5', 12: '1.4.6', 13: '1.4.7', 14: '1.4.8', 15: '1.4.9' };
@@ -113,7 +152,8 @@ function paintApkStatus(release) {
   const state = byId('apk-state');
   state.textContent = apkProgress || (!release ? 'Unable to check. Will retry later.' :
     available ? 'New version available' : 'Up to date');
-  state.dataset.state = apkProgress || available ? 'active' : release ? 'current' : 'offline';
+  state.dataset.state = nativeUpdate === 'current' ? 'current' : nativeUpdate === 'offline' ? 'offline' :
+    apkProgress || available ? 'active' : release ? 'current' : 'offline';
   byId('apk-status').hidden = false;
 }
 
@@ -144,7 +184,11 @@ async function showAppDownloads() {
     byId("windows-install-note").hidden = true;
     if (installedAppVersion() >= 15) {
       byId('download-apk').textContent = 'Check for updates';
-      mark('android', 'Updates download automatically unless roaming. Android asks before installing.');
+      mark('android', 'Updates download automatically after sign-in. Android asks before installing.');
+      const card = byId('apk-status');
+      card.append(byId('download-apk'));
+      byId('settings-apps').querySelector('.app-list').hidden = true;
+      if (nativeUpdate) showUpdateStep(nativeUpdate, byId('apk-meter').value);
     } else if (legacyDownloader()) {
       mark('android', 'Goliath requests the update automatically. Confirm installation when Android asks.');
     } else {
@@ -2650,13 +2694,17 @@ renderModelCatalog();
   window.goliathApplyStatus = (status) => {
     if (typeof applyStatus === 'function') applyStatus(status);
     if (legacyStatus?.(status)) return;
-    if (goliathAppShell && status?.phase === 'update' && status.detail !== 'A Goliath update is available.') {
+    if (status?.apkState) showUpdateStep(status.apkState, status.apkPercent);
+    else if (goliathAppShell && status?.phase === 'update' && status.detail !== 'A Goliath update is available.') {
       apkProgress = status.percent >= 0 ? 'Downloading update · ' + status.percent + '%' : 'Downloading update…';
       byId('apk-state').textContent = apkProgress;
       byId('apk-state').dataset.state = 'active';
     } else if (goliathAppShell && /^(Update downloaded|Confirm the install|Allow installs|Update verification failed|Goliath is up to date)/.test(status?.detail || '')) {
       apkProgress = status.detail.startsWith('Update downloaded') ? 'Downloaded · Ready to install' : status.detail;
       byId('apk-state').textContent = apkProgress;
+      if (installedAppVersion() >= 15 && installedAppVersion() < 18 && status.detail.startsWith('Update downloaded')) {
+        byId('download-apk').textContent = 'Install';
+      }
     } else if (goliathAppShell && apkProgress.startsWith('Downloading') && status?.phase === 'error') {
       apkProgress = '';
       byId('apk-state').textContent = 'Download interrupted · Will retry';
