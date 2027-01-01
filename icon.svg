@@ -1,4 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">
-  <path fill="#0b1728" stroke="#315675" d="M20 1.5 37 11v18L20 38.5 3 29V11Z"/>
-  <path fill="none" stroke="#72eaff" stroke-linejoin="round" stroke-width="2" d="m27 13-7-4-10 6v10l10 6 10-6v-6H20v5h5M20 9v10m0 12v-4"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 100 100">
+<defs><linearGradient id="ice" x1="0" y1="0" x2=".35" y2="1"><stop stop-color="#bcffff"/><stop offset="1" stop-color="#12c6ff"/></linearGradient><linearGradient id="blue" x1="0" y1="0" x2=".35" y2="1"><stop stop-color="#1987ff"/><stop offset="1" stop-color="#7958ff"/></linearGradient><linearGradient id="aqua" x1="0" y1="0" x2=".35" y2="1"><stop stop-color="#78ffff"/><stop offset="1" stop-color="#248bff"/></linearGradient><linearGradient id="star" x1="0" y1="0" x2=".35" y2="1"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#62fbff"/></linearGradient><radialGradient id="bg" cx=".35" cy=".25" r=".84"><stop stop-color="#143459"/><stop offset="1" stop-color="#050c20"/></radialGradient></defs>
+<rect width="100" height="100" rx="22" fill="url(#bg)"/>
+<g transform="translate(6 6) scale(.88)"><path fill="url(#ice)" d="M12 28 L50 6 L68 16.4 L59 26.8 L50 21.6 L25.5 35.8 L25.5 64.2 L12 72 Z"/>
+<path fill="url(#blue)" d="M12 72 L25.5 64.2 L50 78.4 L74.5 64.2 L88 72 L50 94 Z"/>
+<path fill="url(#aqua)" d="M42 45 H88 V72 L74.5 64.2 V58 H50 Z"/>
+<path fill="url(#star)" d="M79 12 Q81 26 94 28 Q81 30 79 43 Q76.5 30 64 28 Q76.5 26 79 12 Z"/>
+</g>
 </svg>
